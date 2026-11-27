@@ -7,7 +7,7 @@ if [ -f package-lock.json ] && [ ! -d node_modules ] && command -v npm >/dev/nul
   npm ci --prefer-offline || true
 fi
 
-# Share downloads, generated tiles, and secrets with the main worktree (docs/walk-route/spec.md §9).
+# Share downloads, generated tiles, and secrets with the main worktree (docs/walk-route/pipeline-spec.md §9).
 main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 if [ -n "$main" ] && [ "$main" != "$(pwd -P)" ]; then
   for p in pipeline/raw public/data/tiles .env; do
