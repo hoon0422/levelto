@@ -184,3 +184,31 @@ def test_cross_tile_edge_placed_in_u_tile_only_and_edge_tiles_propagated(tmp_pat
     for expected_key in expected_keys:
         assert expected_key in edge_wire
     assert "steps" not in edge_wire
+
+
+def test_build_tiles_prunes_stale_tile_files_in_output_dir(tmp_path: Path) -> None:
+    bbox = BBox(min_lat=43.665, min_lng=-79.390, max_lat=43.675, max_lng=-79.380)
+    seg = RawPedestrianSegment(
+        object_id="9001",
+        coords=((43.670000, -79.385000), (43.670100, -79.385000)),
+    )
+    bundle = RawDatasetBundle(pedestrian_segments=(seg,))
+    out_dir = tmp_path / "tiles"
+    out_dir.mkdir(parents=True)
+    stale_tile = out_dir / "r99_c99.json"
+    stale_tile.write_text('{"tileId":"r99_c99"}', encoding="utf-8")
+    gitkeep = out_dir / ".gitkeep"
+    gitkeep.write_text("", encoding="utf-8")
+
+    build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(lambda _lat, _lng: 100.0),
+        build_date="2026-11-28",
+        output_dir=out_dir,
+    )
+
+    assert not stale_tile.exists()
+    assert gitkeep.exists()
+    assert (out_dir / "r0_c0.json").is_file()
+    assert (out_dir / "index.json").is_file()

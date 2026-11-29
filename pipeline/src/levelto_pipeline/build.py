@@ -17,11 +17,14 @@ from levelto_pipeline.graph.attributes import (
     parse_px_int,
 )
 from levelto_pipeline.graph.bridges import (
+    ABUTMENT_PROBE_OFFSETS_M,
     BRIDGE_BUFFER_M,
     BridgeFeature,
     PreBridgeMetrics,
+    bridge_abutment_probe_coords,
     build_bridge_index,
     interpolate_bridge_z,
+    match_partial_bridge,
 )
 from levelto_pipeline.graph.geometry import compute_grade_metrics, sample_polyline_points, to_mtm10
 from levelto_pipeline.graph.overrides import OverrideRule, apply_overrides
@@ -91,11 +94,13 @@ def build_tiles(
         seg_slices.append((start, len(all_points)))
 
     bridge_ids = list(bridge_index.by_id.keys())
+    probe_count = len(ABUTMENT_PROBE_OFFSETS_M)
     bridge_end_start = len(all_points)
     for bid in bridge_ids:
         b = bridge_index.by_id[bid]
-        all_points.append(b.start_coord)
-        all_points.append(b.end_coord)
+        start_probes, end_probes = bridge_abutment_probe_coords(b)
+        all_points.extend(start_probes)
+        all_points.extend(end_probes)
 
     all_elevations = elevation_sampler.sample(all_points) if all_points else []
     raw_node_z: dict[str, float | None] = {
@@ -104,11 +109,29 @@ def build_tiles(
     node_z_map: dict[str, float] = {nid: float(z) for nid, z in raw_node_z.items() if z is not None}
 
     bridge_endpoints_z: dict[str, tuple[float, float]] = {}
+    stride = 2 * probe_count
     for idx, bid in enumerate(bridge_ids):
-        z_s = all_elevations[bridge_end_start + 2 * idx]
-        z_e = all_elevations[bridge_end_start + 2 * idx + 1]
-        if z_s is not None and z_e is not None and math.isfinite(z_s) and math.isfinite(z_e):
-            bridge_endpoints_z[bid] = (float(z_s), float(z_e))
+        base = bridge_end_start + idx * stride
+        start_vals = [
+            float(v)
+            for v in all_elevations[base : base + probe_count]
+            if v is not None and math.isfinite(v)
+        ]
+        end_vals = [
+            float(v)
+            for v in all_elevations[base + probe_count : base + stride]
+            if v is not None and math.isfinite(v)
+        ]
+        if start_vals and end_vals:
+            bridge_endpoints_z[bid] = (max(start_vals), max(end_vals))
+
+    # Match long segments overlapping a parallel bridge partially (without full isolation).
+    partial_bridge_by_edge: dict[str, str] = {}
+    for seg in working_segments:
+        if seg.matched_bridge_id is None:
+            partial_id = match_partial_bridge(seg.line_mtm, bridge_index)
+            if partial_id is not None:
+                partial_bridge_by_edge[seg.edge_id] = partial_id
 
     # Compute raw DTM metrics first and snapshot pre-bridge values for audit.
     pre_bridge_by_edge: dict[str, PreBridgeMetrics] = {}
@@ -127,7 +150,7 @@ def build_tiles(
         initial_metrics.append(metrics)
         node_z_map.setdefault(seg.u_id, metrics[4])
         node_z_map.setdefault(seg.v_id, metrics[5])
-        if seg.matched_bridge_id is not None:
+        if seg.matched_bridge_id is not None or seg.edge_id in partial_bridge_by_edge:
             pre_bridge_by_edge[seg.edge_id] = PreBridgeMetrics(
                 g_fwd=metrics[0],
                 max_g=metrics[1],
@@ -138,31 +161,42 @@ def build_tiles(
             )
 
     # Interpolate bridge-matched nodes (<= 4m) without altering non-bridge ground nodes.
-    bridge_matched_nodes: dict[str, BridgeFeature] = {}
+    bridge_matched_nodes: dict[str, tuple[float, BridgeFeature]] = {}
     for seg in working_segments:
-        if seg.matched_bridge_id is None or seg.matched_bridge_id not in bridge_endpoints_z:
+        eff_bid = seg.matched_bridge_id or partial_bridge_by_edge.get(seg.edge_id)
+        if eff_bid is None or eff_bid not in bridge_endpoints_z:
             continue
-        bridge = bridge_index.by_id[seg.matched_bridge_id]
+        bridge = bridge_index.by_id[eff_bid]
         for nid in (seg.u_id, seg.v_id):
             node = cluster_nodes[nid]
-            if Point(to_mtm10(node.lat, node.lng)).distance(bridge.line_mtm) <= BRIDGE_BUFFER_M:
-                bridge_matched_nodes.setdefault(nid, bridge)
+            dist = float(Point(to_mtm10(node.lat, node.lng)).distance(bridge.line_mtm))
+            if dist <= BRIDGE_BUFFER_M:
+                existing = bridge_matched_nodes.get(nid)
+                if existing is None or dist < existing[0]:
+                    bridge_matched_nodes[nid] = (dist, bridge)
 
-    for nid, bridge in bridge_matched_nodes.items():
+    for nid, (_, bridge) in bridge_matched_nodes.items():
         node = cluster_nodes[nid]
         z_s, z_e = bridge_endpoints_z[bridge.osm_id]
         node_z_map[nid] = interpolate_bridge_z(bridge, z_s, z_e, (node.lat, node.lng))
 
     graph_edges: list[GraphEdge] = []
-    for seg, (sample_pts, distances), initial in zip(
-        working_segments, seg_samples, initial_metrics, strict=True
+    for seg, (sample_pts, distances), (start, end), initial in zip(
+        working_segments, seg_samples, seg_slices, initial_metrics, strict=True
     ):
-        if seg.matched_bridge_id is not None and seg.matched_bridge_id in bridge_endpoints_z:
-            bridge = bridge_index.by_id[seg.matched_bridge_id]
+        eff_bid = seg.matched_bridge_id or partial_bridge_by_edge.get(seg.edge_id)
+        if eff_bid is not None and eff_bid in bridge_endpoints_z:
+            bridge = bridge_index.by_id[eff_bid]
             z_s, z_e = bridge_endpoints_z[bridge.osm_id]
-            interp_samples = [interpolate_bridge_z(bridge, z_s, z_e, pt) for pt in sample_pts]
+            raw_samples = all_elevations[start:end]
+            adjusted_samples: list[float | None] = [
+                interpolate_bridge_z(bridge, z_s, z_e, pt)
+                if float(Point(to_mtm10(*pt)).distance(bridge.line_mtm)) <= BRIDGE_BUFFER_M
+                else raw_z
+                for pt, raw_z in zip(sample_pts, raw_samples, strict=True)
+            ]
             g_fwd, max_g, climb_fwd, climb_rev, _, _ = compute_grade_metrics(
-                interp_samples,
+                adjusted_samples,
                 distances,
                 node_z_map[seg.u_id],
                 node_z_map[seg.v_id],

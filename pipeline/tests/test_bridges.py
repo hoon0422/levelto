@@ -192,3 +192,122 @@ def test_osm_bridge_no_tag_is_ignored() -> None:
 
     tile = result.tiles["r0_c0"]
     assert tile.nodes[tile.edges[0].v].z == pytest.approx(80.0, abs=0.2)
+
+
+def test_closed_bridge_area_polygon_is_ignored() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    closed_ring = RawOsmWay(
+        osm_id="b_poly",
+        coords=(
+            (43.670000, -79.386000),
+            (43.670000, -79.384760),
+            (43.670050, -79.384760),
+            (43.670050, -79.386000),
+            (43.670000, -79.386000),
+        ),
+        tags={"bridge": "yes", "man_made": "bridge"},
+    )
+    area_bridge = RawOsmWay(
+        osm_id="b_area",
+        coords=((43.670100, -79.386000), (43.670100, -79.384760)),
+        tags={"bridge": "yes", "area": "yes"},
+    )
+    seg = RawPedestrianSegment(
+        object_id="poly_seg",
+        coords=((43.670000, -79.386000), (43.670000, -79.385380)),
+    )
+    bundle = RawDatasetBundle(pedestrian_segments=(seg,), osm_bridges=(closed_ring, area_bridge))
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(_valley_dtm_z),
+        build_date="2026-11-28",
+    )
+
+    tile = result.tiles["r0_c0"]
+    assert tile.nodes[tile.edges[0].v].z == pytest.approx(80.0, abs=0.2)
+
+
+def test_bridge_abutment_bevel_erosion_uses_outward_probe() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    # 25m east-west overpass from -79.386000 to -79.385690
+    osm_bridge = RawOsmWay(
+        osm_id="b_bevel",
+        coords=((43.670000, -79.386000), (43.670000, -79.385690)),
+        tags={"bridge": "yes"},
+    )
+    seg = RawPedestrianSegment(
+        object_id="bevel_seg",
+        coords=((43.670000, -79.386000), (43.670000, -79.385690)),
+        sidewalk_description="Sidewalk on both sides",
+    )
+
+    def eroded_abutment_dtm(_lat: float, lng: float) -> float:
+        # Beyond 2.5m outside either end, ground plateau is flat 115.0m;
+        # inside bridge span, wall bevel dips to 111.0m at west abutment edge & 109.0m mid-span.
+        if lng <= -79.386035 or lng >= -79.385655:
+            return 115.0
+        if lng <= -79.385990:
+            return 111.0
+        if lng >= -79.385700:
+            return 115.0
+        return 109.0
+
+    bundle = RawDatasetBundle(pedestrian_segments=(seg,), osm_bridges=(osm_bridge,))
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(eroded_abutment_dtm),
+        build_date="2026-11-28",
+    )
+
+    edge = result.tiles["r0_c0"].edges[0]
+    assert abs(edge.g_fwd) < 1.0
+    assert edge.max_g < 1.0
+
+
+def test_partial_bridge_segment_interpolates_bridge_portion_without_endpoint_cliff() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    # 64m east-west bridge spanning valley centered at -79.385100 (edges at -79.385500 & -79.384700)
+    osm_bridge = RawOsmWay(
+        osm_id="b_viaduct",
+        coords=((43.670000, -79.385500), (43.670000, -79.384700)),
+        tags={"bridge": "viaduct"},
+    )
+    # Segment runs 96m: ~64m on flat 100m plateau west, ~32m onto the viaduct center.
+    partial_seg = RawPedestrianSegment(
+        object_id="partial_seg",
+        coords=((43.670000, -79.386300), (43.670000, -79.385100)),
+        sidewalk_description="Sidewalk on both sides",
+    )
+    # Segment covers full bridge (~2.2m north, <= 4m) PLUS 10m ground beyond east abutment.
+    overshoot_seg = RawPedestrianSegment(
+        object_id="overshoot_seg",
+        coords=((43.670020, -79.385500), (43.670020, -79.384580)),
+        sidewalk_description="Sidewalk on both sides",
+    )
+
+    def viaduct_valley_dtm(_lat: float, lng: float) -> float:
+        # Outside [-79.38548, -79.38472] plateau is flat 100.0m; valley drops to 82.0m at -79.38510.
+        dist = abs(lng - (-79.385100))
+        if dist >= 0.000380:
+            return 100.0
+        return 82.0 + 18.0 * (dist / 0.000380)
+
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(partial_seg, overshoot_seg),
+        osm_bridges=(osm_bridge,),
+    )
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(viaduct_valley_dtm),
+        build_date="2026-11-28",
+    )
+
+    edges = {e.id: e for e in result.tiles["r0_c0"].edges}
+    assert result.tiles["r0_c0"].nodes[edges["partial_seg"].v].z == pytest.approx(100.0, abs=0.2)
+    assert abs(edges["partial_seg"].g_fwd) < 1.0
+    assert edges["partial_seg"].max_g < 2.0
+    assert edges["overshoot_seg"].max_g < 2.0

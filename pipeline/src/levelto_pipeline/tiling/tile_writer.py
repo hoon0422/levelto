@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections import defaultdict
 from collections.abc import Sequence
 from pathlib import Path
@@ -19,6 +20,8 @@ from levelto_pipeline.models import (
     TileIndex,
     TileIndexEntry,
 )
+
+_TILE_FILENAME_RE = re.compile(r"^r-?\d+_c-?\d+\.json$")
 
 
 def tile_id_for_coord(lat: float, lng: float, origin_lat: float, origin_lng: float) -> str:
@@ -39,14 +42,12 @@ def assemble_and_write_tiles(
     output_dir: Path | None = None,
 ) -> BuildTilesResult:
     """Partition edges into u-tiles, copy referenced nodes, set edgeTiles, and serialize."""
-    edge_tile_map: dict[str, str] = {}
     incident_tiles: dict[str, set[str]] = defaultdict(set)
     tile_edges: dict[str, list[GraphEdge]] = defaultdict(list)
 
     for edge in edges:
         u_lat, u_lng, _ = nodes[edge.u]
         tid = tile_id_for_coord(u_lat, u_lng, origin_lat, origin_lng)
-        edge_tile_map[edge.id] = tid
         tile_edges[tid].append(edge)
         incident_tiles[edge.u].add(tid)
         incident_tiles[edge.v].add(tid)
@@ -56,6 +57,13 @@ def assemble_and_write_tiles(
 
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
+        for existing in output_dir.iterdir():
+            if (
+                existing.is_file()
+                and _TILE_FILENAME_RE.match(existing.name)
+                and existing.stem not in tile_edges
+            ):
+                existing.unlink()
 
     for tid in sorted(tile_edges):
         edges_in_tile = tuple(tile_edges[tid])
