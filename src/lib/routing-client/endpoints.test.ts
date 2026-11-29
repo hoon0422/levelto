@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ORIGIN, buildEndpoints, swapEndpoints } from "./endpoints";
+import { buildEndpoints, swapEndpoints } from "./endpoints";
+
+const DEFAULT_ORIGIN = {
+  name: "Your location",
+  address: null,
+  location: { lat: 43.6709, lng: -79.3857 },
+};
 
 describe("buildEndpoints", () => {
   const place = { name: "Toronto Reference Library", location: { lat: 43.6719, lng: -79.386 } };

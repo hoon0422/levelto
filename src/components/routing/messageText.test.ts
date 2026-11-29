@@ -40,6 +40,7 @@ describe("routeMessage", () => {
   it("has words for loading, failure and the same place", () => {
     expect(routeMessage({ status: "loading" }, 8.33).title).toBe("Finding routes.");
     expect(routeMessage({ status: "error" }, 8.33).title).toBe("Could not get routes. Try again.");
+    expect(routeMessage({ status: "no_start" }, 8.33).title).toBe("Choose a start point.");
     expect(routeMessage({ status: "same_place" }, 8.33).title).toBe(
       "Start and destination are the same place.",
     );
