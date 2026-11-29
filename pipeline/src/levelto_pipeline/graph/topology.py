@@ -11,11 +11,17 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point
 
 from levelto_pipeline.graph.bridges import (
+    BRIDGE_BUFFER_M,
+    BridgeFeature,
     BridgeIndex,
-    is_abutment_coord,
+    bridge_tangent_bearing,
+    is_point_in_bridge_span,
+    match_partial_bridge,
     match_segment_bridge,
 )
 from levelto_pipeline.graph.geometry import (
+    axial_angle_diff_deg,
+    axial_bearing_deg,
     coords_to_mtm10_linestring,
     from_mtm10,
     to_mtm10,
@@ -25,6 +31,7 @@ from levelto_pipeline.models import Coord, RawPedestrianSegment, SidewalkType
 T_JUNCTION_SNAP_M = 1.0
 ENDPOINT_SNAP_TOL_M = 0.05
 SPLIT_MERGE_TOL_M = 0.1
+BRIDGE_CROSSING_ALIGN_DEG = 25.0
 
 
 @dataclass
@@ -34,6 +41,7 @@ class ClusterNode:
     node_id: str
     lat: float
     lng: float
+    bridge_id: str | None = None
 
 
 @dataclass
@@ -52,7 +60,85 @@ class WorkingSegment:
     laneway: bool
     px: int | float | str | None
     matched_bridge_id: str | None = None
+    partial_bridge_id: str | None = None
     road_type: str = ""
+
+
+@dataclass(frozen=True)
+class _PreSegment:
+    edge_id: str
+    object_id: str
+    coords: tuple[Coord, ...]
+    line_mtm: LineString
+    length_m: float
+    q_u: Coord
+    q_v: Coord
+    sw: SidewalkType
+    trail: bool
+    laneway: bool
+    px: int | float | str | None
+    matched_bridge_id: str | None
+    partial_bridge_id: str | None
+    road_type: str
+
+
+def _outgoing_vector(line_mtm: LineString, is_u: bool) -> tuple[float, float]:
+    """Return outgoing MTM10 direction vector from segment start (is_u=True) or end."""
+    coords = list(line_mtm.coords)
+    if is_u:
+        x0, y0 = float(coords[0][0]), float(coords[0][1])
+        for cx, cy, *_ in coords[1:]:
+            dx, dy = float(cx) - x0, float(cy) - y0
+            if dx * dx + dy * dy > 1e-6:
+                return dx, dy
+    else:
+        x0, y0 = float(coords[-1][0]), float(coords[-1][1])
+        for cx, cy, *_ in reversed(coords[:-1]):
+            dx, dy = float(cx) - x0, float(cy) - y0
+            if dx * dx + dy * dy > 1e-6:
+                return dx, dy
+    return 0.0, 0.0
+
+
+def _has_opposite_pair(vectors: Sequence[tuple[float, float]]) -> bool:
+    """Return True iff any two outgoing vectors point in opposite directions."""
+    for i, (vx1, vy1) in enumerate(vectors):
+        for vx2, vy2 in vectors[i + 1 :]:
+            if vx1 * vx2 + vy1 * vy2 < 0.0:
+                return True
+    return False
+
+
+def _elevated_bridge_at_segment_point(
+    seg: WorkingSegment,
+    pt_mtm: Point,
+    nodes: dict[str, ClusterNode],
+    bridge_index: BridgeIndex | None,
+) -> str | None:
+    """Return the closest elevated bridge ID containing pt_mtm on seg, or None."""
+    if bridge_index is None:
+        return None
+    candidate_ids: list[str] = []
+    for bid in (
+        seg.matched_bridge_id,
+        seg.partial_bridge_id,
+        nodes[seg.u_id].bridge_id,
+        nodes[seg.v_id].bridge_id,
+    ):
+        if bid is not None and bid not in candidate_ids:
+            candidate_ids.append(bid)
+
+    best_bid: str | None = None
+    best_dist = float("inf")
+    for bid in candidate_ids:
+        bridge = bridge_index.by_id.get(bid)
+        if bridge is None or not bridge.separates_layers:
+            continue
+        in_span, dist_m, _ = is_point_in_bridge_span(pt_mtm, bridge)
+        if in_span and dist_m < best_dist:
+            best_dist = dist_m
+            best_bid = bid
+    return best_bid
 
 
 def quantize_coord(lat: float, lng: float) -> tuple[float, float]:
@@ -137,6 +223,7 @@ def _split_segment_with_nodes(
             laneway=seg.laneway,
             px=seg.px,
             matched_bridge_id=seg.matched_bridge_id,
+            partial_bridge_id=seg.partial_bridge_id,
             road_type=seg.road_type,
         )
         for idx, (piece_coords, piece_mtm, piece_len, u_id, v_id) in enumerate(raw_pieces)
@@ -149,19 +236,23 @@ def build_topology(
 ) -> tuple[dict[str, ClusterNode], list[WorkingSegment]]:
     """Build topology with bridge/ground separation, 1e-6 deg clustering, and 1m T-splits."""
     nodes: dict[str, ClusterNode] = {}
-    working: list[WorkingSegment] = []
 
-    def get_or_create_node(coord: Coord, *, is_bridge_layer: bool) -> ClusterNode:
+    def get_or_create_node(coord: Coord, *, bridge_id: str | None) -> ClusterNode:
         q_lat, q_lng = quantize_coord(coord[0], coord[1])
-        layer_suffix = ":bridge" if is_bridge_layer else ""
+        layer_suffix = ":bridge" if bridge_id is not None else ""
         key = f"{q_lat:.6f},{q_lng:.6f}{layer_suffix}"
         nid = node_id_from_key(key)
         existing = nodes.get(nid)
         if existing is None:
-            existing = ClusterNode(node_id=nid, lat=q_lat, lng=q_lng)
+            existing = ClusterNode(node_id=nid, lat=q_lat, lng=q_lng, bridge_id=bridge_id)
             nodes[nid] = existing
+        elif existing.bridge_id is None and bridge_id is not None:
+            existing.bridge_id = bridge_id
         return existing
 
+    # Pass 1: Quantize coordinates, match bridges, and group incident endpoints per 2D vertex.
+    pre_segments: list[_PreSegment] = []
+    coord_incidents: dict[Coord, list[tuple[int, bool]]] = defaultdict(list)
     for raw_seg, sw in segments:
         if len(raw_seg.coords) < 2:
             continue
@@ -172,57 +263,133 @@ def build_topology(
         matched_bridge_id = (
             match_segment_bridge(raw_mtm, bridge_index) if bridge_index is not None else None
         )
-        matched_bridge = (
-            bridge_index.by_id[matched_bridge_id]
-            if bridge_index is not None and matched_bridge_id is not None
+        partial_bridge_id = (
+            match_partial_bridge(raw_mtm, bridge_index)
+            if bridge_index is not None and matched_bridge_id is None
             else None
         )
 
-        u_is_bridge = matched_bridge is not None and not is_abutment_coord(
-            raw_seg.coords[0], matched_bridge
-        )
-        v_is_bridge = matched_bridge is not None and not is_abutment_coord(
-            raw_seg.coords[-1], matched_bridge
-        )
-
-        u_node = get_or_create_node(raw_seg.coords[0], is_bridge_layer=u_is_bridge)
-        v_node = get_or_create_node(raw_seg.coords[-1], is_bridge_layer=v_is_bridge)
-        if u_node.node_id == v_node.node_id and len(raw_seg.coords) == 2:
-            continue
-
+        q_u = quantize_coord(*raw_seg.coords[0])
+        q_v = quantize_coord(*raw_seg.coords[-1])
         snapped_coords = (
-            (u_node.lat, u_node.lng),
+            q_u,
             *(quantize_coord(lat, lng) for lat, lng in raw_seg.coords[1:-1]),
-            (v_node.lat, v_node.lng),
+            q_v,
         )
         line_mtm = coords_to_mtm10_linestring(snapped_coords)
         length_m = float(line_mtm.length)
         if length_m <= 0.01:
             continue
 
-        working.append(
-            WorkingSegment(
+        seg_idx = len(pre_segments)
+        pre_segments.append(
+            _PreSegment(
                 edge_id=str(raw_seg.object_id),
                 object_id=str(raw_seg.object_id),
                 coords=snapped_coords,
                 line_mtm=line_mtm,
                 length_m=length_m,
-                u_id=u_node.node_id,
-                v_id=v_node.node_id,
+                q_u=q_u,
+                q_v=q_v,
                 sw=sw,
                 trail=raw_seg.road_type.strip().lower() == "trail",
                 laneway=raw_seg.road_type.strip().lower() == "laneway",
                 px=raw_seg.px,
                 matched_bridge_id=matched_bridge_id,
+                partial_bridge_id=partial_bridge_id,
                 road_type=raw_seg.road_type.strip(),
+            )
+        )
+        coord_incidents[q_u].append((seg_idx, True))
+        coord_incidents[q_v].append((seg_idx, False))
+
+    # Pass 2: Assign :bridge vs ground layer per endpoint from vertex-level crossing topology.
+    endpoint_bridge_id: dict[tuple[int, bool], str | None] = {}
+    if bridge_index is not None and bridge_index.features:
+        for q_coord, incidents in coord_incidents.items():
+            pt_mtm = Point(to_mtm10(q_coord[0], q_coord[1]))
+            candidates: list[tuple[float, BridgeFeature, float]] = []
+            for bridge in bridge_index.query_near(pt_mtm, BRIDGE_BUFFER_M):
+                if not bridge.separates_layers:
+                    continue
+                in_span, dist_m, proj_m = is_point_in_bridge_span(pt_mtm, bridge)
+                if in_span:
+                    candidates.append((dist_m, bridge, proj_m))
+            if not candidates:
+                continue
+            candidates.sort(key=lambda item: (item[0], item[1].osm_id))
+
+            for _, bridge, proj_m in candidates:
+                btan = bridge_tangent_bearing(bridge, proj_m)
+                aligned: list[tuple[int, bool, tuple[float, float]]] = []
+                non_aligned: list[tuple[int, bool, tuple[float, float]]] = []
+                for seg_idx, is_u in incidents:
+                    pre = pre_segments[seg_idx]
+                    vec = _outgoing_vector(pre.line_mtm, is_u)
+                    seg_bearing = axial_bearing_deg((0.0, 0.0), vec)
+                    if axial_angle_diff_deg(seg_bearing, btan) <= BRIDGE_CROSSING_ALIGN_DEG:
+                        aligned.append((seg_idx, is_u, vec))
+                    else:
+                        non_aligned.append((seg_idx, is_u, vec))
+
+                th_deck = _has_opposite_pair([vec for _, _, vec in aligned])
+                th_under = _has_opposite_pair([vec for _, _, vec in non_aligned])
+                any_fb = any(
+                    pre_segments[idx].matched_bridge_id == bridge.osm_id for idx, _, _ in aligned
+                )
+                any_pb = any(
+                    pre_segments[idx].partial_bridge_id == bridge.osm_id for idx, _, _ in aligned
+                )
+
+                # Case 1: Grade-separated crossing (through-deck meets crossing underpass).
+                if th_deck and non_aligned and (any_fb or (any_pb and th_under)):
+                    for idx, is_u, _ in aligned:
+                        endpoint_bridge_id[(idx, is_u)] = bridge.osm_id
+                    for idx, is_u, _ in non_aligned:
+                        endpoint_bridge_id[(idx, is_u)] = None
+                    break
+                # Case 2: Pure mid-span bridge vertex without crossing streets.
+                if aligned and not non_aligned and (any_fb or (any_pb and th_deck)):
+                    for idx, is_u, _ in aligned:
+                        endpoint_bridge_id[(idx, is_u)] = bridge.osm_id
+                    break
+
+    working: list[WorkingSegment] = []
+    for seg_idx, pre in enumerate(pre_segments):
+        u_node = get_or_create_node(
+            pre.q_u,
+            bridge_id=endpoint_bridge_id.get((seg_idx, True)),
+        )
+        v_node = get_or_create_node(
+            pre.q_v,
+            bridge_id=endpoint_bridge_id.get((seg_idx, False)),
+        )
+        if u_node.node_id == v_node.node_id and len(pre.coords) == 2:
+            continue
+        working.append(
+            WorkingSegment(
+                edge_id=pre.edge_id,
+                object_id=pre.object_id,
+                coords=pre.coords,
+                line_mtm=pre.line_mtm,
+                length_m=pre.length_m,
+                u_id=u_node.node_id,
+                v_id=v_node.node_id,
+                sw=pre.sw,
+                trail=pre.trail,
+                laneway=pre.laneway,
+                px=pre.px,
+                matched_bridge_id=pre.matched_bridge_id,
+                partial_bridge_id=pre.partial_bridge_id,
+                road_type=pre.road_type,
             )
         )
 
     if len(working) < 2:
         return nodes, working
 
-    # Identify dead-end endpoints (degree == 1) and snap/split targets within 1m (MTM10).
-    # Bridge-matched and non-bridge segments must NEVER merge or T-split with each other.
+    # Pass 3: Identify dead-end endpoints (degree == 1) and snap/split targets within 1m (MTM10).
+    # Elevated :bridge and ground layers must NEVER merge or T-split with each other.
     degree: Counter[str] = Counter()
     for seg in working:
         degree[seg.u_id] += 1
@@ -233,54 +400,62 @@ def build_topology(
     endpoint_remaps: dict[tuple[int, bool], ClusterNode] = {}
 
     for seg_idx, seg in enumerate(working):
-        seg_is_bridge = seg.matched_bridge_id is not None
         for is_u, nid in ((True, seg.u_id), (False, seg.v_id)):
             if degree[nid] != 1:
                 continue
             node = nodes[nid]
+            node_is_bridge = node.bridge_id is not None
             pt_mtm = Point(to_mtm10(node.lat, node.lng))
             candidate_indices = tree.query(pt_mtm, predicate="dwithin", distance=T_JUNCTION_SNAP_M)
 
             best_target: int | None = None
             best_dist = T_JUNCTION_SNAP_M + 1e-9
+            best_proj_dist = 0.0
             for cand_idx_np in candidate_indices:
                 cand_idx = int(cand_idx_np)
                 if cand_idx == seg_idx:
                     continue
                 target = working[cand_idx]
-                if seg_is_bridge != (target.matched_bridge_id is not None):
-                    continue
                 if nid in (target.u_id, target.v_id):
                     continue
                 d = float(target.line_mtm.distance(pt_mtm))
-                if d <= T_JUNCTION_SNAP_M and d < best_dist:
-                    best_dist = d
-                    best_target = cand_idx
+                if d > T_JUNCTION_SNAP_M or d >= best_dist:
+                    continue
+                proj_dist = float(target.line_mtm.project(pt_mtm))
+                if proj_dist <= ENDPOINT_SNAP_TOL_M:
+                    target_is_bridge = nodes[target.u_id].bridge_id is not None
+                elif proj_dist >= target.length_m - ENDPOINT_SNAP_TOL_M:
+                    target_is_bridge = nodes[target.v_id].bridge_id is not None
+                else:
+                    proj_pt = target.line_mtm.interpolate(proj_dist)
+                    target_is_bridge = (
+                        _elevated_bridge_at_segment_point(target, proj_pt, nodes, bridge_index)
+                        is not None
+                    )
+                if node_is_bridge != target_is_bridge:
+                    continue
+                best_dist = d
+                best_target = cand_idx
+                best_proj_dist = proj_dist
 
             if best_target is None:
                 continue
 
             target = working[best_target]
-            proj_dist = float(target.line_mtm.project(pt_mtm))
-            if proj_dist <= ENDPOINT_SNAP_TOL_M:
+            if best_proj_dist <= ENDPOINT_SNAP_TOL_M:
                 # Break ties on facing dead-ends so only one remaps onto the other (never swap).
                 if degree[target.u_id] > 1 or nid > target.u_id:
                     endpoint_remaps[(seg_idx, is_u)] = nodes[target.u_id]
-            elif proj_dist >= target.length_m - ENDPOINT_SNAP_TOL_M:
+            elif best_proj_dist >= target.length_m - ENDPOINT_SNAP_TOL_M:
                 if degree[target.v_id] > 1 or nid > target.v_id:
                     endpoint_remaps[(seg_idx, is_u)] = nodes[target.v_id]
             else:
-                pending_interior_hits[best_target].append((proj_dist, seg_idx, is_u))
+                pending_interior_hits[best_target].append((best_proj_dist, seg_idx, is_u))
 
     target_split_specs: dict[int, list[tuple[float, ClusterNode]]] = {}
     for target_idx, hits in pending_interior_hits.items():
         hits.sort(key=lambda item: item[0])
         target = working[target_idx]
-        target_bridge = (
-            bridge_index.by_id[target.matched_bridge_id]
-            if bridge_index is not None and target.matched_bridge_id is not None
-            else None
-        )
         groups: list[list[tuple[float, int, bool]]] = []
         for hit in hits:
             if not groups or abs(hit[0] - groups[-1][0][0]) > SPLIT_MERGE_TOL_M:
@@ -293,10 +468,8 @@ def build_topology(
             rep_dist = sum(h[0] for h in group) / len(group)
             proj_pt = target.line_mtm.interpolate(rep_dist)
             split_lat, split_lng = from_mtm10(proj_pt.x, proj_pt.y)
-            split_is_bridge = target_bridge is not None and not is_abutment_coord(
-                (split_lat, split_lng), target_bridge
-            )
-            split_node = get_or_create_node((split_lat, split_lng), is_bridge_layer=split_is_bridge)
+            split_bid = _elevated_bridge_at_segment_point(target, proj_pt, nodes, bridge_index)
+            split_node = get_or_create_node((split_lat, split_lng), bridge_id=split_bid)
             if split_node.node_id in (target.u_id, target.v_id):
                 snap_target = (
                     nodes[target.u_id] if split_node.node_id == target.u_id else nodes[target.v_id]
@@ -343,6 +516,7 @@ def build_topology(
                 laneway=seg.laneway,
                 px=seg.px,
                 matched_bridge_id=seg.matched_bridge_id,
+                partial_bridge_id=seg.partial_bridge_id,
                 road_type=seg.road_type,
             )
         )

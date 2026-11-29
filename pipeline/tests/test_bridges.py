@@ -337,3 +337,256 @@ def test_open_man_made_bridge_way_is_still_matched() -> None:
 
     tile = result.tiles["r0_c0"]
     assert tile.nodes[tile.edges[0].v].z == pytest.approx(100.0, abs=0.2)
+
+
+def test_bridge_segment_extending_beyond_osm_abutment_connects_to_ground() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    # 100m OSM bridge (-79.386000 to -79.384760) spanning the valley; deck starts 12m west of it.
+    osm_bridge = RawOsmWay(
+        osm_id="b_ext",
+        coords=((43.670000, -79.386000), (43.670000, -79.384760)),
+        tags={"bridge": "yes", "layer": "1"},
+    )
+    west_approach = RawPedestrianSegment(
+        object_id="ext_west",
+        coords=((43.670000, -79.386800), (43.670000, -79.386150)),
+    )
+    bridge_seg = RawPedestrianSegment(
+        object_id="ext_deck",
+        coords=((43.670000, -79.386150), (43.670000, -79.384880)),
+    )
+    east_approach = RawPedestrianSegment(
+        object_id="ext_east",
+        coords=((43.670000, -79.384880), (43.670000, -79.384200)),
+    )
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(west_approach, bridge_seg, east_approach),
+        osm_bridges=(osm_bridge,),
+    )
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(_valley_dtm_z),
+        build_date="2026-11-28",
+    )
+
+    edges = {e.id: e for e in result.tiles["r0_c0"].edges}
+    assert edges["ext_west"].v == edges["ext_deck"].u
+    assert edges["ext_deck"].v == edges["ext_east"].u
+    assert edges["ext_deck"].max_g < 1.0
+
+
+def test_short_bridge_between_partial_approaches_isolates_underpasses() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    # 100m OSM bridge (-79.386000 to -79.384760) over a steep-walled valley.
+    osm_bridge = RawOsmWay(
+        osm_id="b_short",
+        coords=((43.670000, -79.386000), (43.670000, -79.384760)),
+        tags={"bridge": "yes", "layer": "1"},
+    )
+    # Short overlap (~6.5m inside bridge, <10m partial threshold) + 43m deck + 50m partial approach
+    west_approach = RawPedestrianSegment(
+        object_id="ov_west",
+        coords=((43.670000, -79.386800), (43.670000, -79.385920)),
+    )
+    short_deck = RawPedestrianSegment(
+        object_id="ov_deck",
+        coords=((43.670000, -79.385920), (43.670000, -79.385380)),
+    )
+    east_approach = RawPedestrianSegment(
+        object_id="ov_east",
+        coords=((43.670000, -79.385380), (43.670000, -79.384200)),
+    )
+    # Two perpendicular through-underpasses sharing 2D vertices at -79.385920 and -79.385380
+    under1_s = RawPedestrianSegment(
+        object_id="u1_s",
+        coords=((43.669500, -79.385920), (43.670000, -79.385920)),
+    )
+    under1_n = RawPedestrianSegment(
+        object_id="u1_n",
+        coords=((43.670000, -79.385920), (43.670500, -79.385920)),
+    )
+    under2_s = RawPedestrianSegment(
+        object_id="u2_s",
+        coords=((43.669500, -79.385380), (43.670000, -79.385380)),
+    )
+    under2_n = RawPedestrianSegment(
+        object_id="u2_n",
+        coords=((43.670000, -79.385380), (43.670500, -79.385380)),
+    )
+
+    def steep_walled_valley(_lat: float, lng: float) -> float:
+        dist = abs(lng - (-79.385380))
+        if dist >= 0.000590:
+            return 100.0
+        if dist <= 0.000520:
+            return 80.0
+        return 80.0 + 20.0 * ((dist - 0.000520) / 0.000070)
+
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(
+            west_approach,
+            short_deck,
+            east_approach,
+            under1_s,
+            under1_n,
+            under2_s,
+            under2_n,
+        ),
+        osm_bridges=(osm_bridge,),
+    )
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(steep_walled_valley),
+        build_date="2026-11-28",
+    )
+
+    tile = result.tiles["r0_c0"]
+    edges = {e.id: e for e in tile.edges}
+    assert edges["ov_west"].v == edges["ov_deck"].u
+    assert edges["ov_deck"].v == edges["ov_east"].u
+    assert tile.nodes[edges["ov_deck"].u].z == pytest.approx(100.0, abs=0.2)
+    assert tile.nodes[edges["ov_deck"].v].z == pytest.approx(100.0, abs=0.2)
+    assert edges["ov_west"].max_g < 2.0
+    assert edges["ov_deck"].max_g < 2.0
+    assert edges["ov_east"].max_g < 2.0
+
+    assert edges["u1_s"].v == edges["u1_n"].u
+    assert edges["u1_s"].v != edges["ov_deck"].u
+    assert tile.nodes[edges["u1_s"].v].z < 90.0
+
+    assert edges["u2_s"].v == edges["u2_n"].u
+    assert edges["u2_s"].v != edges["ov_deck"].v
+    assert tile.nodes[edges["u2_s"].v].z == pytest.approx(80.0, abs=0.2)
+
+
+def test_two_partial_bridge_segments_isolate_from_underpass_and_preserve_deck_z() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    # 100m bridge spanning valley (-79.386000 to -79.384760), split mid-span across two approaches
+    osm_bridge = RawOsmWay(
+        osm_id="b_two_partial",
+        coords=((43.670000, -79.386000), (43.670000, -79.384760)),
+        tags={"bridge": "yes", "layer": "1"},
+    )
+    deck_west = RawPedestrianSegment(
+        object_id="pb_w",
+        coords=((43.670000, -79.387000), (43.670000, -79.385380)),
+    )
+    deck_east = RawPedestrianSegment(
+        object_id="pb_e",
+        coords=((43.670000, -79.385380), (43.670000, -79.383800)),
+    )
+    under_s = RawPedestrianSegment(
+        object_id="pb_under_s",
+        coords=((43.669500, -79.385380), (43.670000, -79.385380)),
+    )
+    under_n = RawPedestrianSegment(
+        object_id="pb_under_n",
+        coords=((43.670000, -79.385380), (43.670500, -79.385380)),
+    )
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(deck_west, deck_east, under_s, under_n),
+        osm_bridges=(osm_bridge,),
+    )
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(_valley_dtm_z),
+        build_date="2026-11-28",
+    )
+
+    tile = result.tiles["r0_c0"]
+    edges = {e.id: e for e in tile.edges}
+    assert edges["pb_w"].v == edges["pb_e"].u
+    assert edges["pb_under_s"].v == edges["pb_under_n"].u
+    assert edges["pb_w"].v != edges["pb_under_s"].v
+    assert tile.nodes[edges["pb_w"].v].z == pytest.approx(100.0, abs=0.2)
+    assert tile.nodes[edges["pb_under_s"].v].z == pytest.approx(80.0, abs=0.2)
+    assert edges["pb_w"].max_g < 2.0
+    assert edges["pb_e"].max_g < 2.0
+
+
+def test_bridge_terminal_switchback_ramp_boardwalk_and_one_sided_partial_t_stay_connected() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.673, max_lng=-79.383)
+    # 1. Terminal switchback ramp ending inside OSM bridge span (no opposite bridge segment)
+    osm_ramp_br = RawOsmWay(
+        osm_id="b_ramp",
+        coords=((43.671000, -79.386000), (43.671000, -79.385000)),
+        tags={"bridge": "yes", "layer": "1"},
+    )
+    ramp_deck = RawPedestrianSegment(
+        object_id="ramp_deck",
+        coords=((43.671000, -79.386000), (43.671000, -79.385200)),
+    )
+    ramp_turn = RawPedestrianSegment(
+        object_id="ramp_turn",
+        coords=((43.671000, -79.385200), (43.670600, -79.385200)),
+    )
+
+    # 2. Ground-level boardwalk (bridge=boardwalk, no positive layer) meeting perpendicular trail
+    osm_boardwalk = RawOsmWay(
+        osm_id="b_bw",
+        coords=((43.669000, -79.386000), (43.669000, -79.385000)),
+        tags={"bridge": "boardwalk"},
+    )
+    bw_west = RawPedestrianSegment(
+        object_id="bw_w",
+        coords=((43.669000, -79.386000), (43.669000, -79.385500)),
+    )
+    bw_east = RawPedestrianSegment(
+        object_id="bw_e",
+        coords=((43.669000, -79.385500), (43.669000, -79.385000)),
+    )
+    bw_trail = RawPedestrianSegment(
+        object_id="bw_trail",
+        coords=((43.669000, -79.385500), (43.668600, -79.385500)),
+    )
+
+    # 3. Partial bridge corridor meeting a 1-sided perpendicular T-junction (no opposite underpass)
+    osm_partial_t = RawOsmWay(
+        osm_id="b_pt",
+        coords=((43.670000, -79.386000), (43.670000, -79.385000)),
+        tags={"bridge": "yes", "layer": "1"},
+    )
+    pt_west = RawPedestrianSegment(
+        object_id="pt_w",
+        coords=((43.670000, -79.386800), (43.670000, -79.385500)),
+    )
+    pt_east = RawPedestrianSegment(
+        object_id="pt_e",
+        coords=((43.670000, -79.385500), (43.670000, -79.384200)),
+    )
+    pt_side = RawPedestrianSegment(
+        object_id="pt_side",
+        coords=((43.670000, -79.385500), (43.670300, -79.385500)),
+    )
+
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(
+            ramp_deck,
+            ramp_turn,
+            bw_west,
+            bw_east,
+            bw_trail,
+            pt_west,
+            pt_east,
+            pt_side,
+        ),
+        osm_bridges=(osm_ramp_br, osm_boardwalk, osm_partial_t),
+    )
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(lambda _lat, _lng: 100.0),
+        build_date="2026-11-28",
+    )
+
+    edges = {e.id: e for e in result.tiles["r0_c0"].edges}
+    assert edges["ramp_deck"].v == edges["ramp_turn"].u
+    assert edges["bw_w"].v == edges["bw_e"].u == edges["bw_trail"].u
+    assert edges["pt_w"].v == edges["pt_e"].u == edges["pt_side"].u

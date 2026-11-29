@@ -61,6 +61,7 @@ def map_sidewalk(
 
     if (
         "one side" in desc
+        or (not desc.startswith("no sidewalk") and "side only" in desc)
         or "partially" in desc
         or desc.startswith("partial")
         or desc.startswith("laneway with ")

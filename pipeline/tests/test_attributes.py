@@ -198,3 +198,61 @@ def test_centreline_20deg_angle_cutoff_and_walkway_empty_na_fallbacks() -> None:
     assert edges["w_steep_angle"].name == "path"
     assert edges["w_no_sw"].sw == "none"
     assert edges["m_na"].sw == "none"
+
+
+def test_sidewalk_directional_one_side_only_and_case_variants() -> None:
+    bbox = BBox(min_lat=43.660, min_lng=-79.400, max_lat=43.675, max_lng=-79.380)
+    segments = (
+        RawPedestrianSegment(
+            object_id="s_north",
+            coords=((43.665000, -79.390000), (43.665100, -79.390000)),
+            sidewalk_description="Sidewalk on north side only",
+            road_type="Major Arterial",
+        ),
+        RawPedestrianSegment(
+            object_id="s_south",
+            coords=((43.665200, -79.390000), (43.665300, -79.390000)),
+            sidewalk_description="Sidewalk on south side only",
+            road_type="Minor Arterial",
+        ),
+        RawPedestrianSegment(
+            object_id="s_east",
+            coords=((43.665400, -79.390000), (43.665500, -79.390000)),
+            sidewalk_description="Sidewalk on east side only",
+            road_type="Collector",
+        ),
+        RawPedestrianSegment(
+            object_id="s_west",
+            coords=((43.665600, -79.390000), (43.665700, -79.390000)),
+            sidewalk_description="Sidewalk on west side only",
+            road_type="Local",
+        ),
+        RawPedestrianSegment(
+            object_id="s_no_mixed",
+            coords=((43.665800, -79.390000), (43.665900, -79.390000)),
+            sidewalk_description="No Sidewalk on either side",
+            road_type="Local",
+        ),
+        RawPedestrianSegment(
+            object_id="s_dev_partial",
+            coords=((43.666000, -79.390000), (43.666100, -79.390000)),
+            sidewalk_description="Roadway under development; some sidewalk present",
+            road_type="Pending",
+        ),
+    )
+    bundle = RawDatasetBundle(pedestrian_segments=segments)
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(lambda _lat, _lng: 100.0),
+        build_date="2026-11-28",
+    )
+
+    edges = {e.id: e for e in result.tiles["r0_c0"].edges}
+    assert edges["s_north"].sw == "one"
+    assert edges["s_south"].sw == "one"
+    assert edges["s_east"].sw == "one"
+    assert edges["s_west"].sw == "one"
+    assert edges["s_no_mixed"].sw == "none"
+    assert "s_dev_partial" not in edges

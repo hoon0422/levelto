@@ -25,6 +25,7 @@ BRIDGE_SAMPLE_STEP_M = 2.0
 BRIDGE_PARTIAL_MIN_SAMPLES = 5
 BRIDGE_PARTIAL_MIN_FRACTION = 0.25
 BRIDGE_PARTIAL_MIN_OVERLAP_M = 10.0
+BRIDGE_SPAN_END_EPS_M = 0.1
 ABUTMENT_PROBE_OFFSETS_M: tuple[float, ...] = (0.0, 3.0, 6.0)
 
 
@@ -39,6 +40,7 @@ class BridgeFeature:
     start_xy: tuple[float, float]
     end_xy: tuple[float, float]
     chord_bearing: float
+    separates_layers: bool = True
 
     def distance_to_coord(self, coord: Coord) -> float:
         """MTM10 distance in meters from a WGS84 coordinate to this bridge centerline."""
@@ -67,7 +69,7 @@ class BridgeIndex:
             STRtree([f.line_mtm for f in self.features]) if self.features else None
         )
 
-    def query_near(self, geom_mtm: LineString, radius_m: float) -> list[BridgeFeature]:
+    def query_near(self, geom_mtm: LineString | Point, radius_m: float) -> list[BridgeFeature]:
         """Return bridge features within radius_m (MTM10) of geom_mtm."""
         if self._tree is None:
             return []
@@ -94,6 +96,15 @@ def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
         end_xy = (float(line_mtm.coords[-1][0]), float(line_mtm.coords[-1][1]))
         if Point(start_xy).distance(Point(end_xy)) <= 0.5:
             continue
+        layer_raw = way.tags.get("layer", "").strip()
+        has_positive_layer = False
+        if layer_raw:
+            try:
+                layer_val = float(layer_raw)
+                has_positive_layer = math.isfinite(layer_val) and layer_val > 0
+            except ValueError:
+                has_positive_layer = False
+        separates_layers = bridge_tag != "boardwalk" or has_positive_layer
         features.append(
             BridgeFeature(
                 osm_id=way.osm_id,
@@ -103,6 +114,7 @@ def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
                 start_xy=start_xy,
                 end_xy=end_xy,
                 chord_bearing=axial_bearing_deg(start_xy, end_xy),
+                separates_layers=separates_layers,
             )
         )
     return BridgeIndex(features)
@@ -235,14 +247,36 @@ def bridge_abutment_probe_coords(bridge: BridgeFeature) -> tuple[list[Coord], li
     return start_probes, end_probes
 
 
+def bridge_tangent_bearing(bridge: BridgeFeature, proj_m: float) -> float:
+    """Return local axial bearing of bridge around projected distance proj_m."""
+    pa = bridge.line_mtm.interpolate(max(0.0, proj_m - 2.0))
+    pb = bridge.line_mtm.interpolate(min(bridge.length_m, proj_m + 2.0))
+    if pa.distance(pb) <= 1e-3:
+        return bridge.chord_bearing
+    return axial_bearing_deg((pa.x, pa.y), (pb.x, pb.y))
+
+
+def is_point_in_bridge_span(
+    pt_mtm: Point,
+    bridge: BridgeFeature,
+    *,
+    end_eps_m: float = BRIDGE_SPAN_END_EPS_M,
+) -> tuple[bool, float, float]:
+    """Return (in_span, dist_m, proj_m) for an MTM10 point relative to bridge interior span."""
+    dist_m = float(pt_mtm.distance(bridge.line_mtm))
+    proj_m = float(bridge.line_mtm.project(pt_mtm))
+    in_span = dist_m <= BRIDGE_BUFFER_M and end_eps_m < proj_m < bridge.length_m - end_eps_m
+    return in_span, dist_m, proj_m
+
+
 def is_abutment_coord(coord: Coord, bridge: BridgeFeature) -> bool:
-    """Return True if WGS84 coord lies near either end abutment of bridge."""
+    """Return True if WGS84 coord lies outside the bridge span or near either end abutment."""
     pt_mtm = Point(to_mtm10(coord[0], coord[1]))
+    if float(pt_mtm.distance(bridge.line_mtm)) > BRIDGE_BUFFER_M:
+        return True
+    proj_m = float(bridge.line_mtm.project(pt_mtm))
     tol = min(BRIDGE_BUFFER_M, bridge.length_m * 0.2)
-    return (
-        float(pt_mtm.distance(Point(bridge.start_xy))) <= tol
-        or float(pt_mtm.distance(Point(bridge.end_xy))) <= tol
-    )
+    return proj_m <= tol or proj_m >= bridge.length_m - tol
 
 
 def interpolate_bridge_z(

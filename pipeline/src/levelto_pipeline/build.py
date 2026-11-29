@@ -128,11 +128,13 @@ def build_tiles(
         if start_vals and end_vals:
             bridge_endpoints_z[bid] = (max(start_vals), max(end_vals))
 
-    # Match long segments overlapping a parallel bridge partially (without full isolation).
+    # Match long segments overlapping a parallel bridge partially (or touching a :bridge node).
     partial_bridge_by_edge: dict[str, str] = {}
     for seg in working_segments:
         if seg.matched_bridge_id is None:
             partial_id = match_partial_bridge(seg.line_mtm, bridge_index)
+            if partial_id is None:
+                partial_id = cluster_nodes[seg.u_id].bridge_id or cluster_nodes[seg.v_id].bridge_id
             if partial_id is not None:
                 partial_bridge_by_edge[seg.edge_id] = partial_id
 
@@ -171,6 +173,13 @@ def build_tiles(
             non_bridge_incident.add(seg.v_id)
 
     bridge_matched_nodes: dict[str, tuple[float, BridgeFeature]] = {}
+    for nid, node in cluster_nodes.items():
+        if node.bridge_id is None or node.bridge_id not in bridge_endpoints_z:
+            continue
+        bridge = bridge_index.by_id[node.bridge_id]
+        dist = bridge.distance_to_coord((node.lat, node.lng))
+        bridge_matched_nodes[nid] = (dist, bridge)
+
     for seg in working_segments:
         is_full_bridge = seg.matched_bridge_id is not None
         eff_bid = seg.matched_bridge_id or partial_bridge_by_edge.get(seg.edge_id)
@@ -178,6 +187,8 @@ def build_tiles(
             continue
         bridge = bridge_index.by_id[eff_bid]
         for nid in (seg.u_id, seg.v_id):
+            if cluster_nodes[nid].bridge_id is not None:
+                continue
             if not is_full_bridge and nid in non_bridge_incident:
                 continue
             node = cluster_nodes[nid]
@@ -197,17 +208,34 @@ def build_tiles(
     for seg, (sample_pts, distances), (start, end), initial in zip(
         working_segments, seg_samples, seg_slices, initial_metrics, strict=True
     ):
+        incident_bridge_ids: list[str] = []
+        for bid in (
+            seg.matched_bridge_id,
+            partial_bridge_by_edge.get(seg.edge_id),
+            cluster_nodes[seg.u_id].bridge_id,
+            cluster_nodes[seg.v_id].bridge_id,
+        ):
+            if bid is not None and bid in bridge_endpoints_z and bid not in incident_bridge_ids:
+                incident_bridge_ids.append(bid)
+
         eff_bid = seg.matched_bridge_id or partial_bridge_by_edge.get(seg.edge_id)
-        if eff_bid is not None and eff_bid in bridge_endpoints_z:
-            bridge = bridge_index.by_id[eff_bid]
-            z_s, z_e = bridge_endpoints_z[bridge.osm_id]
+        if incident_bridge_ids:
+            incident_bridges = [bridge_index.by_id[bid] for bid in incident_bridge_ids]
             raw_samples = all_elevations[start:end]
-            adjusted_samples: list[float | None] = [
-                interpolate_bridge_z(bridge, z_s, z_e, pt)
-                if bridge.distance_to_coord(pt) <= BRIDGE_BUFFER_M
-                else raw_z
-                for pt, raw_z in zip(sample_pts, raw_samples, strict=True)
-            ]
+            adjusted_samples: list[float | None] = []
+            for pt, raw_z in zip(sample_pts, raw_samples, strict=True):
+                best_bridge: BridgeFeature | None = None
+                best_dist = BRIDGE_BUFFER_M + 1e-9
+                for bridge in incident_bridges:
+                    d = bridge.distance_to_coord(pt)
+                    if d <= BRIDGE_BUFFER_M and d < best_dist:
+                        best_dist = d
+                        best_bridge = bridge
+                if best_bridge is not None:
+                    z_s, z_e = bridge_endpoints_z[best_bridge.osm_id]
+                    adjusted_samples.append(interpolate_bridge_z(best_bridge, z_s, z_e, pt))
+                else:
+                    adjusted_samples.append(raw_z)
             computed = compute_grade_metrics(
                 adjusted_samples,
                 distances,
