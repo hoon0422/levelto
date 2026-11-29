@@ -29,6 +29,11 @@ const REASON_PRIORITY: Record<RouteComparisonReasonCode, number> = {
   STAIR_SUSPECTED: 2,
   STEEP_DOWNHILL: 3,
   NO_SIDEWALK: 4,
+  GENTLER_SLOPE: 5,
+  UNPAVED_TRAIL: 6,
+  NON_APS_CROSSING: 7,
+  LANEWAY_AVOIDED: 8,
+  SMOOTHER_ROUTE: 9,
 };
 
 function classifyDownhillSeverity(
@@ -47,6 +52,10 @@ function classifyDownhillSeverity(
 
 function isNoSidewalkHazard(seg: WalkRouteSegment): boolean {
   return seg.sidewalk === "none" && !seg.flags.laneway;
+}
+
+function isNonApsCrosswalk(seg: WalkRouteSegment): boolean {
+  return seg.sidewalk === "crosswalk" && !seg.flags.apsSignal;
 }
 
 function hasSameSegmentOrder(a: WalkRouteSegment[], b: WalkRouteSegment[]): boolean {
@@ -92,14 +101,42 @@ function formatDurationDelta(durationSec: number): string {
   return `${Math.max(1, Math.round(abs))} s`;
 }
 
+const HEADLINE_REASON_PHRASE: Record<RouteComparisonReasonCode, string> = {
+  OVER_GRADE_LIMIT: "stay within the Grade Limit",
+  STAIR_SUSPECTED: "avoid suspected Stairs",
+  STEEP_DOWNHILL: "avoid a steep downhill",
+  NO_SIDEWALK: "avoid segments without a sidewalk",
+  GENTLER_SLOPE: "take a gentler Grade",
+  UNPAVED_TRAIL: "avoid potentially unpaved trails",
+  NON_APS_CROSSING: "avoid crosswalks without an APS Crossing",
+  LANEWAY_AVOIDED: "avoid laneways",
+  SMOOTHER_ROUTE: "take a smoother route",
+};
+
+function formatReasonClause(avoidedReasons: RouteComparisonReason[]): string {
+  if (avoidedReasons.length === 0) return "";
+  const phrases = avoidedReasons.map((r) => HEADLINE_REASON_PHRASE[r.code]);
+  if (phrases.length === 1) {
+    return ` to ${phrases[0]}`;
+  }
+  if (phrases.length === 2) {
+    return ` to ${phrases[0]} and ${phrases[1]}`;
+  }
+  if (phrases.length === 3) {
+    return ` to ${phrases[0]}, ${phrases[1]}, and ${phrases[2]}`;
+  }
+  return ` to ${phrases[0]} and ${phrases[1]} (${phrases.length - 2} more factors)`;
+}
+
 function buildComparableHeadline(
   deltas: RouteComparisonDeltas,
   avoidedReasons: RouteComparisonReason[],
 ): string {
+  const distRounded = Math.round(deltas.distanceM);
   const distText =
-    Math.round(deltas.distanceM) > 0
+    distRounded > 0
       ? `${formatDistanceDelta(deltas.distanceM)} longer`
-      : Math.round(deltas.distanceM) < 0
+      : distRounded < 0
         ? `${formatDistanceDelta(deltas.distanceM)} shorter`
         : "the same distance";
 
@@ -112,23 +149,161 @@ function buildComparableHeadline(
     timeText = "about the same travel time";
   }
 
-  if (avoidedReasons[0]?.code === "OVER_GRADE_LIMIT") {
-    return `Recommended Route is ${distText} and ${timeText} than the Shortest Route to stay within the Grade Limit.`;
+  let tradeoffText: string;
+  if (distRounded > 0 && deltas.durationSec < -0.5) {
+    tradeoffText = `${distText} but ${timeText}`;
+  } else if (distRounded >= 0 && Math.abs(deltas.durationSec) <= 0.5) {
+    tradeoffText = `${distText} with ${timeText}`;
+  } else {
+    tradeoffText = `${distText} and ${timeText}`;
   }
 
-  if (avoidedReasons[0]?.code === "STAIR_SUSPECTED") {
-    return `Recommended Route is ${distText} and ${timeText} than the Shortest Route to avoid suspected Stairs.`;
+  return `Recommended Route is ${tradeoffText} than the Shortest Route${formatReasonClause(avoidedReasons)}.`;
+}
+
+function summarizeDistanceSegments(segments: WalkRouteSegment[]): {
+  longest: WalkRouteSegment;
+  affectedDistanceM: number;
+  streetNames: string[];
+} {
+  let longest = segments[0];
+  let affectedDistanceM = 0;
+
+  for (const seg of segments) {
+    affectedDistanceM += seg.lengthM;
+    if (seg.lengthM > longest.lengthM) {
+      longest = seg;
+    }
   }
 
-  if (avoidedReasons[0]?.code === "STEEP_DOWNHILL") {
-    return `Recommended Route is ${distText} and ${timeText} than the Shortest Route to avoid a steep downhill.`;
+  return {
+    longest,
+    affectedDistanceM,
+    streetNames: collectStreetNames(segments),
+  };
+}
+
+function buildUnpavedTrailReason(divergedTrails: WalkRouteSegment[]): RouteComparisonReason {
+  const { longest, affectedDistanceM, streetNames } = summarizeDistanceSegments(divergedTrails);
+  const segLabel = divergedTrails.length === 1 ? "segment" : "segments";
+
+  return {
+    code: "UNPAVED_TRAIL",
+    severity: "info",
+    segmentCount: divergedTrails.length,
+    affectedDistanceM,
+    streetNames,
+    location: polylineMidpoint(longest.points),
+    summary: `Shortest Route uses ${divergedTrails.length} potentially unpaved trail ${segLabel} along ${formatStreetNames(streetNames)} (${Math.round(affectedDistanceM)} m).`,
+  };
+}
+
+function buildNonApsCrossingReason(
+  divergedNonAps: WalkRouteSegment[],
+  netCount: number,
+): RouteComparisonReason {
+  const streetNames = collectStreetNames(divergedNonAps);
+  const segLabel = netCount === 1 ? "segment" : "segments";
+
+  return {
+    code: "NON_APS_CROSSING",
+    severity: "info",
+    segmentCount: netCount,
+    streetNames,
+    location: polylineMidpoint(divergedNonAps[0].points),
+    summary: `Shortest Route uses ${netCount} additional crosswalk ${segLabel} without an APS Crossing on ${formatStreetNames(streetNames)}.`,
+  };
+}
+
+function buildLanewayAvoidedReason(divergedLaneways: WalkRouteSegment[]): RouteComparisonReason {
+  const { longest, affectedDistanceM, streetNames } = summarizeDistanceSegments(divergedLaneways);
+  const segLabel = divergedLaneways.length === 1 ? "laneway segment" : "laneway segments";
+
+  return {
+    code: "LANEWAY_AVOIDED",
+    severity: "info",
+    segmentCount: divergedLaneways.length,
+    affectedDistanceM,
+    streetNames,
+    location: polylineMidpoint(longest.points),
+    summary: `Recommended Route avoids ${divergedLaneways.length} ${segLabel} along ${formatStreetNames(streetNames)} (${Math.round(affectedDistanceM)} m).`,
+  };
+}
+
+function buildSmootherRouteReason(
+  divergedShortest: WalkRouteSegment[],
+  shortestSegments: WalkRouteSegment[],
+): RouteComparisonReason {
+  const targetSegments = divergedShortest.length > 0 ? divergedShortest : shortestSegments;
+  const affectedDistanceM = targetSegments.reduce((sum, s) => sum + s.lengthM, 0);
+  const streetNames = collectStreetNames(targetSegments);
+  const location = targetSegments[0]
+    ? polylineMidpoint(targetSegments[0].points)
+    : { lat: 0, lng: 0 };
+
+  return {
+    code: "SMOOTHER_ROUTE",
+    severity: "info",
+    segmentCount: targetSegments.length,
+    affectedDistanceM,
+    streetNames,
+    location,
+    summary: `Recommended Route takes a smoother, lower-effort path than ${formatStreetNames(streetNames)} on the Shortest Route.`,
+  };
+}
+
+function buildGentlerSlopeReason(
+  divergedShortest: WalkRouteSegment[],
+  shortestMaxAbsGradePct: number,
+  recommendedMaxAbsGradePct: number,
+  climbSavedM: number,
+): RouteComparisonReason {
+  const steeperDiverged = divergedShortest.filter(
+    (s) => Math.abs(s.gradePct) > recommendedMaxAbsGradePct,
+  );
+  const uphillDiverged = divergedShortest.filter((s) => s.gradePct > 0);
+  const targetSegments =
+    steeperDiverged.length > 0
+      ? steeperDiverged
+      : uphillDiverged.length > 0
+        ? uphillDiverged
+        : divergedShortest;
+
+  let steepestSeg = targetSegments[0];
+  let divergedPeakGradePct = steepestSeg ? Math.abs(steepestSeg.gradePct) : shortestMaxAbsGradePct;
+  for (const seg of targetSegments) {
+    const absGrade = Math.abs(seg.gradePct);
+    if (absGrade > divergedPeakGradePct) {
+      divergedPeakGradePct = absGrade;
+      steepestSeg = seg;
+    }
   }
 
-  if (avoidedReasons[0]?.code === "NO_SIDEWALK") {
-    return `Recommended Route is ${distText} and ${timeText} than the Shortest Route to avoid segments without a sidewalk.`;
+  const peakGradePct = Math.max(divergedPeakGradePct, shortestMaxAbsGradePct);
+  const streetNames = collectStreetNames(targetSegments);
+  const location = steepestSeg ? polylineMidpoint(steepestSeg.points) : { lat: 0, lng: 0 };
+  const hasGradeDrop = shortestMaxAbsGradePct - recommendedMaxAbsGradePct >= 1.0;
+  const hasClimbSaved = climbSavedM >= 2.0;
+
+  let summary: string;
+  if (hasGradeDrop && hasClimbSaved) {
+    summary = `Recommended Route takes a gentler Grade than ${formatStreetNames(streetNames)} on the Shortest Route (peak ${shortestMaxAbsGradePct.toFixed(1)}% vs ${recommendedMaxAbsGradePct.toFixed(1)}% Grade, saving ${Math.round(climbSavedM)} m of uphill climb).`;
+  } else if (hasGradeDrop) {
+    summary = `Recommended Route avoids a steeper ${shortestMaxAbsGradePct.toFixed(1)}% Grade on ${formatStreetNames(streetNames)} (max ${recommendedMaxAbsGradePct.toFixed(1)}% Grade on the detour).`;
+  } else {
+    summary = `Recommended Route saves ${Math.round(climbSavedM)} m of uphill climb compared to ${formatStreetNames(streetNames)} on the Shortest Route.`;
   }
 
-  return `Recommended Route is ${distText} and ${timeText} than the Shortest Route.`;
+  return {
+    code: "GENTLER_SLOPE",
+    severity: "info",
+    segmentCount: targetSegments.length,
+    peakGradePct,
+    ...(climbSavedM > 0 ? { climbSavedM } : {}),
+    streetNames,
+    location,
+    summary,
+  };
 }
 
 function buildStairSuspectedReason(
@@ -180,17 +355,7 @@ function buildSteepDownhillReason(
 }
 
 function buildNoSidewalkReason(divergedNoSw: WalkRouteSegment[]): RouteComparisonReason {
-  let longest = divergedNoSw[0];
-  let affectedDistanceM = 0;
-
-  for (const seg of divergedNoSw) {
-    affectedDistanceM += seg.lengthM;
-    if (seg.lengthM > longest.lengthM) {
-      longest = seg;
-    }
-  }
-
-  const streetNames = collectStreetNames(divergedNoSw);
+  const { longest, affectedDistanceM, streetNames } = summarizeDistanceSegments(divergedNoSw);
   const segLabel = divergedNoSw.length === 1 ? "segment" : "segments";
 
   return {
@@ -279,6 +444,20 @@ export function compareWalkRoutes(
   const recommendedEdgeIds = new Set(recommended.segments.map((s) => s.edgeId));
   const divergedShortest = shortest.segments.filter((s) => !recommendedEdgeIds.has(s.edgeId));
 
+  const shortTrails = shortest.segments.filter((s) => s.flags.unpavedPossible);
+  const recTrails = recommended.segments.filter((s) => s.flags.unpavedPossible);
+  const shortTrailDistM = shortTrails.reduce((sum, s) => sum + s.lengthM, 0);
+  const recTrailDistM = recTrails.reduce((sum, s) => sum + s.lengthM, 0);
+  const divTrails = divergedShortest.filter((s) => s.flags.unpavedPossible);
+  const emitUnpavedTrail =
+    divTrails.length > 0 &&
+    (shortTrails.length > recTrails.length || shortTrailDistM > recTrailDistM + 1);
+
+  const shortNonAps = shortest.segments.filter(isNonApsCrosswalk);
+  const recNonAps = recommended.segments.filter(isNonApsCrosswalk);
+  const divNonAps = divergedShortest.filter(isNonApsCrosswalk);
+  const emitNonApsCrossing = divNonAps.length > 0 && shortNonAps.length > recNonAps.length;
+
   const overGradeSegments: WalkRouteSegment[] = [];
   const divergedStairs: WalkRouteSegment[] = [];
   const divergedDownhills: WalkRouteSegment[] = [];
@@ -302,6 +481,12 @@ export function compareWalkRoutes(
     if (isNoSidewalkHazard(seg)) {
       issueCodes.push("NO_SIDEWALK");
       divergedNoSw.push(seg);
+    }
+    if (emitUnpavedTrail && seg.flags.unpavedPossible) {
+      issueCodes.push("UNPAVED_TRAIL");
+    }
+    if (emitNonApsCrossing && isNonApsCrosswalk(seg)) {
+      issueCodes.push("NON_APS_CROSSING");
     }
 
     if (issueCodes.length > 0) {
@@ -371,6 +556,67 @@ export function compareWalkRoutes(
     (shortNoSw.length > recNoSw.length || shortNoSwDistM > recNoSwDistM + 1)
   ) {
     avoidedReasons.push(buildNoSidewalkReason(divergedNoSw));
+  }
+
+  const maxGradeDropPct = shortest.summary.maxAbsGradePct - recommended.summary.maxAbsGradePct;
+  const climbSavedM = shortest.summary.totalClimbM - recommended.summary.totalClimbM;
+  if (overGradeSegments.length === 0 && (maxGradeDropPct >= 1.0 || climbSavedM >= 2.0)) {
+    avoidedReasons.push(
+      buildGentlerSlopeReason(
+        divergedShortest,
+        shortest.summary.maxAbsGradePct,
+        recommended.summary.maxAbsGradePct,
+        climbSavedM,
+      ),
+    );
+  }
+
+  if (emitUnpavedTrail) {
+    avoidedReasons.push(buildUnpavedTrailReason(divTrails));
+  }
+
+  if (emitNonApsCrossing) {
+    avoidedReasons.push(
+      buildNonApsCrossingReason(divNonAps, shortNonAps.length - recNonAps.length),
+    );
+  }
+
+  const divLaneways = divergedShortest.filter((s) => Boolean(s.flags.laneway));
+  const shortLaneways = shortest.segments.filter((s) => Boolean(s.flags.laneway));
+  const recLaneways = recommended.segments.filter((s) => Boolean(s.flags.laneway));
+  const emitLanewayFallback =
+    avoidedReasons.length === 0 &&
+    divLaneways.length > 0 &&
+    shortLaneways.length > recLaneways.length;
+
+  if (avoidedReasons.length === 0) {
+    if (emitLanewayFallback) {
+      avoidedReasons.push(buildLanewayAvoidedReason(divLaneways));
+      for (const seg of divLaneways) {
+        const existing = shortestHighlights.find((h) => h.edgeId === seg.edgeId);
+        if (existing) {
+          existing.issueCodes.push("LANEWAY_AVOIDED");
+          existing.issueCodes.sort((a, b) => REASON_PRIORITY[a] - REASON_PRIORITY[b]);
+        } else {
+          shortestHighlights.push({
+            edgeId: seg.edgeId,
+            streetName: seg.streetName,
+            points: seg.points,
+            midpoint: polylineMidpoint(seg.points),
+            gradePct: seg.gradePct,
+            lengthM: seg.lengthM,
+            issueCodes: ["LANEWAY_AVOIDED"],
+          });
+        }
+      }
+      // Preserve Shortest Route traversal order if any highlight was appended
+      const orderByEdgeId = new Map(divergedShortest.map((s, idx) => [s.edgeId, idx]));
+      shortestHighlights.sort(
+        (a, b) => (orderByEdgeId.get(a.edgeId) ?? 0) - (orderByEdgeId.get(b.edgeId) ?? 0),
+      );
+    } else {
+      avoidedReasons.push(buildSmootherRouteReason(divergedShortest, shortest.segments));
+    }
   }
 
   avoidedReasons.sort(
