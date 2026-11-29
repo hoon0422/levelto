@@ -1,3 +1,4 @@
+import { DEFAULT_GRADE_LIMIT_PCT } from "./presets";
 import { buildRouteSteps, type StepWaypoint } from "./steps";
 import type { MobilityPresetId, WalkRouteResult } from "./types";
 
@@ -25,6 +26,7 @@ export function joinWalkLegs(
   legs: OkWalkRoute[],
   stopNames: string[],
   preset: MobilityPresetId,
+  gradeLimitPct: number = DEFAULT_GRADE_LIMIT_PCT,
 ): OkWalkRoute {
   if (legs.length === 1) return legs[0];
   const first = legs[0];
@@ -85,6 +87,7 @@ export function joinWalkLegs(
       preset,
       first.steps[0].location,
       last.steps.at(-1)!.location,
+      gradeLimitPct,
       waypoints,
     ),
     warnings,

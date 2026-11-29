@@ -1,7 +1,7 @@
+import { classifySlopeTier } from "@/lib/routing";
 import type {
   ElevationPoint,
   LatLng,
-  SlopeTier,
   WalkRouteResult,
   WalkRouteSegment,
   WalkStep,
@@ -35,9 +35,6 @@ const WELLESLEY = 0.473;
 const CHARLES = 0.79;
 const LIBRARY = 1.104;
 
-const tier = (g: number): SlopeTier =>
-  Math.abs(g) < 2 ? "flat" : Math.abs(g) < 5 ? "moderate" : "steep";
-
 function seg(
   edgeId: string,
   streetName: string,
@@ -53,7 +50,7 @@ function seg(
     lengthM,
     gradePct,
     maxGradePct: Math.abs(gradePct),
-    slopeTier: tier(gradePct),
+    slopeTier: classifySlopeTier(gradePct),
     sidewalk: "both",
     flags: {
       stairsSuspected: false,

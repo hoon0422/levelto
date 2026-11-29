@@ -496,10 +496,11 @@ describe("routeWalk — OUT_OF_COVERAGE and core pathfinding", () => {
 });
 
 describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
-  it("enforces preset Grade Limit uphill and downhill while allowing high Peak Grade when average Grade fits (ADR-0001)", async () => {
-    // Direct corridor n1->n2 has 7% grade (<= 8.33 manual, > 6.0 mobility_aid),
-    // corridor n1->p1 has 10% grade (<= 12.5 power, > 8.33 manual),
-    // detour n1->f1->n2 is gentle (1.4%) and 500 m long with Peak Grade maxG=15% (must NOT be cut!).
+  it("enforces unified 10% Grade Limit and user-lowered gradeLimitPct while allowing high Peak Grade (ADR-0001)", async () => {
+    // Direct corridor n1->n2 has 7% grade (<= 10% default),
+    // n1->p1 has 10% grade (<= 10% default, > 7% lowered),
+    // n1->q1 has 11% grade (> 10% default, blocked for all presets and when gradeLimitPct=12 is clamped),
+    // detour n1->f1->n2 is flat (1.4%) and 500 m long with Peak Grade maxG=15% (must NOT be cut!).
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -507,6 +508,7 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
         n2: { lat: 43.652, lng: -79.395, z: 107 },
         f1: { lat: 43.6515, lng: -79.3935, z: 103.5 },
         p1: { lat: 43.6513, lng: -79.3955, z: 105 },
+        q1: { lat: 43.6516, lng: -79.396, z: 105.5 },
       },
       edges: [
         makeEdge({
@@ -552,12 +554,40 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
           ],
         }),
         makeEdge({
+          id: "e_11pct_a",
+          u: "n1",
+          v: "q1",
+          len: 50,
+          gFwd: 11.0,
+          maxG: 11.0,
+          climbFwd: 5.5,
+          climbRev: 0,
+          pts: [
+            [43.651, -79.395],
+            [43.6516, -79.396],
+          ],
+        }),
+        makeEdge({
+          id: "e_to_q1",
+          u: "n2",
+          v: "q1",
+          len: 90,
+          gFwd: -1.5,
+          maxG: 1.5,
+          climbFwd: 0,
+          climbRev: 1.35,
+          pts: [
+            [43.652, -79.395],
+            [43.6516, -79.396],
+          ],
+        }),
+        makeEdge({
           id: "e_flat_a",
           u: "n1",
           v: "f1",
           len: 250,
           gFwd: 1.4,
-          maxG: 15.0, // local Peak Grade > 6.0 / 8.33 / 12.5, must still remain routable
+          maxG: 15.0, // local Peak Grade > 10%, must still remain routable
           climbFwd: 3.5,
           climbRev: 0,
           pts: [
@@ -585,44 +615,88 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
     const origin = { lat: 43.651, lng: -79.395 };
     const dest = { lat: 43.652, lng: -79.395 };
 
-    // mobility_aid (limit 6.0%): blocks e_7pct (+7%) and e_10pct_a (+10%), takes gentle peak-grade detour
-    const mobUp = await routeWalk(source, { origin, destination: dest, preset: "mobility_aid" });
-    expect(mobUp.status).toBe("OK");
-    if (mobUp.status === "OK") {
-      expect(mobUp.segments.map((s) => s.edgeId)).toEqual(["e_flat_a", "e_flat_b"]);
+    // Lowered gradeLimitPct=6 blocks e_7pct (+7%) and e_10pct_a (+10%) uphill and downhill, takes gentle peak-grade detour
+    const customUp = await routeWalk(source, {
+      origin,
+      destination: dest,
+      preset: "mobility_aid",
+      gradeLimitPct: 6,
+    });
+    expect(customUp.status).toBe("OK");
+    if (customUp.status === "OK") {
+      expect(customUp.segments.map((s) => s.edgeId)).toEqual(["e_flat_a", "e_flat_b"]);
     }
 
-    // Reverse (downhill -7% > 6.0% limit): mobility_aid also blocks downhill -7%
-    const mobDown = await routeWalk(source, {
+    const customDown = await routeWalk(source, {
       origin: dest,
       destination: origin,
       preset: "mobility_aid",
+      gradeLimitPct: 6,
     });
-    expect(mobDown.status).toBe("OK");
-    if (mobDown.status === "OK") {
-      expect(mobDown.segments.map((s) => s.edgeId)).toEqual(["e_flat_b", "e_flat_a"]);
+    expect(customDown.status).toBe("OK");
+    if (customDown.status === "OK") {
+      expect(customDown.segments.map((s) => s.edgeId)).toEqual(["e_flat_b", "e_flat_a"]);
     }
 
-    // From n1 to p1: direct e_10pct_a (+10%) is excluded for manual (8.33%), must detour via n1 -> n2 (+7%) -> p1 (+1.8%)
-    const manualDirect = await routeWalk(source, {
+    // Unified 10% default: all three presets allow 10% directly on n1 -> p1
+    for (const preset of ["manual", "power", "mobility_aid"] as const) {
+      const direct10 = await routeWalk(source, {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.6513, lng: -79.3955 },
+        preset,
+      });
+      expect(direct10.status).toBe("OK");
+      if (direct10.status === "OK") {
+        expect(direct10.segments.map((s) => s.edgeId)).toEqual(["e_10pct_a"]);
+        expect(direct10.segments[0].slopeTier).toBe("very_steep");
+      }
+
+      // Unified 10% default blocks 11% on n1 -> q1 for every preset
+      const blocked11 = await routeWalk(source, {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.6516, lng: -79.396 },
+        preset,
+      });
+      expect(blocked11.status).toBe("OK");
+      if (blocked11.status === "OK") {
+        expect(blocked11.segments.map((s) => s.edgeId)).toEqual(["e_7pct", "e_to_q1"]);
+      }
+    }
+
+    // Lowering gradeLimitPct to 7 allows 7% (e_7pct) but blocks 10% (e_10pct_a) uphill and downhill
+    const lowered7 = await routeWalk(source, {
       origin: { lat: 43.651, lng: -79.395 },
       destination: { lat: 43.6513, lng: -79.3955 },
       preset: "manual",
+      gradeLimitPct: 7,
     });
-    expect(manualDirect.status).toBe("OK");
-    if (manualDirect.status === "OK") {
-      expect(manualDirect.segments.map((s) => s.edgeId)).toEqual(["e_7pct", "e_10pct_b"]);
+    expect(lowered7.status).toBe("OK");
+    if (lowered7.status === "OK") {
+      expect(lowered7.segments.map((s) => s.edgeId)).toEqual(["e_7pct", "e_10pct_b"]);
+      expect(lowered7.segments[0].slopeTier).toBe("steep");
     }
 
-    // power (limit 12.5%): allows 10% and takes direct e_10pct_a
-    const powerDirect = await routeWalk(source, {
-      origin: { lat: 43.651, lng: -79.395 },
-      destination: { lat: 43.6513, lng: -79.3955 },
-      preset: "power",
+    const lowered7Down = await routeWalk(source, {
+      origin: { lat: 43.6513, lng: -79.3955 },
+      destination: { lat: 43.651, lng: -79.395 },
+      preset: "manual",
+      gradeLimitPct: 7,
     });
-    expect(powerDirect.status).toBe("OK");
-    if (powerDirect.status === "OK") {
-      expect(powerDirect.segments.map((s) => s.edgeId)).toEqual(["e_10pct_a"]);
+    expect(lowered7Down.status).toBe("OK");
+    if (lowered7Down.status === "OK") {
+      expect(lowered7Down.segments.map((s) => s.edgeId)).toEqual(["e_10pct_b", "e_7pct"]);
+    }
+
+    // Requesting gradeLimitPct > 10 clamps to 10%, so 11% remains blocked
+    const clamped12 = await routeWalk(source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6516, lng: -79.396 },
+      preset: "power",
+      gradeLimitPct: 12,
+    });
+    expect(clamped12.status).toBe("OK");
+    if (clamped12.status === "OK") {
+      expect(clamped12.segments.map((s) => s.edgeId)).toEqual(["e_7pct", "e_to_q1"]);
     }
   });
 
@@ -872,52 +946,165 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
       expect(trailRes.segments[0].slopeTier).toBe("flat");
     }
 
-    // Power preset on isolated moderate/steep tile checks slopeTier bands and flags
+    // Isolated 5-tier slopeTile checks all slopeTier boundaries & custom lowered threshold
     const tierTile: GraphTile = {
       tileId: "r1_c0",
       nodes: {
         t0: { lat: 43.67, lng: -79.395, z: 100 },
-        t1: { lat: 43.671, lng: -79.395, z: 107 },
-        t2: { lat: 43.672, lng: -79.395, z: 117 },
+        t1: { lat: 43.671, lng: -79.395, z: 102 },
+        t2: { lat: 43.672, lng: -79.395, z: 107 },
+        t3: { lat: 43.673, lng: -79.395, z: 115 },
+        t4: { lat: 43.674, lng: -79.395, z: 125 },
+        t5: { lat: 43.675, lng: -79.395, z: 136 },
+        t6: { lat: 43.676, lng: -79.395, z: 143 },
+        t7: { lat: 43.677, lng: -79.395, z: 150.5 },
       },
       edges: [
         makeEdge({
-          id: "mod_e",
+          id: "flat_e",
           u: "t0",
           v: "t1",
           len: 100,
-          gFwd: 7,
-          maxG: 7,
-          climbFwd: 7,
+          gFwd: 2,
+          maxG: 2,
+          climbFwd: 2,
           pts: [
             [43.67, -79.395],
             [43.671, -79.395],
           ],
         }),
         makeEdge({
-          id: "steep_e",
+          id: "gentle_e",
           u: "t1",
           v: "t2",
           len: 100,
-          gFwd: 10,
-          maxG: 10,
-          climbFwd: 10,
+          gFwd: 5,
+          maxG: 5,
+          climbFwd: 5,
           pts: [
             [43.671, -79.395],
             [43.672, -79.395],
           ],
         }),
+        makeEdge({
+          id: "steep_e",
+          u: "t2",
+          v: "t3",
+          len: 100,
+          gFwd: 8,
+          maxG: 8,
+          climbFwd: 8,
+          pts: [
+            [43.672, -79.395],
+            [43.673, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "very_steep_e",
+          u: "t3",
+          v: "t4",
+          len: 100,
+          gFwd: 10,
+          maxG: 10,
+          climbFwd: 10,
+          pts: [
+            [43.673, -79.395],
+            [43.674, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "inacc_e",
+          u: "t4",
+          v: "t5",
+          len: 100,
+          gFwd: 11,
+          maxG: 11,
+          climbFwd: 11,
+          pts: [
+            [43.674, -79.395],
+            [43.675, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "edge_7_e",
+          u: "t5",
+          v: "t6",
+          len: 100,
+          gFwd: 7,
+          maxG: 7,
+          climbFwd: 7,
+          pts: [
+            [43.675, -79.395],
+            [43.676, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "edge_7_5_e",
+          u: "t6",
+          v: "t7",
+          len: 100,
+          gFwd: 7.5,
+          maxG: 7.5,
+          climbFwd: 7.5,
+          pts: [
+            [43.676, -79.395],
+            [43.677, -79.395],
+          ],
+        }),
       ],
     };
-    const tierRes = await routeWalk(createFixtureSource({ r1_c0: tierTile }).source, {
+    const tierSource = createFixtureSource({ r1_c0: tierTile }).source;
+    const tierRes = await routeWalk(tierSource, {
       origin: { lat: 43.67, lng: -79.395 },
-      destination: { lat: 43.672, lng: -79.395 },
+      destination: { lat: 43.674, lng: -79.395 },
       preset: "power",
     });
     expect(tierRes.status).toBe("OK");
     if (tierRes.status === "OK") {
-      expect(tierRes.segments.map((s) => s.slopeTier)).toEqual(["moderate", "steep"]);
+      expect(tierRes.segments.map((s) => s.slopeTier)).toEqual([
+        "flat",
+        "gentle",
+        "steep",
+        "very_steep",
+      ]);
       expect(tierRes.summary.maxAbsGradePct).toBe(10);
+    }
+
+    const tierAllShortest = await routeWalk(tierSource, {
+      origin: { lat: 43.67, lng: -79.395 },
+      destination: { lat: 43.675, lng: -79.395 },
+      preset: "manual",
+      mode: "shortest",
+    });
+    expect(tierAllShortest.status).toBe("OK");
+    if (tierAllShortest.status === "OK") {
+      expect(tierAllShortest.segments.map((s) => s.slopeTier)).toEqual([
+        "flat",
+        "gentle",
+        "steep",
+        "very_steep",
+        "inaccessible",
+      ]);
+    }
+
+    const tierCustom7 = await routeWalk(tierSource, {
+      origin: { lat: 43.67, lng: -79.395 },
+      destination: { lat: 43.677, lng: -79.395 },
+      preset: "manual",
+      mode: "shortest",
+      gradeLimitPct: 7,
+    });
+    expect(tierCustom7.status).toBe("OK");
+    if (tierCustom7.status === "OK") {
+      expect(tierCustom7.segments.map((s) => s.slopeTier)).toEqual([
+        "flat",
+        "gentle",
+        "inaccessible",
+        "inaccessible",
+        "inaccessible",
+        "steep",
+        "inaccessible",
+      ]);
     }
   });
 
@@ -1594,6 +1781,9 @@ describe("routeWalk — Shortest Route mode and minimax diagnostic", () => {
         a: { lat: 43.651, lng: -79.395, z: 100 },
         b: { lat: 43.652, lng: -79.395, z: 114 },
         c: { lat: 43.6515, lng: -79.394, z: 109.5 },
+        d: { lat: 43.655, lng: -79.395, z: 100 },
+        e: { lat: 43.656, lng: -79.395, z: 109 },
+        f: { lat: 43.6555, lng: -79.394, z: 105 },
       },
       edges: [
         // Direct corridor has 14% bottleneck grade
@@ -1609,29 +1799,66 @@ describe("routeWalk — Shortest Route mode and minimax diagnostic", () => {
             [43.652, -79.395],
           ],
         }),
-        // Detour has 9.0% first segment and 10.2% second segment -> minimax bottleneck = 10.2% (NOT 14%!)
+        // Detour has 10.5% first segment and 11.2% second segment -> minimax bottleneck = 11.2% (> 10% unified default)
         makeEdge({
-          id: "alt_9",
+          id: "alt_10_5",
           u: "a",
           v: "c",
           len: 120,
           name: "Carlton St",
-          gFwd: 9.0,
+          gFwd: 10.5,
           pts: [
             [43.651, -79.395],
             [43.6515, -79.394],
           ],
         }),
         makeEdge({
-          id: "alt_10_2",
+          id: "alt_11_2",
           u: "c",
           v: "b",
           len: 120,
           name: "Parliament St",
-          gFwd: 10.2,
+          gFwd: 11.2,
           pts: [
             [43.6515, -79.394],
             [43.652, -79.395],
+          ],
+        }),
+        // Custom lowered threshold test corridor: 12% direct vs 7.5% + 9.0% detour
+        makeEdge({
+          id: "steep_12",
+          u: "d",
+          v: "e",
+          len: 100,
+          name: "Wellesley St",
+          gFwd: 12,
+          pts: [
+            [43.655, -79.395],
+            [43.656, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "alt_7_5",
+          u: "d",
+          v: "f",
+          len: 120,
+          name: "Church St",
+          gFwd: 7.5,
+          pts: [
+            [43.655, -79.395],
+            [43.6555, -79.394],
+          ],
+        }),
+        makeEdge({
+          id: "alt_9_0",
+          u: "f",
+          v: "e",
+          len: 120,
+          name: "Jarvis St",
+          gFwd: 9.0,
+          pts: [
+            [43.6555, -79.394],
+            [43.656, -79.395],
           ],
         }),
       ],
@@ -1647,9 +1874,25 @@ describe("routeWalk — Shortest Route mode and minimax diagnostic", () => {
     expect(res.status).toBe("UNROUTABLE_UNDER_PRESET");
     if (res.status === "UNROUTABLE_UNDER_PRESET") {
       expect(res.reason).toBe("SLOPE_LIMIT_EXCEEDED");
-      expect(res.diagnostic.minRequiredGradePct).toBeCloseTo(10.2, 5);
+      expect(res.diagnostic.minRequiredGradePct).toBeCloseTo(11.2, 5);
       expect(res.diagnostic.blockingWarnings.length).toBeGreaterThanOrEqual(2);
-      expect(res.diagnostic.blockingWarnings.join(" ")).toContain("10.2%");
+      expect(res.diagnostic.blockingWarnings.join(" ")).toContain("10.5%");
+      expect(res.diagnostic.blockingWarnings.join(" ")).toContain("11.2%");
+      expect(res.diagnostic.blockingWarnings.join(" ")).toContain("exceeds grade limit (10%)");
+    }
+
+    const customRes = await routeWalk(source, {
+      origin: { lat: 43.655, lng: -79.395 },
+      destination: { lat: 43.656, lng: -79.395 },
+      preset: "power",
+      gradeLimitPct: 7,
+    });
+
+    expect(customRes.status).toBe("UNROUTABLE_UNDER_PRESET");
+    if (customRes.status === "UNROUTABLE_UNDER_PRESET") {
+      expect(customRes.reason).toBe("SLOPE_LIMIT_EXCEEDED");
+      expect(customRes.diagnostic.minRequiredGradePct).toBeCloseTo(9.0, 5);
+      expect(customRes.diagnostic.blockingWarnings.join(" ")).toContain("exceeds grade limit (7%)");
     }
   });
 
@@ -1706,14 +1949,14 @@ describe("routeWalk — Shortest Route mode and minimax diagnostic", () => {
         d_e: { lat: 43.657, lng: -79.376, z: 100, edgeTiles: ["r0_c0", "r0_c1"] },
       },
       edges: [
-        // Detour via r0_c1 has 9.5% bottleneck (still > 8.33 manual, but better than 18%!)
+        // Detour via r0_c1 has 11.5% bottleneck (> 10% default limit, better than 18%!)
         makeEdge({
-          id: "c1_9_5",
+          id: "c1_11_5",
           u: "u_e",
           v: "d_e",
           len: 223,
           name: "Valley Ramp",
-          gFwd: 9.5,
+          gFwd: 11.5,
           pts: [
             [43.655, -79.376],
             [43.657, -79.376],
@@ -1732,7 +1975,7 @@ describe("routeWalk — Shortest Route mode and minimax diagnostic", () => {
 
     expect(res.status).toBe("UNROUTABLE_UNDER_PRESET");
     if (res.status === "UNROUTABLE_UNDER_PRESET") {
-      expect(res.diagnostic.minRequiredGradePct).toBeCloseTo(9.5, 5);
+      expect(res.diagnostic.minRequiredGradePct).toBeCloseTo(11.5, 5);
     }
     expect(fetchTile).toHaveBeenCalledWith("r0_c1");
   });
@@ -1830,16 +2073,15 @@ describe("routeWalk — 6 safety warnings", () => {
   });
 
   it("emits STEEP_DOWNHILL only on downhill with critical before warn threshold", async () => {
-    // 1) manual: 5.5% Grade -> +5.5% uphill emits nothing; -5.5% downhill emits warn (since 5.5 <= 0.8*8.33 = 6.664)
-    // 2) manual: -7.0% downhill -> critical (> 6.664)
-    // 3) mobility_aid: -4.9% downhill -> critical (> 0.8*6.0 = 4.8 even though >= -5!)
+    // 1) default 10% limit -> downhillCritical = 8.0%: +5.5% emits nothing; -5.5% emits warn; -8.5% emits critical
+    // 2) lowered gradeLimitPct=6 -> downhillCritical = 4.8%: -4.9% emits critical even though >= -5%
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
         a1: { lat: 43.651, lng: -79.395, z: 100 },
         a2: { lat: 43.652, lng: -79.395, z: 105.5 },
         b1: { lat: 43.653, lng: -79.395, z: 100 },
-        b2: { lat: 43.654, lng: -79.395, z: 107 },
+        b2: { lat: 43.654, lng: -79.395, z: 108.5 },
         c1: { lat: 43.655, lng: -79.395, z: 100 },
         c2: { lat: 43.656, lng: -79.395, z: 104.9 },
       },
@@ -1857,12 +2099,12 @@ describe("routeWalk — 6 safety warnings", () => {
           ],
         }),
         makeEdge({
-          id: "g_7_0",
+          id: "g_8_5",
           u: "b1",
           v: "b2",
           len: 111,
-          gFwd: 7.0,
-          climbFwd: 7.8,
+          gFwd: 8.5,
+          climbFwd: 9.4,
           pts: [
             [43.653, -79.395],
             [43.654, -79.395],
@@ -1905,25 +2147,26 @@ describe("routeWalk — 6 safety warnings", () => {
       expect(warn?.severity).toBe("warn");
     }
 
-    const down70 = await routeWalk(source, {
+    const down85 = await routeWalk(source, {
       origin: { lat: 43.654, lng: -79.395 },
       destination: { lat: 43.653, lng: -79.395 },
       preset: "manual",
     });
-    expect(down70.status).toBe("OK");
-    if (down70.status === "OK") {
-      const warn = down70.warnings.find((w) => w.code === "STEEP_DOWNHILL");
+    expect(down85.status).toBe("OK");
+    if (down85.status === "OK") {
+      const warn = down85.warnings.find((w) => w.code === "STEEP_DOWNHILL");
       expect(warn?.severity).toBe("critical");
     }
 
-    const down49Mob = await routeWalk(source, {
+    const down49Custom6 = await routeWalk(source, {
       origin: { lat: 43.656, lng: -79.395 },
       destination: { lat: 43.655, lng: -79.395 },
       preset: "mobility_aid",
+      gradeLimitPct: 6,
     });
-    expect(down49Mob.status).toBe("OK");
-    if (down49Mob.status === "OK") {
-      const warn = down49Mob.warnings.find((w) => w.code === "STEEP_DOWNHILL");
+    expect(down49Custom6.status).toBe("OK");
+    if (down49Custom6.status === "OK") {
+      const warn = down49Custom6.warnings.find((w) => w.code === "STEEP_DOWNHILL");
       expect(warn?.severity).toBe("critical");
     }
   });
@@ -2041,6 +2284,8 @@ describe("routeWalk — 6 safety warnings", () => {
       nodes: {
         a: { lat: 43.651, lng: -79.395, z: 100 },
         b: { lat: 43.6519, lng: -79.393757, z: 104 },
+        c: { lat: 43.654, lng: -79.395, z: 100 },
+        d: { lat: 43.6549, lng: -79.393757, z: 104 },
       },
       edges: [
         makeEdge({
@@ -2055,6 +2300,20 @@ describe("routeWalk — 6 safety warnings", () => {
             [43.651, -79.395],
             [43.6519, -79.395],
             [43.6519, -79.393757],
+          ],
+        }),
+        makeEdge({
+          id: "peak_custom",
+          u: "c",
+          v: "d",
+          len: 200,
+          gFwd: 2.0,
+          maxG: 8.5,
+          climbFwd: 4,
+          pts: [
+            [43.654, -79.395],
+            [43.6549, -79.395],
+            [43.6549, -79.393757],
           ],
         }),
       ],
@@ -2074,6 +2333,29 @@ describe("routeWalk — 6 safety warnings", () => {
       expect(peak?.location.lat).toBeCloseTo(43.6519, 4);
       expect(peak?.location.lng).toBeCloseTo(-79.395, 4);
     }
+
+    const resDefaultNoPeak = await routeWalk(source, {
+      origin: { lat: 43.654, lng: -79.395 },
+      destination: { lat: 43.6549, lng: -79.393757 },
+      preset: "manual",
+    });
+    expect(resDefaultNoPeak.status).toBe("OK");
+    if (resDefaultNoPeak.status === "OK") {
+      expect(resDefaultNoPeak.warnings.some((w) => w.code === "PEAK_GRADE")).toBe(false);
+    }
+
+    const resCustomPeak = await routeWalk(source, {
+      origin: { lat: 43.654, lng: -79.395 },
+      destination: { lat: 43.6549, lng: -79.393757 },
+      preset: "manual",
+      gradeLimitPct: 7,
+    });
+    expect(resCustomPeak.status).toBe("OK");
+    if (resCustomPeak.status === "OK") {
+      const peak = resCustomPeak.warnings.find((w) => w.code === "PEAK_GRADE");
+      expect(peak).toBeDefined();
+      expect(peak?.severity).toBe("info");
+    }
   });
 
   it("emits OVER_GRADE_LIMIT (critical) in shortest mode uphill & downhill (plus STEEP_DOWNHILL downhill), never in recommended", async () => {
@@ -2081,18 +2363,20 @@ describe("routeWalk — 6 safety warnings", () => {
       tileId: "r0_c0",
       nodes: {
         a: { lat: 43.651, lng: -79.395, z: 100 },
-        b: { lat: 43.652, lng: -79.395, z: 110 },
+        b: { lat: 43.652, lng: -79.395, z: 111 },
         c: { lat: 43.6515, lng: -79.3935, z: 105 },
+        d: { lat: 43.654, lng: -79.395, z: 100 },
+        e: { lat: 43.655, lng: -79.395, z: 108 },
       },
       edges: [
         makeEdge({
-          id: "over_10",
+          id: "over_11",
           u: "a",
           v: "b",
           len: 111,
-          gFwd: 10,
-          maxG: 10,
-          climbFwd: 11.1,
+          gFwd: 11,
+          maxG: 11,
+          climbFwd: 12.2,
           pts: [
             [43.651, -79.395],
             [43.652, -79.395],
@@ -2120,6 +2404,19 @@ describe("routeWalk — 6 safety warnings", () => {
             [43.652, -79.395],
           ],
         }),
+        makeEdge({
+          id: "over_8",
+          u: "d",
+          v: "e",
+          len: 111,
+          gFwd: 8,
+          maxG: 8,
+          climbFwd: 8.9,
+          pts: [
+            [43.654, -79.395],
+            [43.655, -79.395],
+          ],
+        }),
       ],
     };
     const { source } = createFixtureSource({ r0_c0: tile });
@@ -2132,10 +2429,11 @@ describe("routeWalk — 6 safety warnings", () => {
     });
     expect(upShort.status).toBe("OK");
     if (upShort.status === "OK") {
-      expect(upShort.warnings.filter((w) => w.code === "OVER_GRADE_LIMIT")).toHaveLength(1);
-      expect(upShort.warnings.find((w) => w.code === "OVER_GRADE_LIMIT")?.severity).toBe(
-        "critical",
-      );
+      const overWarn = upShort.warnings.filter((w) => w.code === "OVER_GRADE_LIMIT");
+      expect(overWarn).toHaveLength(1);
+      expect(overWarn[0].severity).toBe("critical");
+      expect(overWarn[0].message).toContain("exceeds grade limit (10%)");
+      expect(upShort.segments[0].slopeTier).toBe("inaccessible");
       expect(upShort.warnings.some((w) => w.code === "STEEP_DOWNHILL")).toBe(false);
     }
 
@@ -2153,6 +2451,7 @@ describe("routeWalk — 6 safety warnings", () => {
       expect(downShort.warnings.find((w) => w.code === "STEEP_DOWNHILL")?.severity).toBe(
         "critical",
       );
+      expect(downShort.segments[0].slopeTier).toBe("inaccessible");
     }
 
     const recOk = await routeWalk(source, {
@@ -2164,6 +2463,21 @@ describe("routeWalk — 6 safety warnings", () => {
     expect(recOk.status).toBe("OK");
     if (recOk.status === "OK") {
       expect(recOk.warnings.some((w) => w.code === "OVER_GRADE_LIMIT")).toBe(false);
+    }
+
+    const custom7Short = await routeWalk(source, {
+      origin: { lat: 43.654, lng: -79.395 },
+      destination: { lat: 43.655, lng: -79.395 },
+      preset: "manual",
+      mode: "shortest",
+      gradeLimitPct: 7,
+    });
+    expect(custom7Short.status).toBe("OK");
+    if (custom7Short.status === "OK") {
+      const overWarn = custom7Short.warnings.filter((w) => w.code === "OVER_GRADE_LIMIT");
+      expect(overWarn).toHaveLength(1);
+      expect(overWarn[0].message).toContain("exceeds grade limit (7%)");
+      expect(custom7Short.segments[0].slopeTier).toBe("inaccessible");
     }
   });
 });
@@ -2494,13 +2808,130 @@ describe("routeWalk — Elevation profile and English Steps", () => {
       // Baldwin (140+140=280) absorbs "" (15m) and "path" (15m) -> 310 m; "path" (30m) remains separate; then arrive
       expect(res.steps.map((s) => s.maneuver)).toEqual(["depart", "straight", "arrive"]);
       expect(res.steps[0].distanceM).toBeCloseTo(310, 5);
-      expect(res.steps[0].instruction).toBe("Depart on Baldwin St for 310 m (gentle, 1.7%)");
+      expect(res.steps[0].instruction).toBe("Depart on Baldwin St for 310 m (flat, 1.7%)");
       expect(res.steps[1].distanceM).toBeCloseTo(30, 5);
 
       const stepTotalDist = res.steps.reduce((acc, s) => acc + s.distanceM, 0);
       const stepTotalDur = res.steps.reduce((acc, s) => acc + s.durationSec, 0);
       expect(stepTotalDist).toBeCloseTo(res.summary.distanceM, 5);
       expect(stepTotalDur).toBeCloseTo(res.summary.durationSec, 5);
+    }
+  });
+
+  it("formats all 5 step grade descriptors (flat / gentle / steep / very steep / inaccessible) including lowered gradeLimitPct", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n0: { lat: 43.651, lng: -79.395, z: 100 },
+        n1: { lat: 43.652, lng: -79.395, z: 101.5 },
+        n2: { lat: 43.652, lng: -79.394, z: 105 },
+        n3: { lat: 43.653, lng: -79.394, z: 111.5 },
+        n4: { lat: 43.653, lng: -79.393, z: 121 },
+        n5: { lat: 43.654, lng: -79.393, z: 132 },
+      },
+      edges: [
+        makeEdge({
+          id: "st_flat",
+          u: "n0",
+          v: "n1",
+          len: 100,
+          name: "St One",
+          gFwd: 1.5,
+          pts: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "st_gentle",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          name: "St Two",
+          gFwd: 3.5,
+          pts: [
+            [43.652, -79.395],
+            [43.652, -79.394],
+          ],
+        }),
+        makeEdge({
+          id: "st_steep",
+          u: "n2",
+          v: "n3",
+          len: 100,
+          name: "St Three",
+          gFwd: 6.5,
+          pts: [
+            [43.652, -79.394],
+            [43.653, -79.394],
+          ],
+        }),
+        makeEdge({
+          id: "st_very_steep",
+          u: "n3",
+          v: "n4",
+          len: 100,
+          name: "St Four",
+          gFwd: 9.5,
+          pts: [
+            [43.653, -79.394],
+            [43.653, -79.393],
+          ],
+        }),
+        makeEdge({
+          id: "st_inacc",
+          u: "n4",
+          v: "n5",
+          len: 100,
+          name: "St Five",
+          gFwd: 11,
+          pts: [
+            [43.653, -79.393],
+            [43.654, -79.393],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const defaultRes = await routeWalk(source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.654, lng: -79.393 },
+      preset: "manual",
+      mode: "shortest",
+    });
+    expect(defaultRes.status).toBe("OK");
+    if (defaultRes.status === "OK") {
+      expect(defaultRes.steps[0].instruction).toBe("Depart on St One for 100 m (flat, 1.5%)");
+      expect(defaultRes.steps[1].instruction).toBe(
+        "Turn right onto St Two for 100 m (gentle, 3.5%)",
+      );
+      expect(defaultRes.steps[2].instruction).toBe(
+        "Turn left onto St Three for 100 m (steep, 6.5%)",
+      );
+      expect(defaultRes.steps[3].instruction).toBe(
+        "Turn right onto St Four for 100 m (very steep, 9.5%)",
+      );
+      expect(defaultRes.steps[4].instruction).toBe(
+        "Turn left onto St Five for 100 m (inaccessible, 11.0%)",
+      );
+    }
+
+    const customRes = await routeWalk(source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.654, lng: -79.393 },
+      preset: "manual",
+      mode: "shortest",
+      gradeLimitPct: 7,
+    });
+    expect(customRes.status).toBe("OK");
+    if (customRes.status === "OK") {
+      expect(customRes.steps[2].instruction).toBe(
+        "Turn left onto St Three for 100 m (steep, 6.5%)",
+      );
+      expect(customRes.steps[3].instruction).toBe(
+        "Turn right onto St Four for 100 m (inaccessible, 9.5%)",
+      );
     }
   });
 });
@@ -2572,6 +3003,7 @@ describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
         o: { lat: 43.652, lng: -79.395, z: 100 },
         stair_dest: { lat: 43.653, lng: -79.395, z: 102 },
         steep_dest: { lat: 43.651, lng: -79.395, z: 112 },
+        med_dest: { lat: 43.652, lng: -79.396, z: 107.5 },
       },
       edges: [
         makeEdge({
@@ -2601,6 +3033,19 @@ describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
             [43.651, -79.395],
           ],
         }),
+        makeEdge({
+          id: "med_steep",
+          u: "o",
+          v: "med_dest",
+          len: 100,
+          gFwd: 7.5,
+          maxG: 7.5,
+          climbFwd: 7.5,
+          pts: [
+            [43.652, -79.395],
+            [43.652, -79.396],
+          ],
+        }),
       ],
     };
     const { source, fetchTile } = createFixtureSource({ r0_c0: tile });
@@ -2611,6 +3056,7 @@ describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
       [
         { id: "p_stairs", location: { lat: 43.653, lng: -79.395 } },
         { id: "p_steep", location: { lat: 43.651, lng: -79.395 } },
+        { id: "p_med", location: { lat: 43.652, lng: -79.396 } },
         { id: "p_far", location: { lat: 43.652, lng: -79.38 } },
       ],
       "manual",
@@ -2621,7 +3067,17 @@ describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
     expect(summaries.p_stairs.totalClimbM).toBeCloseTo(2, 5);
     expect(summaries.p_stairs.stairWarningCount).toBe(1);
     expect(summaries.p_steep).toEqual({ status: "UNROUTABLE_UNDER_PRESET" });
+    expect(summaries.p_med.status).toBe("OK");
     expect(summaries.p_far).toEqual({ status: "OUT_OF_COVERAGE" });
     expect(fetchTile).toHaveBeenCalledTimes(1);
+
+    const loweredSummaries = await routeNearbyPlaces(
+      source,
+      { lat: 43.652, lng: -79.395 },
+      [{ id: "p_med", location: { lat: 43.652, lng: -79.396 } }],
+      "manual",
+      { gradeLimitPct: 7 },
+    );
+    expect(loweredSummaries.p_med).toEqual({ status: "UNROUTABLE_UNDER_PRESET" });
   });
 });

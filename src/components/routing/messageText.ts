@@ -49,7 +49,7 @@ export function routeMessage(
         return {
           ...where,
           title: "Walking routes are not available here yet.",
-          detail: "LevelTO only has sidewalk data for part of Toronto so far.",
+          detail: "LevelTO covers pedestrian sidewalks and paths across the City of Toronto.",
         };
       return {
         ...where,
