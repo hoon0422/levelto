@@ -9,6 +9,12 @@ from pathlib import Path
 
 from shapely.geometry import Point
 
+from levelto_pipeline.graph.attributes import (
+    build_aps_px_set,
+    build_centreline_index,
+    map_sidewalk,
+    parse_px_int,
+)
 from levelto_pipeline.graph.bridges import (
     BRIDGE_BUFFER_M,
     BridgeFeature,
@@ -28,17 +34,6 @@ from levelto_pipeline.models import (
     SidewalkType,
 )
 from levelto_pipeline.tiling.tile_writer import assemble_and_write_tiles
-
-
-def _default_sidewalk(seg: RawPedestrianSegment) -> SidewalkType | None:
-    if seg.crosswalk in (1, True, "1"):
-        return "crosswalk"
-    desc = seg.sidewalk_description.strip().lower()
-    if desc.startswith("roadway under development"):
-        return None
-    if "both sides" in desc:
-        return "both"
-    return "none"
 
 
 def build_tiles(
@@ -64,12 +59,14 @@ def build_tiles(
     for raw_seg in bundle.pedestrian_segments:
         if not any(bbox.intersects_coords(raw_seg.coords) for bbox in bboxes):
             continue
-        sw = _default_sidewalk(raw_seg)
+        sw = map_sidewalk(raw_seg.sidewalk_description, raw_seg.crosswalk, raw_seg.road_type)
         if sw is None:
             continue
         filtered_inputs.append((raw_seg, sw))
 
     bridge_index = build_bridge_index(bundle.osm_bridges)
+    aps_px_set = build_aps_px_set(bundle.traffic_signals)
+    centreline_index = build_centreline_index(bundle.centreline_segments)
     cluster_nodes, working_segments = build_topology(filtered_inputs, bridge_index=bridge_index)
 
     node_ids = list(cluster_nodes.keys())
@@ -164,20 +161,24 @@ def build_tiles(
             else:
                 g_fwd, max_g, climb_fwd, climb_rev = initial[0], initial[1], initial[2], initial[3]
 
+        seg_px = parse_px_int(seg.px)
+        is_aps = seg.sw == "crosswalk" and seg_px is not None and seg_px in aps_px_set
+        street_name = centreline_index.match_street_name(seg.line_mtm, seg.sw)
+
         graph_edges.append(
             GraphEdge(
                 id=seg.edge_id,
                 u=seg.u_id,
                 v=seg.v_id,
                 len=seg.length_m,
-                name=seg.name,
+                name=street_name,
                 sw=seg.sw,
                 g_fwd=g_fwd,
                 max_g=max_g,
                 climb_fwd=climb_fwd,
                 climb_rev=climb_rev,
                 stairs=False,
-                aps=False,
+                aps=is_aps,
                 trail=seg.trail,
                 laneway=seg.laneway,
                 pts=seg.coords,
