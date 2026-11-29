@@ -1,4 +1,4 @@
-import { PRESETS } from "@/lib/routing/presets";
+import { DEFAULT_GRADE_LIMIT_PCT } from "@/lib/routing/presets";
 import type { MobilityPresetId } from "@/lib/routing/types";
 
 /** The three choices on the route screen and the router preset each one means. */
@@ -13,8 +13,11 @@ export const PRESET_OPTIONS: readonly {
   { id: "mobility_aid", label: "Cane", by: "with a cane" },
 ];
 
-/** Grade limit in percent. The router uses one limit for uphill and downhill. */
-export const presetLimitPct = (id: MobilityPresetId): number => PRESETS[id].gradeLimitPct;
+/** Unified default grade limit in percent (same for all presets, uphill and downhill). */
+export const presetLimitPct = (id?: MobilityPresetId): number => {
+  void id;
+  return DEFAULT_GRADE_LIMIT_PCT;
+};
 
 export const presetBy = (id: MobilityPresetId): string =>
   PRESET_OPTIONS.find((p) => p.id === id)?.by ?? "on foot";

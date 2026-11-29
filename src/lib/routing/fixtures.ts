@@ -44,7 +44,7 @@ const ok: WalkRouteResult = {
       lengthM: 310,
       gradePct: 5.6,
       maxGradePct: 7.4,
-      slopeTier: "moderate",
+      slopeTier: "steep",
       sidewalk: "both",
       flags: {
         stairsSuspected: false,
@@ -62,7 +62,7 @@ const ok: WalkRouteResult = {
       lengthM: 160,
       gradePct: 8.9,
       maxGradePct: 10.2,
-      slopeTier: "steep",
+      slopeTier: "very_steep",
       sidewalk: "one",
       flags: {
         stairsSuspected: false,

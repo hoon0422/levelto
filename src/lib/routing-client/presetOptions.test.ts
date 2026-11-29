@@ -9,10 +9,10 @@ describe("preset options", () => {
       ["Cane", "mobility_aid"],
     ]);
   });
-  it("reads the grade limit from the router preset", () => {
-    expect(presetLimitPct("manual")).toBe(8.33);
-    expect(presetLimitPct("power")).toBe(12.5);
-    expect(presetLimitPct("mobility_aid")).toBe(6);
+  it("reads the unified default grade limit regardless of preset", () => {
+    expect(presetLimitPct("manual")).toBe(10);
+    expect(presetLimitPct("power")).toBe(10);
+    expect(presetLimitPct("mobility_aid")).toBe(10);
   });
   it("words the time estimate by preset", () => {
     expect(presetBy("manual")).toBe("by wheelchair");
