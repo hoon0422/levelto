@@ -58,6 +58,15 @@ Copy `.env.example` to `.env` (or complete remaining dashboard steps with `./scr
 cp .env.example .env
 ```
 
+#### Map style (hide Google's own POI icons)
+
+The map runs with a Map ID, so the `styles` prop is ignored and basemap POIs (cafes, libraries, museums...) can only be hidden by a Cloud-based map style. Without one, those icons appear next to our numbered result pins. In the Google Cloud console (project with the Maps JavaScript API enabled):
+
+1. **Google Maps Platform → Map Management → Map Styles → Create Style**. Pick the **JavaScript** map type, start from Standard, then in the style editor open **Points of interest** and turn it off (also check **Transit → Transit stations** if wanted). **Save → Publish**.
+2. **Map Management → Create Map ID**: type **JavaScript**, map type **Vector** (or Raster), then **Save**.
+3. Open that Map ID, **Map style → Associate style**, choose the style from step 1, and save.
+4. Set `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` to this Map ID in `.env` and in the Vercel environment variables, then redeploy. For an existing Map ID, only step 3 is needed. Style changes can take a few minutes to show.
+
 ### 2. Web App (`npm`)
 
 ```bash

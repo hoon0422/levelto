@@ -33,6 +33,7 @@ Target event: **Toronto Open Data Awards 2026** (submission deadline: **2026-12-
 3. **Google Maps Platform Terms 3.2.3 & Quotas**:
    - Always render Google Places / Routes results on top of a Google Maps basemap (`<Map>` mounted once at top level to conserve map loads).
    - **NEVER** persist or cache Google Places responses in the database.
+   - `NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID` must be a Cloud Map ID whose map style hides Points of interest, otherwise Google's own POI icons show next to our category pins (`styles` is ignored with a Map ID; see README "Map style").
    - Proxy Routes (`computeRoutes`) and Places API requests through Next.js Route Handlers with strict `X-Goog-FieldMask` headers and daily server-side quota caps.
 4. **WCAG 2.1 AA Compliance**:
    - Full keyboard navigation, skip links, semantic landmarks, ARIA labels, `>= 4.5:1` contrast, and colorblind-safe slope encodings (combine line dash patterns + glyphs + numeric `%` labels, never color alone).
