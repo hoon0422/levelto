@@ -1,18 +1,17 @@
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 
-type Tile = { label: string; icon: string; category: PlaceCategory | null };
+type Tile = { label: string; icon: string; category: PlaceCategory };
 
-// Only Cafés and Restaurants map to an existing category; the rest are not designed yet.
 const TILES: Tile[][] = [
   [
     { label: "Cafés", icon: "cafe", category: "cafe" },
     { label: "Restaurants", icon: "restaurant", category: "restaurant" },
-    { label: "Pharmacies", icon: "pharmacy", category: null },
+    { label: "Pharmacies", icon: "pharmacy", category: "pharmacy" },
   ],
   [
-    { label: "Washrooms", icon: "washroom", category: null },
-    { label: "Libraries", icon: "library", category: null },
-    { label: "Transit", icon: "transit", category: null },
+    { label: "Washrooms", icon: "washroom", category: "washroom" },
+    { label: "Libraries", icon: "library", category: "library" },
+    { label: "Transit", icon: "transit", category: "transit" },
   ],
 ];
 
@@ -32,8 +31,7 @@ export function ExploreNearby({
               <button
                 key={label}
                 type="button"
-                aria-disabled={category ? undefined : "true"}
-                onClick={category ? () => onSelectCategory(category) : undefined}
+                onClick={() => onSelectCategory(category)}
                 className="flex w-[108px] flex-col items-center justify-center rounded-lg border border-[#edeff3] px-[11px] py-[9px] text-center text-sm leading-5 font-medium text-[#101828] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
               >
                 <span className="flex size-10 items-center justify-center">

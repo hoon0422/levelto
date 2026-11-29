@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getServerEnv } from "@/lib/env";
 import { createQuota } from "@/lib/google/quota";
 import { openStatusText } from "@/lib/google/hours";
+import { dedupeStops } from "@/lib/places/dedupeTransit";
 import { CATEGORY_TYPES, categorySchema } from "./categories";
 
 export const dynamic = "force-dynamic";
@@ -115,5 +116,5 @@ export async function POST(request: Request) {
         ]
       : [],
   );
-  return NextResponse.json({ places });
+  return NextResponse.json({ places: category === "transit" ? dedupeStops(places) : places });
 }

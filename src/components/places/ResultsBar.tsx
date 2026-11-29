@@ -3,6 +3,10 @@ const SINGULAR = {
   restaurant: "Restaurant",
   public: "Public place",
   grocery: "Grocery",
+  pharmacy: "Pharmacy",
+  library: "Library",
+  transit: "Transit stop",
+  washroom: "Washroom",
 };
 
 /** Search field at the top of the results panel (Figma 1:3837): back, query, search and clear. */
