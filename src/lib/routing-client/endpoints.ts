@@ -8,15 +8,6 @@ export type RouteEndpoint = {
 
 export type RouteEndpoints = { origin: RouteEndpoint; destination: RouteEndpoint };
 
-export const ORIGIN_LABEL = "Bloor St & Yonge St";
-
-/** Where the start begins until the user picks another one (a "use my location" start can replace it later). */
-export const DEFAULT_ORIGIN: RouteEndpoint = {
-  name: ORIGIN_LABEL,
-  address: null,
-  location: { lat: 43.6709, lng: -79.3857 },
-};
-
 /** Labels and coordinates the route screens show for one trip. A picked destination wins over the selected place. */
 export function buildEndpoints(
   origin: RouteEndpoint,

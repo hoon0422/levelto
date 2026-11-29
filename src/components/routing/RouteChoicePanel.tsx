@@ -31,15 +31,17 @@ const img = (src: string, size: number) => (
 export type RouteChoice = { id: RouteId; result: OkRoute };
 
 /** One route field: a text box that suggests places from 3 characters (ARIA combobox with a listbox). */
-function EndpointField({
+export function EndpointField({
   id,
   label,
+  placeholder,
   endpoint,
   bias,
   onPick,
 }: {
   id: string;
   label: string;
+  placeholder?: string;
   endpoint: RouteEndpoint;
   bias: LatLng;
   onPick: (e: RouteEndpoint) => void;
@@ -80,6 +82,7 @@ function EndpointField({
         aria-activedescendant={open ? `${id}-opt-${active}` : undefined}
         autoComplete="off"
         value={text ?? endpoint.name}
+        placeholder={placeholder}
         onFocus={(e) => e.target.select()}
         onChange={(e) => {
           setText(e.target.value);

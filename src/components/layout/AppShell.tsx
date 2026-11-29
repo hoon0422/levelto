@@ -5,7 +5,10 @@ import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
 import { usePlaceDetails } from "@/components/places/usePlaceDetails";
-import { MapShell } from "@/components/map/MapShell";
+import { MapShell, type MapFocus } from "@/components/map/MapShell";
+import { StartPrompt, NO_PLACE } from "@/components/location/StartPrompt";
+import { useGeolocation } from "@/components/location/useGeolocation";
+import { useSettledOrigin } from "@/components/location/useSettledOrigin";
 import { PinKey } from "@/components/map/PinKey";
 import { SearchPanel } from "@/components/places/SearchPanel";
 import { HomePanel } from "@/components/places/HomePanel";
@@ -19,12 +22,8 @@ import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
 import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
 import { useWalkRoutes, type RouteId } from "@/components/routing/useWalkRoutes";
-import {
-  DEFAULT_ORIGIN,
-  buildEndpoints,
-  swapEndpoints,
-  type RouteEndpoint,
-} from "@/lib/routing-client/endpoints";
+import { MY_LOCATION_LABEL, TORONTO_CENTER, failureMessage } from "@/lib/location/geolocation";
+import { buildEndpoints, swapEndpoints, type RouteEndpoint } from "@/lib/routing-client/endpoints";
 import { presetLimitPct } from "@/lib/routing-client/presetOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
@@ -47,11 +46,22 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
 
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
-  // The trip start (a later "use my location" feature sets it the same way) and a destination picked in the
-  // route fields; without a pick the destination is the selected place.
-  const [start, setStart] = useState<RouteEndpoint>(DEFAULT_ORIGIN);
+  // The trip start: the browser position or a place the user picked. Null until one exists; it lives in
+  // memory only. The destination is a place picked in the route fields, else the selected place.
+  const [start, setStart] = useState<RouteEndpoint | null>(null);
   const [pickedDest, setPickedDest] = useState<RouteEndpoint | null>(null);
-  const origin: LatLng = start.location;
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const [notice, setNotice] = useState(false);
+  const startAt = (e: RouteEndpoint) => {
+    setStart(e);
+    setFocus({ location: e.location });
+  };
+  const geo = useGeolocation((location) =>
+    startAt({ name: MY_LOCATION_LABEL, address: null, location }),
+  );
+  const origin: LatLng = start?.location ?? TORONTO_CENTER;
+  // Nearby search and its list follow the start once it has moved more than ~200 m (API quota).
+  const searchOrigin: LatLng = useSettledOrigin(start?.location ?? null) ?? TORONTO_CENTER;
   const [preset, setPreset] = useState<MobilityPresetId>("manual"); // Wheelchair, Powered, Cane on the route screen
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
@@ -60,10 +70,10 @@ export function AppShell() {
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
   const [queryCategory, setQueryCategory] = useState<PlaceCategory | null>(null);
-  const nearby = useNearby(origin, category ?? queryCategory);
+  const nearby = useNearby(searchOrigin, start ? (category ?? queryCategory) : null);
   // Real walking times for the list and the place page, from the tile router.
   const nearbyWalks = useNearbyWalks(
-    origin,
+    searchOrigin,
     nearby?.status === "ready" ? nearby.places : null,
     preset,
   );
@@ -85,7 +95,7 @@ export function AppShell() {
   const endpoints = useMemo(
     () =>
       buildEndpoints(
-        start,
+        start ?? NO_PLACE,
         pickedDest,
         { name: selected?.name ?? "", location: destination },
         address,
@@ -223,7 +233,7 @@ export function AppShell() {
           ) : selected ? (
             <PlaceDetailsPanel
               phoneFull={placeHero}
-              origin={origin}
+              origin={searchOrigin}
               selected={selected}
               details={details}
               walk={nearbyWalks?.[selected.id] ?? null}
@@ -252,7 +262,7 @@ export function AppShell() {
                 }}
               />
               <PlaceList
-                origin={origin}
+                origin={searchOrigin}
                 state={nearby}
                 selectedId={selectedId}
                 onSelect={selectFromList}
@@ -269,7 +279,7 @@ export function AppShell() {
             </>
           ) : searching ? (
             <SearchPanel
-              origin={origin}
+              origin={searchOrigin}
               nearby={nearby}
               onCategoryQuery={setQueryCategory}
               onClose={() => setSearching(false)}
@@ -282,13 +292,24 @@ export function AppShell() {
                 setCategory(c);
               }}
             />
+          ) : !start ? (
+            <StartPrompt geo={geo.state} onPick={startAt} />
           ) : (
             <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
           )}
         </section>
       </div>
       <div className="relative min-h-0 flex-1">
-        <MapShell center={origin} showCurrentLocation={!directions}>
+        <MapShell
+          center={origin}
+          showCurrentLocation={!directions && start !== null}
+          focus={focus}
+          locating={geo.state.status === "asking"}
+          onLocate={() => {
+            setNotice(true);
+            geo.request();
+          }}
+        >
           {directions && current && (
             <RouteMapLayer
               routes={readyRoutes}
@@ -327,6 +348,22 @@ export function AppShell() {
             />
           )}
         </MapShell>
+        {notice && geo.state.status === "failed" && (
+          <div
+            role="alert"
+            className="absolute right-6 bottom-[183px] z-10 flex max-w-[280px] items-start gap-2 rounded-lg bg-white p-3 text-sm leading-5 text-[#101828] shadow-[0_2px_8px_rgba(15,23,41,0.18)]"
+          >
+            <p>{failureMessage(geo.state.reason)}</p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setNotice(false)}
+              className="cursor-pointer rounded px-1 text-[#475467] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+            >
+              ×
+            </button>
+          </div>
+        )}
         {directions && current && (
           <RouteLegend showYourRoute={!directions.detail} limitPct={limitPct} />
         )}
