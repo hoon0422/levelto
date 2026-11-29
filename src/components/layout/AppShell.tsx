@@ -106,14 +106,22 @@ export function AppShell() {
   // peek (PM4a) with the pin visible above.
   const heroUrl = details?.status === "ready" && details.place.photo ? details.photoUrl : null;
   const placeHero = view === "place" && sheetMode === "full" && Boolean(heroUrl);
-  // The full height of a place does not wait for the photo, so the sheet does not jump when it arrives.
+  // A place sheet has a fixed height, so it does not grow when the photo or the details arrive and the map does not move twice.
   const sheetHeight =
     view === "place" && sheetMode === "full"
-      ? "max-md:max-h-[calc(100dvh-238px)]"
+      ? "max-md:h-[calc(100dvh-238px)]"
       : view === "place" && sheetMode === "half"
-        ? "max-md:max-h-[40dvh]"
+        ? "max-md:h-[40dvh]"
         : SHEET_HEIGHT[sheetMode];
-  const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
+  // Two ways in on a phone (Figma PM3): a pin on the map opens the low "peek" sheet (PM4a) and the
+  // pin stays in view; a list card or a search result opens the full place page (PM4).
+  const selectPlace = (p: SelectedPlace | null, mode: SheetMode) => {
+    setSelected(p);
+    if (p) setSheet({ view: "place", mode });
+  };
+  const rankedById = (id: string) => ranked.find((p) => p.id === id) ?? null;
+  const selectFromList = (id: string) => selectPlace(rankedById(id), "full");
+  const selectFromPin = (id: string) => selectPlace(rankedById(id), "half");
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-[#e9ecef] md:flex-row">
@@ -216,7 +224,7 @@ export function AppShell() {
                 origin={origin}
                 state={nearby}
                 selectedId={selectedId}
-                onSelect={selectById}
+                onSelect={selectFromList}
                 onRanked={setRanked}
               />
             </>
@@ -228,7 +236,7 @@ export function AppShell() {
               onClose={() => setSearching(false)}
               onSelectPlace={(p) => {
                 setSearching(false);
-                setSelected(p);
+                selectPlace(p, "full");
               }}
               onSelectCategory={(c) => {
                 setSearching(false);
@@ -264,7 +272,7 @@ export function AppShell() {
             <PlaceMarkers
               places={ranked}
               selectedId={selectedId}
-              onSelect={selectById}
+              onSelect={selectFromPin}
               onHover={onHover}
             />
           )}

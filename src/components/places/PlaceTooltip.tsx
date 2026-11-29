@@ -213,7 +213,12 @@ export function PlaceTooltip({
 }) {
   const map = useMap();
   useEffect(() => {
-    if (!inList) map?.panTo(selected.location);
+    // On a phone the pin goes to the middle of the map that stays above the sheet. The pan waits
+    // for the sheet to settle, so the map moves once, not while the sheet is still sliding.
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    if (inList && !phone) return;
+    const timer = setTimeout(() => map?.panTo(selected.location), phone ? 250 : 0);
+    return () => clearTimeout(timer);
   }, [map, selected, inList]);
 
   return (
