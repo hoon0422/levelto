@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { MapShell } from "@/components/map/MapShell";
 import { RouteLayer } from "@/components/map/RouteLayer";
+import { SearchPanel } from "@/components/places/SearchPanel";
 import { HomePanel } from "@/components/places/HomePanel";
 import { CategoryChips } from "@/components/places/CategoryChips";
 import { PlaceMarkers } from "@/components/places/PlaceMarkers";
@@ -25,6 +26,7 @@ export function AppShell() {
   const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
   const [place, setPlace] = useState<SelectedPlace | null>(null);
   const [category, setCategory] = useState<PlaceCategory | null>(null);
+  const [searching, setSearching] = useState(false);
   const [ranked, setRanked] = useState<SelectedPlace[]>([]);
   // shortcut: same fixture route for every place, swap for the real router when src/lib/routing lands
   const route = place ? FIXTURE_ROUTES[fixtureKey()] : null;
@@ -47,8 +49,17 @@ export function AppShell() {
         aria-label="Results"
         className={`min-h-0 flex-[2] overflow-y-auto bg-white md:w-[400px] md:flex-none ${category ? "border-t border-[var(--border)] p-4 md:border-t-0 md:border-r" : ""}`}
       >
-        {!category ? (
-          <HomePanel onSelectCategory={setCategory} />
+        {!category && searching ? (
+          <SearchPanel
+            origin={origin}
+            onClose={() => setSearching(false)}
+            onSelectCategory={(c) => {
+              setSearching(false);
+              setCategory(c);
+            }}
+          />
+        ) : !category ? (
+          <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
         ) : place && route ? (
           <RouteDetail place={place} result={route} onBack={() => setPlace(null)} />
         ) : (
