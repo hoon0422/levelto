@@ -24,6 +24,14 @@
   }
 }
 
+/* Tailwind v4 preflight resets buttons to the default arrow; clickable things show a hand. */
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+[role="option"],
+summary {
+  cursor: pointer;
+}
+
 body {
   background: var(--background);
   color: var(--foreground);
