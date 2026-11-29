@@ -229,7 +229,7 @@ describe("routeWalkWithComparison", () => {
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
         segmentCount: 1,
-        peakGradePct: 12,
+        maxAbsGradePct: 12,
         affectedDistanceM: 100,
         streetNames: ["Cliff St"],
       });
@@ -551,7 +551,7 @@ describe("routeWalkWithComparison", () => {
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
         segmentCount: 4,
-        peakGradePct: 11,
+        maxAbsGradePct: 11,
         affectedDistanceM: 210,
         streetNames: ["Steep St", "Hill Ave"],
       });
@@ -592,7 +592,7 @@ describe("routeWalkWithComparison", () => {
     // Wait: for power (12.5% limit): 7% direct has cost (100/0.9)*(1 + 1.2*(0.7)^1.4) ≈ 192s < 300m flat cost (300/1.35)*(1+...) ≈ 245s => power takes direct (isSameRoute: true)
     // For manual (8.33% limit): 7% direct has cost (100/0.45)*(1 + 2.2*(0.7)^1.4) ≈ 519s > 300m detour @ 2% cost (300/1.0)*(1 + 2.2*(0.2)^1.4) ≈ 369s!
     //   So under manual, routes DIFFER (detour vs 7% direct), and 7% has maxG=15% > 8.33% while |gradePct|=7 <= 8.33 => MUST NOT emit OVER_GRADE_LIMIT!
-    // For mobility_aid (6.0% limit): 7% exceeds 6.0%, so it detours and MUST emit OVER_GRADE_LIMIT with peakGradePct: 7!
+    // For mobility_aid (6.0% limit): 7% exceeds 6.0%, so it detours and MUST emit OVER_GRADE_LIMIT with maxAbsGradePct: 7!
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -687,7 +687,7 @@ describe("routeWalkWithComparison", () => {
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
         segmentCount: 1,
-        peakGradePct: 7,
+        maxAbsGradePct: 7,
         affectedDistanceM: 100,
         streetNames: ["unnamed segment"],
       });
@@ -699,7 +699,7 @@ describe("routeWalkWithComparison", () => {
       });
     }
 
-    // Reverse direction (downhill -7% under mobility_aid) preserves signed gradePct on highlight and absolute peakGradePct on reason
+    // Reverse direction (downhill -7% under mobility_aid) preserves signed gradePct on highlight and absolute maxAbsGradePct on reason
     const downhillAidRes = await routeWalkWithComparison(source, {
       origin: destination,
       destination: origin,
@@ -710,7 +710,7 @@ describe("routeWalkWithComparison", () => {
       expect(downhillAidRes.comparison.avoidedReasons[0]).toMatchObject({
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
-        peakGradePct: 7,
+        maxAbsGradePct: 7,
       });
       expect(downhillAidRes.comparison.shortestHighlights[0]).toMatchObject({
         edgeId: "e_7pct_peak15",
@@ -972,6 +972,9 @@ describe("routeWalkWithComparison", () => {
     if (equalRes.comparison?.status === "comparable") {
       expect(equalRes.comparison.isSameRoute).toBe(false);
       expect(equalRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
+      expect(equalRes.comparison.shortestHighlights.map((h) => [h.edgeId, h.issueCodes])).toEqual([
+        ["e_short_stairs_steep", ["OVER_GRADE_LIMIT"]],
+      ]);
     }
   });
 
@@ -1048,7 +1051,7 @@ describe("routeWalkWithComparison", () => {
         code: "STEEP_DOWNHILL",
         severity: "warn",
         segmentCount: 1,
-        peakGradePct: 6,
+        maxAbsGradePct: 6,
         streetNames: ["Braking Hill"],
       });
       expect(reason.location.lat).toBeCloseTo(43.6515, 5);
@@ -1134,7 +1137,7 @@ describe("routeWalkWithComparison", () => {
         code: "STEEP_DOWNHILL",
         severity: "critical",
         segmentCount: 1,
-        peakGradePct: 7.5,
+        maxAbsGradePct: 7.5,
         streetNames: ["Plunge Rd"],
       });
     }
@@ -1212,9 +1215,107 @@ describe("routeWalkWithComparison", () => {
         code: "STEEP_DOWNHILL",
         severity: "critical",
         segmentCount: 1,
-        peakGradePct: 4.9,
+        maxAbsGradePct: 4.9,
         streetNames: ["Aid Drop St"],
       });
+    }
+  });
+
+  it("excludes critical downhill segments and grades when STEEP_DOWNHILL downgrades to warn due to equal critical exposure", async () => {
+    // Shortest: n1 -> s1 (50m @ -8.0% critical) -> n2 (50m @ -6.0% warn) = 100m
+    // Recommended: n1 -> d1 (60m @ -8.0% critical) -> n2 (60m @ -2.0%) = 120m
+    const downgradeTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.652, lng: -79.395, z: 107 },
+        s1: { lat: 43.6515, lng: -79.395, z: 103 },
+        n2: { lat: 43.651, lng: -79.395, z: 100 },
+        d1: { lat: 43.6514, lng: -79.3944, z: 101.2 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_short_crit",
+          u: "n1",
+          v: "s1",
+          len: 50,
+          name: "Crit Dip Rd",
+          gFwd: -8,
+          maxG: 8,
+          climbRev: 4,
+          pts: [
+            [43.652, -79.395],
+            [43.6515, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_short_warn",
+          u: "s1",
+          v: "n2",
+          len: 50,
+          name: "Warn Hill Rd",
+          gFwd: -6,
+          maxG: 6,
+          climbRev: 3,
+          pts: [
+            [43.6515, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_rec_crit",
+          u: "n1",
+          v: "d1",
+          len: 60,
+          name: "Rec Dip Rd",
+          gFwd: -8,
+          maxG: 8,
+          climbRev: 4.8,
+          pts: [
+            [43.652, -79.395],
+            [43.6514, -79.3944],
+          ],
+        }),
+        makeEdge({
+          id: "e_rec_flat",
+          u: "d1",
+          v: "n2",
+          len: 60,
+          name: "Easy Ramp",
+          gFwd: -2,
+          maxG: 2,
+          climbRev: 1.2,
+          pts: [
+            [43.6514, -79.3944],
+            [43.651, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const res = await routeWalkWithComparison(
+      createFixtureSource({ r0_c0: downgradeTile }).source,
+      {
+        origin: { lat: 43.652, lng: -79.395 },
+        destination: { lat: 43.651, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
+      expect(res.comparison.isSameRoute).toBe(false);
+      const downReason = res.comparison.avoidedReasons.find((r) => r.code === "STEEP_DOWNHILL");
+      expect(downReason).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "warn",
+        segmentCount: 1,
+        maxAbsGradePct: 6,
+        streetNames: ["Warn Hill Rd"],
+      });
+      expect(downReason?.location.lat).toBeCloseTo(43.65125, 5);
+      expect(res.comparison.shortestHighlights.map((h) => [h.edgeId, h.issueCodes])).toEqual([
+        ["e_short_warn", ["STEEP_DOWNHILL"]],
+      ]);
     }
   });
 
@@ -1391,6 +1492,75 @@ describe("routeWalkWithComparison", () => {
       expect(
         lanewayRes.comparison.shortestHighlights.some((h) => h.issueCodes.includes("NO_SIDEWALK")),
       ).toBe(false);
+    }
+  });
+
+  it("does NOT attribute NO_SIDEWALK or UNPAVED_TRAIL when Shortest has more split segments but less exposed distance than Recommended", async () => {
+    const splitTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        s1: { lat: 43.6512, lng: -79.395, z: 100 },
+        n2: { lat: 43.6514, lng: -79.395, z: 100 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_short_split_1",
+          u: "n1",
+          v: "s1",
+          len: 20,
+          name: "Split Trail",
+          sw: "none",
+          trail: true,
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6512, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_short_split_2",
+          u: "s1",
+          v: "n2",
+          len: 20,
+          name: "Split Trail",
+          sw: "none",
+          trail: true,
+          pts: [
+            [43.6512, -79.395],
+            [43.6514, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_rec_long_exposed",
+          u: "n1",
+          v: "n2",
+          len: 200,
+          name: "Long Exposed Path",
+          sw: "none",
+          trail: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6512, -79.3935],
+            [43.6514, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const res = await routeWalkWithComparison(createFixtureSource({ r0_c0: splitTile }).source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6514, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
+      expect(res.comparison.isSameRoute).toBe(false);
+      expect(res.comparison.avoidedReasons.map((r) => r.code)).toEqual(["STAIR_SUSPECTED"]);
+      expect(res.comparison.shortestHighlights.map((h) => [h.edgeId, h.issueCodes])).toEqual([
+        ["e_short_split_1", ["STAIR_SUSPECTED"]],
+      ]);
     }
   });
 
@@ -1586,6 +1756,7 @@ describe("routeWalkWithComparison", () => {
       // Equal -6% downhill and equal 100m no-sidewalk -> neither STEEP_DOWNHILL nor NO_SIDEWALK attributed;
       // falls back honestly to SMOOTHER_ROUTE so avoidedReasons is never empty when routes differ
       expect(equalComp.avoidedReasons.map((r) => r.code)).toEqual(["SMOOTHER_ROUTE"]);
+      expect(equalComp.shortestHighlights).toEqual([]);
     }
 
     // When rec has sidewalk="both", omitted flags.laneway on shortest still triggers NO_SIDEWALK
@@ -1712,7 +1883,7 @@ describe("routeWalkWithComparison", () => {
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
         segmentCount: 2,
-        peakGradePct: 10,
+        maxAbsGradePct: 10,
         affectedDistanceM: 170,
         streetNames: ["Spadina Rise", "Bathurst Drop"],
       });
@@ -1732,7 +1903,7 @@ describe("routeWalkWithComparison", () => {
         code: "STEEP_DOWNHILL",
         severity: "critical",
         segmentCount: 2,
-        peakGradePct: 9,
+        maxAbsGradePct: 9,
         streetNames: ["Bathurst Drop", "Front Path"],
       });
       expect(downhill.location.lat).toBeCloseTo(43.6512, 5);
@@ -1839,7 +2010,7 @@ describe("routeWalkWithComparison", () => {
       expect(res.comparison.shortestIssues[1]).toMatchObject({
         code: "STEEP_DOWNHILL",
         severity: "warn",
-        peakGradePct: 7,
+        maxAbsGradePct: 7,
         streetNames: ["Valley Dip"],
       });
       expect(res.comparison.headline).toMatch(/No Recommended Route/i);
@@ -1920,7 +2091,7 @@ describe("routeWalkWithComparison", () => {
         code: "GENTLER_SLOPE",
         severity: "info",
         segmentCount: 1,
-        peakGradePct: 7.5,
+        maxAbsGradePct: 7.5,
         climbSavedM: 3,
         streetNames: ["Hillcrest Ave"],
       });
@@ -2034,6 +2205,101 @@ describe("routeWalkWithComparison", () => {
         streetNames: ["Bump Rd"],
       });
       expect(climbRes.comparison.avoidedReasons[0].summary).toMatch(/4\s*m/);
+    }
+  });
+
+  it("reports GENTLER_SLOPE over diverged segments even when a shared steeper segment masks whole-route maxAbsGradePct", async () => {
+    // Diverged branch: Shortest 30 m @ 5.5% (1.65 m climb) vs Recommended 40 m @ 2.0% (0.8 m climb; < 2 m diff)
+    // Shared tail: 100 m @ 7.5% on Shared Hill St -> whole-route maxAbsGradePct is 7.5% for both!
+    const maskedTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        n2: { lat: 43.6513, lng: -79.395, z: 101.65 },
+        d1: { lat: 43.65115, lng: -79.39485, z: 100.8 },
+        n3: { lat: 43.6522, lng: -79.395, z: 109.15 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_branch_55",
+          u: "n1",
+          v: "n2",
+          len: 30,
+          name: "Midhill Ave",
+          gFwd: 5.5,
+          maxG: 5.5,
+          climbFwd: 1.65,
+          pts: [
+            [43.651, -79.395],
+            [43.6513, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 20,
+          name: "Flat Loop",
+          gFwd: 2,
+          maxG: 2,
+          climbFwd: 0.4,
+          pts: [
+            [43.651, -79.395],
+            [43.65115, -79.39485],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 20,
+          name: "Flat Loop",
+          gFwd: 2,
+          maxG: 2,
+          climbFwd: 0.4,
+          pts: [
+            [43.65115, -79.39485],
+            [43.6513, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_shared_tail_75",
+          u: "n2",
+          v: "n3",
+          len: 100,
+          name: "Shared Hill St",
+          gFwd: 7.5,
+          maxG: 7.5,
+          climbFwd: 7.5,
+          pts: [
+            [43.6513, -79.395],
+            [43.6522, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const res = await routeWalkWithComparison(createFixtureSource({ r0_c0: maskedTile }).source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6522, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
+      expect(res.comparison.isSameRoute).toBe(false);
+      expect(res.comparison.deltas.maxAbsGradePct).toBeCloseTo(0, 5);
+      expect(res.comparison.avoidedReasons).toHaveLength(1);
+      expect(res.comparison.avoidedReasons[0]).toMatchObject({
+        code: "GENTLER_SLOPE",
+        severity: "info",
+        segmentCount: 1,
+        maxAbsGradePct: 5.5,
+        streetNames: ["Midhill Ave"],
+      });
+      expect(res.comparison.avoidedReasons[0].summary).toMatch(/5\.5%/);
+      expect(res.comparison.avoidedReasons[0].summary).toMatch(/2\.0%/);
+      expect(res.comparison.avoidedReasons[0].summary).not.toMatch(/7\.5%/);
     }
   });
 
@@ -2555,10 +2821,148 @@ describe("routeWalkWithComparison", () => {
       expect(res.comparison.shortestHighlights[1].issueCodes).toEqual(["NON_APS_CROSSING"]);
 
       // Headline covers longer distance + equal travel time AND top avoided reasons
-      expect(res.comparison.headline).toMatch(/55 m longer/i);
-      expect(res.comparison.headline).toMatch(/same travel time/i);
+      expect(res.comparison.headline).toMatch(
+        /^Recommended Route is 55 m longer than the Shortest Route with about the same travel time to /,
+      );
       expect(res.comparison.headline).toMatch(/suspected Stairs/i);
       expect(res.comparison.headline).toMatch(/steep downhill/i);
+    }
+  });
+
+  it("formats grammatical comparable headlines for all distance and travel-time trade-off combinations", () => {
+    const makeStubRoute = (
+      edgeId: string,
+      distanceM: number,
+      durationSec: number,
+      stairs: boolean,
+    ): WalkRouteResult => ({
+      status: "OK",
+      summary: {
+        distanceM,
+        durationSec,
+        maxAbsGradePct: 0,
+        totalClimbM: 0,
+        totalDescentM: 0,
+        snapOriginM: 0,
+        snapDestM: 0,
+        apsCrossingCount: 0,
+      },
+      segments: [
+        {
+          edgeId,
+          streetName: "King St",
+          points: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+          lengthM: distanceM,
+          gradePct: 0,
+          maxGradePct: 0,
+          slopeTier: "flat",
+          sidewalk: "both",
+          flags: {
+            stairsSuspected: stairs,
+            apsSignal: false,
+            unpavedPossible: false,
+          },
+        },
+      ],
+      elevationProfile: [],
+      steps: [],
+      warnings: [],
+    });
+
+    const cases: Array<{
+      recDist: number;
+      recSec: number;
+      shortDist: number;
+      shortSec: number;
+      expected: string;
+    }> = [
+      {
+        recDist: 150,
+        recSec: 90,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 50 m longer than the Shortest Route, but 30 s faster to avoid suspected Stairs.",
+      },
+      {
+        recDist: 150,
+        recSec: 180,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 50 m longer and 1 min slower than the Shortest Route to avoid suspected Stairs.",
+      },
+      {
+        recDist: 150,
+        recSec: 120,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 50 m longer than the Shortest Route with about the same travel time to avoid suspected Stairs.",
+      },
+      {
+        recDist: 80,
+        recSec: 90,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 20 m shorter and 30 s faster than the Shortest Route to avoid suspected Stairs.",
+      },
+      {
+        recDist: 80,
+        recSec: 150,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 20 m shorter than the Shortest Route, though 30 s slower to avoid suspected Stairs.",
+      },
+      {
+        recDist: 80,
+        recSec: 120,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 20 m shorter than the Shortest Route with about the same travel time to avoid suspected Stairs.",
+      },
+      {
+        recDist: 100,
+        recSec: 100,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 20 s faster than the Shortest Route over the same distance to avoid suspected Stairs.",
+      },
+      {
+        recDist: 100,
+        recSec: 140,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route is 20 s slower than the Shortest Route over the same distance to avoid suspected Stairs.",
+      },
+      {
+        recDist: 100,
+        recSec: 120,
+        shortDist: 100,
+        shortSec: 120,
+        expected:
+          "Recommended Route takes the same distance and about the same travel time as the Shortest Route to avoid suspected Stairs.",
+      },
+    ];
+
+    for (const c of cases) {
+      const comp = compareWalkRoutes(
+        makeStubRoute("e_rec", c.recDist, c.recSec, false),
+        makeStubRoute("e_short", c.shortDist, c.shortSec, true),
+        "manual",
+      );
+      expect(comp?.status).toBe("comparable");
+      if (comp?.status === "comparable") {
+        expect(comp.headline).toBe(c.expected);
+      }
     }
   });
 });
