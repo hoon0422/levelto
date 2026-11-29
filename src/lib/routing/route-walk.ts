@@ -228,6 +228,7 @@ function buildRouteSegments(path: DirectedEdge[]): WalkRouteSegment[] {
       stairsSuspected: edge.stairs,
       apsSignal: edge.aps,
       unpavedPossible: edge.trail,
+      laneway: edge.laneway,
     },
   }));
 }

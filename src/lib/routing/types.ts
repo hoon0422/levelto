@@ -97,6 +97,7 @@ export interface WalkRouteSegment {
     stairsSuspected: boolean;
     apsSignal: boolean;
     unpavedPossible: boolean;
+    laneway?: boolean;
   };
 }
 
@@ -200,7 +201,8 @@ export type WalkRouteComparisonRequest = Omit<WalkRouteRequest, "mode">;
 
 export type RouteComparisonReasonSeverity = "critical" | "warn" | "info";
 
-export type RouteComparisonReasonCode = "OVER_GRADE_LIMIT";
+export type RouteComparisonReasonCode =
+  "OVER_GRADE_LIMIT" | "STAIR_SUSPECTED" | "STEEP_DOWNHILL" | "NO_SIDEWALK";
 
 export interface RouteComparisonReason {
   code: RouteComparisonReasonCode;
