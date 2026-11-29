@@ -65,6 +65,7 @@ export function PlaceDetailsPanel({
   onBack,
   onClose,
   onOpenSearch,
+  onDirections,
 }: {
   origin: LatLng;
   selected: SelectedPlace;
@@ -73,6 +74,7 @@ export function PlaceDetailsPanel({
   onBack: () => void;
   onClose: () => void;
   onOpenSearch: () => void;
+  onDirections: () => void;
 }) {
   const btn = `block size-5 shrink-0 ${focus}`;
   const place = details?.status === "ready" ? details.place : null;
@@ -180,10 +182,9 @@ export function PlaceDetailsPanel({
                 )}
               </div>
               <div className="flex gap-2.5 pb-2.5">
-                {/* shortcut: Directions opens the route screens (P5+), which need the real router, so it does nothing yet. */}
                 <button
                   type="button"
-                  aria-disabled="true"
+                  onClick={onDirections}
                   className={`${btnBase} min-w-[120px] border-[#206ade] bg-[#206ade] text-white`}
                 >
                   {img("/figma/corner-up-right-white.svg", 20)}
