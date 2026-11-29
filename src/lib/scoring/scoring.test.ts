@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { NOT_VERIFIED_PENALTY_MIN, estimateWalk, rankPlaces, type PlaceCandidate } from "./index";
+import {
+  NOT_VERIFIED_PENALTY_MIN,
+  WALKING_SPEED_MPS,
+  WHEELCHAIR_SPEED_RATIO,
+  estimateWalk,
+  rankPlaces,
+  type PlaceCandidate,
+} from "./index";
 
 const loc = { lat: 43.67, lng: -79.38 };
 const mk = (
@@ -24,6 +31,15 @@ describe("rankPlaces", () => {
     });
     expect(r.ranked.map((p) => p.id)).toEqual(["b"]);
     expect(r.excludedEntrance).toBe(2);
+  });
+
+  it("keeps entrance=false places last when keepInaccessible is on", () => {
+    const r = rankPlaces([mk("no", 1, false), mk("yes", 20, true), mk("unk", 5, null)], {
+      needWashroom: false,
+      keepInaccessible: true,
+    });
+    expect(r.ranked.map((p) => p.id)).toEqual(["unk", "yes", "no"]);
+    expect(r.excludedEntrance).toBe(0);
   });
 
   it("keeps true as-is and adds the penalty to null", () => {
@@ -85,10 +101,10 @@ describe("rankPlaces", () => {
 });
 
 describe("estimateWalk", () => {
-  it("is 1.3x straight line at 0.75 m/s", () => {
+  it("is 1.3x straight line at walking speed times the wheelchair ratio", () => {
     const w = estimateWalk({ lat: 43.67, lng: -79.38 }, { lat: 43.68, lng: -79.38 });
     expect(w.distanceM).toBeGreaterThan(1400);
     expect(w.distanceM).toBeLessThan(1500);
-    expect(w.durationSec! * 0.75).toBeCloseTo(w.distanceM!);
+    expect(w.durationSec! * WALKING_SPEED_MPS * WHEELCHAIR_SPEED_RATIO).toBeCloseTo(w.distanceM!);
   });
 });

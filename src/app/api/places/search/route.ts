@@ -11,7 +11,8 @@ const bodySchema = z.object({
 });
 
 // Text Search Pro SKU (all fields below are Pro): 5,000 free requests per month.
-const FIELD_MASK = "places.id,places.displayName,places.formattedAddress,places.location";
+const FIELD_MASK =
+  "places.id,places.displayName,places.formattedAddress,places.location,places.accessibilityOptions";
 // 150/day x 31 = 4,650 and 4,500/month, both under the 5,000 free requests.
 const takeQuota = createQuota(150, 4500);
 
@@ -20,6 +21,10 @@ type GooglePlace = {
   displayName?: { text?: string };
   formattedAddress?: string;
   location?: { latitude: number; longitude: number };
+  accessibilityOptions?: {
+    wheelchairAccessibleEntrance?: boolean;
+    wheelchairAccessibleRestroom?: boolean;
+  };
 };
 
 const err = (status: number, code: string, message: string) =>
@@ -47,7 +52,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         textQuery: query,
-        maxResultCount: 3,
+        maxResultCount: 20, // the client ranks them and keeps up to 10; the Pro price is per request
         languageCode: "en",
         locationBias: {
           circle: { center: { latitude: origin.lat, longitude: origin.lng }, radius: 1500 },
@@ -75,6 +80,9 @@ export async function POST(request: Request) {
             // Figma shows the street line only, e.g. "475 Yonge St".
             address: (p.formattedAddress ?? "").split(",")[0],
             location: { lat: p.location.latitude, lng: p.location.longitude },
+            // Missing field means "no info" (null), not false.
+            entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
+            washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
           },
         ]
       : [],

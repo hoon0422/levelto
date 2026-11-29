@@ -33,6 +33,7 @@ describe("POST /api/places/search", () => {
             displayName: { text: "Daon Cafe" },
             formattedAddress: "475 Yonge St, Toronto, ON M4Y 1X7, Canada",
             location: { latitude: 43.66, longitude: -79.38 },
+            accessibilityOptions: { wheelchairAccessibleEntrance: true },
           },
         ],
       }),
@@ -41,7 +42,7 @@ describe("POST /api/places/search", () => {
     const res = await call({ query: "cafe", origin });
     const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect((init.headers as Record<string, string>)["X-Goog-FieldMask"]).toBe(
-      "places.id,places.displayName,places.formattedAddress,places.location",
+      "places.id,places.displayName,places.formattedAddress,places.location,places.accessibilityOptions",
     );
     expect((await res.json()).places[0]).toMatchObject({
       name: "Daon Cafe",

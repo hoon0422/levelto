@@ -1,183 +1,236 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CATEGORY_LABEL, type PlaceCategory } from "@/app/api/places/nearby/categories";
-import { Check, CircleHelp, X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
+import { durationRangeMin, formatDistance } from "@/components/routing/format";
 import type { LatLng } from "@/lib/routing/types";
-import {
-  NOT_VERIFIED_PENALTY_MIN,
-  TIME_RANGE_HIGH,
-  TIME_RANGE_LOW,
-  estimateWalk,
-  rankPlaces,
-  type Access,
-  type PlaceCandidate,
-} from "@/lib/scoring";
+import type { Access, RankedPlace } from "@/lib/scoring";
+import { Pin } from "./PlaceMarkers";
+import { Stars } from "./Stars";
+import { rankNearby, type ApiPlace, type Nearby } from "./useNearby";
 
-export type SelectedPlace = { id: string; name: string; location: LatLng };
+export type SelectedPlace = { id: string; name: string; location: LatLng; entrance?: Access };
 
 type Props = {
   origin: LatLng;
-  category: PlaceCategory | null;
-  onSelect: (place: SelectedPlace) => void;
-  /** Ranked places as shown in the list, for numbered map markers. */
+  /** Result of the shared nearby search; null while it loads. */
+  state: Nearby | null;
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+  /** Ranked places as shown in the list, for the numbered map pins. */
   onRanked?: (places: SelectedPlace[]) => void;
 };
 
-type ApiPlace = Pick<PlaceCandidate, "id" | "name" | "location" | "entrance" | "washroom">;
-type Loaded = { origin: LatLng; category: PlaceCategory } & (
-  { status: "error"; message: string } | { status: "ready"; places: ApiPlace[] }
-);
+/** Trims the line box to the cap height, as the Figma text does (Chrome and Safari). */
+const trim = "[text-box:trim-both_cap_alphabetic] leading-6";
 
-const RADIUS_M = 1000;
+function Dot() {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/figma/dot.svg" alt="" width={2.5} height={2.5} />;
+}
 
-function AccessBadge({ label, value }: { label: string; value: Access }) {
-  const [Icon, text] =
-    value === true
-      ? [Check, "accessible"]
-      : value === false
-        ? [X, "not accessible"]
-        : [CircleHelp, "no info"];
+const chipBase =
+  "flex items-center gap-1 overflow-hidden rounded-md border border-[#d0d5dd] px-2 py-1 text-xs leading-[18px] font-medium";
+
+/** One Google accessibility fact as a chip: yes (check), unknown (help) or no (x). */
+function Chip({ label, value }: { label: string; value: Access }) {
+  if (value === true)
+    return (
+      <span className={`${chipBase} bg-[#f2f4f7] text-[#101828]`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/figma/icon-check.svg" alt="" width={14} height={14} />
+        {label}
+      </span>
+    );
   return (
-    <span className="inline-flex items-center gap-1">
-      <Icon aria-hidden className="size-4" />
-      {label}: {text}
+    <span className={`${chipBase} bg-white text-[#475467]`}>
+      {value === false ? (
+        <X aria-hidden className="size-3.5" />
+      ) : (
+        <span className="flex size-3.5 items-center justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/figma/icon-help-glyph.svg" alt="" width={11.6667} height={11.6667} />
+        </span>
+      )}
+      {label}: {value === false ? "no" : "no info"}
     </span>
   );
 }
 
-export function PlaceList({ origin, category, onSelect, onRanked }: Props) {
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
-  // Loading = no result yet for the current origin.
-  const state = loaded && loaded.origin === origin && loaded.category === category ? loaded : null;
-  const [needWashroom, setNeedWashroom] = useState(false);
+function Card({
+  p,
+  rank,
+  place,
+  selected,
+  onSelect,
+}: {
+  p: RankedPlace;
+  rank: number;
+  place: ApiPlace;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { lo, hi } = durationRangeMin(p.walk.durationSec ?? 0);
+  return (
+    <li
+      id={`place-${p.id}`}
+      className={`border-b border-[#e3e3e3] pt-2.5 pb-4 ${selected ? "bg-[#f5f8ff]" : ""}`}
+    >
+      <article aria-label={`${rank}. ${p.name}`} className="relative px-[25px] py-0.5">
+        <div className="flex flex-col gap-4 py-2.5">
+          <div className="flex items-start justify-between">
+            <div className="flex flex-col gap-1">
+              <h3 className="text-base leading-6 font-medium text-[#101828]">
+                <button
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={onSelect}
+                  className="flex items-start gap-2 text-left after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                >
+                  <span className="mt-px shrink-0">
+                    <Pin n={rank} entrance={place.entrance} selected={selected} sm />
+                  </span>
+                  {p.name}
+                </button>
+              </h3>
+              {(place.typeLabel || place.openText) && (
+                <p className="flex flex-wrap items-center gap-[5px] text-sm text-[#5e5e5e]">
+                  {place.typeLabel && <span className={trim}>{place.typeLabel}</span>}
+                  {place.typeLabel && place.openText && <Dot />}
+                  {place.openText && <span className={trim}>{place.openText}</span>}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <p
+                className="flex items-center gap-1 text-sm leading-6 font-semibold text-[#222]"
+                aria-label={`About ${lo} to ${hi} minutes by wheelchair, estimate`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/figma/wheelchair.png"
+                  alt=""
+                  className="pointer-events-none h-[19.089px] w-[15.365px] object-cover"
+                />
+                {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
+              </p>
+              <p className={`${trim} text-sm font-medium text-[#655f5f]`}>
+                {formatDistance(p.walk.distanceM ?? 0)}
+              </p>
+            </div>
+          </div>
+          {/* Hidden until opened. No routing yet, so there is no real value to show. */}
+          <details className="group relative z-10 w-fit text-sm leading-5 text-[#101828]">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+              Slope and stairs
+              <ChevronDown aria-hidden className="size-4 transition group-open:rotate-180" />
+            </summary>
+            <p className="mt-1">Steepest part: not estimated yet</p>
+          </details>
+          <div className="pointer-events-none flex flex-wrap gap-1.5">
+            <Chip label="Entrance" value={place.entrance} />
+            <Chip label="Washroom" value={place.washroom} />
+            <Chip label="Seating" value={place.seating} />
+            <Chip label="Parking" value={place.parking} />
+          </div>
+          {place.rating !== null && (
+            <p className="flex items-center gap-1 text-xs leading-[18px] text-[#5e5e5e]">
+              <span>{place.rating.toFixed(1)}</span>
+              <Stars rating={place.rating} />
+              {place.ratingCount !== null && (
+                <span>({place.ratingCount.toLocaleString("en-US")})</span>
+              )}
+              <span className="sr-only">Google rating out of 5</span>
+            </p>
+          )}
+          {/* shortcut: Directions opens the route screens, which need the real router, so this does nothing yet. */}
+          <button
+            type="button"
+            aria-disabled="true"
+            className="relative z-10 flex w-full items-center justify-center gap-2 rounded-lg border border-[#e3ecfb] bg-[#e3ecfb] px-4 py-2.5 text-sm leading-5 font-semibold text-[#1b58b9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/corner-up-right.svg" alt="" width={20} height={20} />
+            Directions
+          </button>
+        </div>
+      </article>
+    </li>
+  );
+}
+
+/** P3 results: "Results" header, accessible-only switch and the ranked place cards (Figma 1:3850). */
+export function PlaceList({ origin, state, selectedId, onSelect, onRanked }: Props) {
+  const [accessibleOnly, setAccessibleOnly] = useState(true);
+
+  const ranked = useMemo(
+    () => (state?.status === "ready" ? rankNearby(state.places, origin, accessibleOnly) : null),
+    [state, origin, accessibleOnly],
+  );
 
   useEffect(() => {
-    if (!category) return; // no request until a chip is chosen (quota)
-    const ctrl = new AbortController();
-    fetch("/api/places/nearby", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category, origin, radiusM: RADIUS_M }),
-      signal: ctrl.signal,
-    })
-      .then(async (res) => {
-        const json = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(json?.error?.message ?? `Request failed (${res.status}).`);
-        setLoaded({ origin, category, status: "ready", places: json.places });
-      })
-      .catch((e: unknown) => {
-        if (ctrl.signal.aborted) return;
-        setLoaded({
-          origin,
-          category,
-          status: "error",
-          message: e instanceof Error ? e.message : "Could not load nearby places.",
-        });
-      });
-    return () => ctrl.abort();
-  }, [origin, category]);
-
-  const result = useMemo(() => {
-    if (!category || state?.status !== "ready") return null;
-    // shortcut: estimateWalk is a straight-line guess; swap for Young's one-to-many routing call.
-    const candidates: PlaceCandidate[] = state.places.map((p) => ({
-      ...p,
-      walk: estimateWalk(origin, p.location),
-      walkIsEstimate: true,
-    }));
-    return rankPlaces(candidates, { needWashroom });
-  }, [state, origin, needWashroom, category]);
-
-  useEffect(() => {
-    onRanked?.(result?.ranked.map((p) => ({ id: p.id, name: p.name, location: p.location })) ?? []);
-  }, [result, onRanked]);
-
-  let status = "";
-  if (!category) status = "";
-  else if (!state) status = "Loading nearby places.";
-  else if (state.status === "error") status = `Error: ${state.message}`;
-  else if (result) status = `${result.ranked.length} places found.`;
-
-  if (!category) {
-    return (
-      <div>
-        <h2 className="text-lg font-semibold">Nearby places</h2>
-        <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-          Choose a category to see places ranked by wheelchair travel time.
-        </p>
-      </div>
+    onRanked?.(
+      ranked?.map(({ p }) => ({
+        id: p.id,
+        name: p.name,
+        location: p.location,
+        entrance: p.entrance,
+      })) ?? [],
     );
-  }
+  }, [ranked, onRanked]);
+
+  useEffect(() => {
+    if (selectedId)
+      document.getElementById(`place-${selectedId}`)?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
+
+  let status = "Loading nearby places.";
+  if (state?.status === "error") status = `Error: ${state.message}`;
+  else if (ranked) status = ranked.length ? `${ranked.length} places found.` : "No places found.";
 
   return (
     <div>
-      <h2 className="text-lg font-semibold">
-        {category ? `Nearby: ${CATEGORY_LABEL[category]}` : "Nearby places"}
-      </h2>
-      <p className="mt-1 text-sm text-[var(--muted-foreground)]">
-        Sorted by estimated wheelchair travel time. Times are estimates (straight line x 1.3 at 0.75
-        m/s), not routed paths.
-      </p>
-
-      <label className="mt-3 flex min-h-11 items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          className="size-5"
-          checked={needWashroom}
-          onChange={(e) => setNeedWashroom(e.target.checked)}
-        />
-        Need accessible washroom
-      </label>
-
-      <p role="status" aria-live="polite" className="mt-2 text-sm font-medium">
+      <div className="flex flex-col gap-4 border-b border-[#eaeaea] py-4">
+        <h2 className="px-[25px] text-base leading-6 font-medium text-black">Results</h2>
+        <div className="flex items-start justify-between px-[25px]">
+          <span id="accessible-only-label" className="text-sm leading-5 text-[#222]">
+            Show accessible locations only
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={accessibleOnly}
+            aria-labelledby="accessible-only-label"
+            onClick={() => setAccessibleOnly((v) => !v)}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${accessibleOnly ? "bg-[#206ade]" : "bg-[#d0d5dd]"}`}
+          >
+            <span
+              className={`absolute top-0.5 size-5 rounded-full bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_1px_3px_rgba(16,24,40,0.1)] transition-[left] ${accessibleOnly ? "left-[22px]" : "left-0.5"}`}
+            />
+          </button>
+        </div>
+      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        className={ranked?.length ? "sr-only" : "px-[25px] py-4 text-sm"}
+      >
         {status}
       </p>
-
-      {result && result.excludedEntrance > 0 && (
-        <p className="mt-1 text-sm">
-          {result.excludedEntrance} places excluded: entrance not accessible
-        </p>
-      )}
-      {result && result.excludedWashroom > 0 && (
-        <p className="mt-1 text-sm">
-          {result.excludedWashroom} places excluded: washroom not accessible
-        </p>
-      )}
-
-      {result && (
-        <ul className="mt-3 flex flex-col gap-2">
-          {result.ranked.map((p) => (
-            <li key={p.id}>
-              <button
-                type="button"
-                onClick={() => onSelect({ id: p.id, name: p.name, location: p.location })}
-                className="flex min-h-11 w-full flex-col gap-1 rounded-lg border border-[var(--border)] p-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-              >
-                <span className="text-base font-semibold">{p.name}</span>
-                <span>
-                  About {Math.round(p.rangeMin[0])} to {Math.round(p.rangeMin[1])} min (estimate)
-                </span>
-                <span>
-                  {p.walk.maxAbsGradePct === undefined
-                    ? "Max slope: not estimated"
-                    : `Max slope: ${p.walk.maxAbsGradePct.toFixed(1)}%`}
-                </span>
-                <AccessBadge label="Entrance" value={p.entrance} />
-                {needWashroom || p.washroom !== null ? (
-                  <AccessBadge label="Washroom" value={p.washroom} />
-                ) : null}
-                {p.notVerified && <span className="font-medium">Not verified, call ahead</span>}
-              </button>
-            </li>
+      {ranked && ranked.length > 0 && (
+        <ul>
+          {ranked.map(({ p, place }, i) => (
+            <Card
+              key={p.id}
+              p={p}
+              rank={i + 1}
+              place={place}
+              selected={p.id === selectedId}
+              onSelect={() => onSelect(p.id)}
+            />
           ))}
         </ul>
       )}
-
-      <p className="mt-4 text-xs text-[var(--muted-foreground)]">
-        Ranking: places with no entrance info get +{NOT_VERIFIED_PENALTY_MIN} min (assumed value).
-        Displayed range is {TIME_RANGE_LOW} to {TIME_RANGE_HIGH} times the estimate.
-      </p>
     </div>
   );
 }

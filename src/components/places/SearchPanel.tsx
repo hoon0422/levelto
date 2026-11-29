@@ -1,27 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 import { ExploreNearby } from "./HomePanel";
 import { durationRangeMin, formatDistance } from "@/components/routing/format";
-import { estimateWalk } from "@/lib/scoring";
+import type { Access } from "@/lib/scoring";
+import { categoryFor } from "@/lib/places/categoryQuery";
+import { withinLimit } from "@/lib/places/suggestions";
+import { rankNearby, type Nearby } from "./useNearby";
 import type { LatLng } from "@/lib/routing/types";
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 800;
 
-// Typed words that offer a category row (client only, no request).
-const CATEGORY_WORDS: { category: PlaceCategory; label: string; words: string[] }[] = [
-  { category: "cafe", label: "Cafés", words: ["cafe", "cafes", "coffee"] },
-  { category: "restaurant", label: "Restaurants", words: ["restaurant", "restaurants", "food"] },
-];
-
-type Suggestion = { id: string; name: string; address: string; location: LatLng };
+type Suggestion = {
+  id: string;
+  name: string;
+  address: string;
+  location: LatLng;
+  entrance: Access;
+  washroom: Access;
+};
 type Loaded = { query: string } & (
   { status: "error"; message: string } | { status: "ready"; places: Suggestion[] }
 );
 
-const strip = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+type Row = { id: string; name: string; address: string; distanceM: number; durationSec: number };
 
 const rowClass =
   "flex w-full items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -29,20 +33,37 @@ const rowClass =
 /** P2 Search suggestions (Figma 1:3774): the field plus category and place suggestions. */
 export function SearchPanel({
   origin,
+  nearby,
+  onCategoryQuery,
   onSelectCategory,
   onClose,
 }: {
   origin: LatLng;
+  /** Shared nearby search for the category being typed (same data as the results list). */
+  nearby: Nearby | null;
+  onCategoryQuery: (c: PlaceCategory | null) => void;
   onSelectCategory: (c: PlaceCategory) => void;
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const q = value.trim();
+  const inputRef = useRef<HTMLInputElement>(null);
 
   // One request per pause in typing, only from 3 characters; a new keystroke cancels the previous one.
+  const categoryRow = categoryFor(q);
+  const category = q.length >= MIN_CHARS ? categoryRow?.category : undefined;
+
+  // A category word is answered by the nearby search shared with the results list, not by text search.
   useEffect(() => {
-    if (q.length < MIN_CHARS) return;
+    if (!category) return onCategoryQuery(null);
+    const timer = setTimeout(() => onCategoryQuery(category), DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [category, onCategoryQuery]);
+  useEffect(() => () => onCategoryQuery(null), [onCategoryQuery]);
+
+  useEffect(() => {
+    if (q.length < MIN_CHARS || category) return;
     const ctrl = new AbortController();
     const timer = setTimeout(() => {
       fetch("/api/places/search", {
@@ -69,25 +90,45 @@ export function SearchPanel({
       clearTimeout(timer);
       ctrl.abort();
     };
-  }, [q, origin]);
+  }, [q, origin, category]);
 
-  const state = q.length >= MIN_CHARS && loaded?.query === q ? loaded : null;
-  const nq = strip(q);
-  const categoryRow =
-    nq.length >= 2 ? CATEGORY_WORDS.find((c) => c.words.some((w) => w.startsWith(nq))) : undefined;
+  const state = q.length >= MIN_CHARS && !category && loaded?.query === q ? loaded : null;
+  const nearbyReady = category && nearby?.category === category ? nearby : null;
 
+  // Same ranking as the results list: category searches like the P3 default (accessible only),
+  // name searches keep every match but rank unknown or inaccessible entrances later.
+  const found =
+    nearbyReady?.status === "ready"
+      ? nearbyReady.places
+      : state?.status === "ready"
+        ? state.places
+        : null;
+  const rows: Row[] = found
+    ? withinLimit(
+        rankNearby(found, origin, Boolean(category)).map(({ p, place }) => ({
+          id: p.id,
+          name: p.name,
+          address: place.address,
+          distanceM: p.walk.distanceM ?? 0,
+          durationSec: p.walk.durationSec ?? 0,
+        })),
+      )
+    : [];
+
+  const result = category ? nearbyReady : state;
   let status = "";
   if (q.length >= MIN_CHARS) {
-    if (!state) status = "Searching.";
-    else if (state.status === "error") status = state.message;
-    else status = `${state.places.length} suggestions.`;
+    if (!result) status = "Searching.";
+    else if (result.status === "error") status = result.message;
+    else status = `${rows.length} suggestions.`;
   }
 
   return (
     <div className="flex flex-col" onKeyDown={(e) => e.key === "Escape" && onClose()}>
       <div className="p-2.5">
-        <div className="flex h-11 items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-3.5 shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--primary)]">
+        <div className="flex h-11 items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--primary)]">
           <input
+            ref={inputRef}
             autoFocus
             type="text"
             role="combobox"
@@ -100,8 +141,24 @@ export function SearchPanel({
             onChange={(e) => setValue(e.target.value)}
             className="min-w-0 flex-1 bg-transparent text-base leading-6 text-[#667085] outline-none placeholder:text-[#667085]"
           />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/figma/search-lg.svg" alt="" width={20} height={20} />
+          <div className="flex items-center gap-5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/search-lg.svg" alt="" width={20} height={20} />
+            {value && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setValue("");
+                  inputRef.current?.focus();
+                }}
+                className="block size-5 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/figma/x-close.svg" alt="" width={20} height={20} />
+              </button>
+            )}
+          </div>
         </div>
       </div>
       <p role="status" aria-live="polite" className="sr-only">
@@ -112,7 +169,7 @@ export function SearchPanel({
           <ExploreNearby onSelectCategory={onSelectCategory} />
         </div>
       )}
-      {(categoryRow || (state?.status === "ready" && state.places.length > 0)) && (
+      {(categoryRow || rows.length > 0) && (
         <ul
           id="search-suggestions"
           className="overflow-hidden rounded-[10px] border border-[#eaecf0] bg-white [&>li+li]:border-t [&>li+li]:border-[#eaecf0]"
@@ -133,29 +190,27 @@ export function SearchPanel({
               </button>
             </li>
           )}
-          {state?.status === "ready" &&
-            state.places.map((p) => {
-              const walk = estimateWalk(origin, p.location);
-              const { lo, hi } = durationRangeMin(walk.durationSec ?? 0);
-              return (
-                <li key={p.id}>
-                  {/* shortcut: selecting a place opens P4 (place selected), not built yet, so this does nothing. */}
-                  <button type="button" aria-disabled="true" className={rowClass}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src="/figma/icon-pin.svg" alt="" width={20} height={20} />
-                    <span className="flex min-w-0 flex-1 flex-col text-sm leading-5">
-                      <span className="font-semibold text-[#101828]">{p.name}</span>
-                      <span className="text-[#475467]">
-                        {p.address} · {formatDistance(walk.distanceM ?? 0)}
-                      </span>
+          {rows.map((r) => {
+            const { lo, hi } = durationRangeMin(r.durationSec);
+            return (
+              <li key={r.id}>
+                {/* shortcut: selecting a place opens P4 (place selected), not built yet, so this does nothing. */}
+                <button type="button" aria-disabled="true" className={rowClass}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/figma/icon-pin.svg" alt="" width={20} height={20} />
+                  <span className="flex min-w-0 flex-1 flex-col text-sm leading-5">
+                    <span className="font-semibold text-[#101828]">{r.name}</span>
+                    <span className="text-[#475467]">
+                      {r.address} · {formatDistance(r.distanceM)}
                     </span>
-                    <span className="text-sm leading-5 font-medium whitespace-nowrap text-[#101828]">
-                      {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
+                  </span>
+                  <span className="text-sm leading-5 font-medium whitespace-nowrap text-[#101828]">
+                    {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

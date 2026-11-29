@@ -1,0 +1,23 @@
+import { expect, it } from "vitest";
+import { categoryFor } from "./categoryQuery";
+
+it("treats cafe, cafes near me and half-typed forms as the same category", () => {
+  for (const q of [
+    "cafe",
+    "Cafe",
+    "cafes",
+    "caf",
+    "Café",
+    "coffee",
+    "cafe nea",
+    "cafes near me",
+    "cafe nearby",
+  ])
+    expect(categoryFor(q)?.category, q).toBe("cafe");
+  expect(categoryFor("restaurants near me")?.category).toBe("restaurant");
+});
+
+it("does not turn other text into a category", () => {
+  for (const q of ["c", "cafe royal", "cafeteria downtown", "yonge st", "near me", "cafe far"])
+    expect(categoryFor(q), q).toBeUndefined();
+});

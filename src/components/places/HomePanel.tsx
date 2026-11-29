@@ -64,7 +64,7 @@ export function HomePanel({
         <button
           type="button"
           onClick={onOpenSearch}
-          className="flex h-11 w-full items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-3.5 py-2.5 text-left text-base leading-6 text-[#667085] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+          className="flex h-11 w-full items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-2.5 text-left text-base leading-6 text-[#667085] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
         >
           Search a place or address
           {/* eslint-disable-next-line @next/next/no-img-element */}
