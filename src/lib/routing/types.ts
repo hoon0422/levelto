@@ -216,7 +216,7 @@ export interface RouteComparisonReason {
   code: RouteComparisonReasonCode;
   severity: RouteComparisonReasonSeverity;
   segmentCount: number;
-  peakGradePct?: number;
+  maxAbsGradePct?: number;
   affectedDistanceM?: number;
   climbSavedM?: number;
   streetNames: string[];
