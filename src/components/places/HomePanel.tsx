@@ -52,19 +52,16 @@ export function ExploreNearby({
 
 /** P1 Home: search field and "Explore nearby" category tiles (Figma 1:3715). */
 export function HomePanel({
-  collapsed,
   onSelectCategory,
   onOpenSearch,
 }: {
-  /** Phone sheet collapsed: only the floating search bar stays. */
-  collapsed: boolean;
   onSelectCategory: (c: PlaceCategory) => void;
   onOpenSearch: () => void;
 }) {
   return (
     <div className="flex flex-col gap-4">
       {/* Phone (Figma PM1): the search bar floats over the map as a pill. Desktop: a field at the top of the panel. */}
-      <div className="p-2.5 max-md:fixed max-md:inset-x-4 max-md:top-[max(12px,env(safe-area-inset-top))] max-md:z-20 max-md:p-0">
+      <div className="p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-[max(12px,env(safe-area-inset-top))] max-md:z-20 max-md:p-0">
         <button
           type="button"
           onClick={onOpenSearch}
@@ -82,9 +79,7 @@ export function HomePanel({
           />
         </button>
       </div>
-      <div className={collapsed ? "max-md:hidden" : ""}>
-        <ExploreNearby onSelectCategory={onSelectCategory} />
-      </div>
+      <ExploreNearby onSelectCategory={onSelectCategory} />
     </div>
   );
 }

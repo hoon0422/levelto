@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { SheetHandle } from "@/components/layout/SheetHandle";
+import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
 import { usePlaceDetails } from "@/components/places/usePlaceDetails";
@@ -35,11 +35,18 @@ type Directions = {
 };
 
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
+/** Phone sheet heights. Full stops under the floating search bar. */
+const SHEET_HEIGHT: Record<SheetMode, string> = {
+  collapsed: "max-md:max-h-[55dvh]",
+  half: "max-md:max-h-[55dvh]",
+  full: "max-md:max-h-[calc(100dvh-68px)]",
+};
+
 export function AppShell() {
   const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
-  const [sheetCollapsed, setSheetCollapsed] = useState(false);
+  const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
   const [ranked, setRanked] = useState<SelectedPlace[]>([]);
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
@@ -81,23 +88,37 @@ export function AppShell() {
   // Cards and pins pick from the ranked list; search rows pass the whole place.
   const startDirections = () =>
     setDirections({ routeId: "recommended", detail: false, optionsOpen: false, step: null });
-  // Collapsed on a phone, Home keeps its floating search bar; every other panel is hidden.
-  const onHome = !directions && !selected && !category && !searching;
+  // Phone sheet height. A new screen opens at half height again, so the mode belongs to one screen.
+  const view = directions
+    ? directions.detail
+      ? "detail"
+      : "choice"
+    : selected
+      ? "place"
+      : category
+        ? "results"
+        : searching
+          ? "search"
+          : "home";
+  const sheetMode = sheet.view === view ? sheet.mode : "half";
   const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-[#e9ecef] md:flex-row">
       {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
-      <div className="relative z-10 flex min-h-0 flex-col bg-white max-md:max-h-[55dvh] max-md:overflow-hidden max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none">
+      <div
+        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${SHEET_HEIGHT[sheetMode]} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
+      >
         <SheetHandle
-          collapsed={sheetCollapsed}
-          onChange={setSheetCollapsed}
+          mode={sheetMode}
+          canFull={view !== "home"}
+          onChange={(mode) => setSheet({ view, mode })}
           controls="results-panel"
         />
         <section
           id="results-panel"
           aria-label="Results"
-          className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetCollapsed ? (onHome ? "max-md:h-0 max-md:flex-none" : "max-md:hidden") : ""}`}
+          className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
           {directions ? (
             walk.status === "ready" && current ? (
@@ -180,11 +201,7 @@ export function AppShell() {
               }}
             />
           ) : (
-            <HomePanel
-              collapsed={sheetCollapsed}
-              onSelectCategory={setCategory}
-              onOpenSearch={() => setSearching(true)}
-            />
+            <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
           )}
         </section>
       </div>
@@ -230,7 +247,12 @@ export function AppShell() {
         {directions && current && (
           <RouteLegend showYourRoute={!directions.detail} demo={ROUTES_ARE_DEMO} />
         )}
-        {!directions && (category || selected) && <PinKey />}
+        {!directions && (category || selected) && (
+          // Not in the phone design (PM3): the legend would cover a third of the map. Cards list the same facts as text.
+          <div className="max-md:hidden">
+            <PinKey />
+          </div>
+        )}
       </div>
     </div>
   );
