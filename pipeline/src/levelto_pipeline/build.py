@@ -22,6 +22,7 @@ from levelto_pipeline.graph.bridges import (
     interpolate_bridge_z,
 )
 from levelto_pipeline.graph.geometry import compute_grade_metrics, sample_polyline_points, to_mtm10
+from levelto_pipeline.graph.stairs import build_stairs_index
 from levelto_pipeline.graph.topology import build_topology
 from levelto_pipeline.models import (
     BBox,
@@ -67,6 +68,7 @@ def build_tiles(
     bridge_index = build_bridge_index(bundle.osm_bridges)
     aps_px_set = build_aps_px_set(bundle.traffic_signals)
     centreline_index = build_centreline_index(bundle.centreline_segments)
+    stairs_index = build_stairs_index(bundle.osm_steps)
     cluster_nodes, working_segments = build_topology(filtered_inputs, bridge_index=bridge_index)
 
     node_ids = list(cluster_nodes.keys())
@@ -164,6 +166,7 @@ def build_tiles(
         seg_px = parse_px_int(seg.px)
         is_aps = seg.sw == "crosswalk" and seg_px is not None and seg_px in aps_px_set
         street_name = centreline_index.match_street_name(seg.line_mtm, seg.sw)
+        has_stairs = stairs_index.matches(seg.line_mtm)
 
         graph_edges.append(
             GraphEdge(
@@ -177,7 +180,7 @@ def build_tiles(
                 max_g=max_g,
                 climb_fwd=climb_fwd,
                 climb_rev=climb_rev,
-                stairs=False,
+                stairs=has_stairs,
                 aps=is_aps,
                 trail=seg.trail,
                 laneway=seg.laneway,
