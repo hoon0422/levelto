@@ -76,26 +76,25 @@ def build_tiles(
         seg_slices.append((start, len(all_points)))
 
     all_elevations = elevation_sampler.sample(all_points) if all_points else []
-    node_z_map: dict[str, float] = {
-        nid: float(z) if z is not None else 0.0
-        for nid, z in zip(node_ids, all_elevations[: len(node_ids)], strict=True)
-    }
     raw_node_z: dict[str, float | None] = {
         nid: z for nid, z in zip(node_ids, all_elevations[: len(node_ids)], strict=True)
     }
+    node_z_map: dict[str, float] = {nid: float(z) for nid, z in raw_node_z.items() if z is not None}
 
     graph_edges: list[GraphEdge] = []
     for seg, (_, distances), (start, end) in zip(
         working_segments, seg_samples, seg_slices, strict=True
     ):
         sample_z = all_elevations[start:end]
-        g_fwd, max_g, climb_fwd, climb_rev, _, _ = compute_grade_metrics(
+        g_fwd, max_g, climb_fwd, climb_rev, resolved_u, resolved_v = compute_grade_metrics(
             sample_z,
             distances,
             raw_node_z[seg.u_id],
             raw_node_z[seg.v_id],
             seg.length_m,
         )
+        node_z_map.setdefault(seg.u_id, resolved_u)
+        node_z_map.setdefault(seg.v_id, resolved_v)
         graph_edges.append(
             GraphEdge(
                 id=seg.edge_id,
