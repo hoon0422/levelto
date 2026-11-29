@@ -3,13 +3,15 @@ import type { DirectedEdge } from "./graph";
 import { getSpeedMs } from "./presets";
 import type { LatLng, MobilityPresetId, WalkStep } from "./types";
 
-const STRAIGHT_THRESHOLD_DEG = 30;
-const SHORT_UNNAMED_ABSORB_M = 20;
+const TURN_THRESHOLD_DEG = 30;
+const STRAIGHT_SPLIT_M = 300;
 
 interface StepGroup {
-  isCrosswalk: boolean;
+  maneuver: WalkStep["maneuver"];
+  turn?: "left" | "right";
   streetName: string;
   aps: boolean;
+  lenM: number;
   edges: DirectedEdge[];
 }
 
@@ -18,42 +20,43 @@ function isUnnamedStreet(name: string): boolean {
   return normalized === "" || normalized === "path";
 }
 
+/**
+ * Only real turns start a step. Straight continuation joins the previous step, except after a
+ * crosswalk and once a straight stretch passes 300 m. The walking direction is the last
+ * non-crosswalk exit bearing, so a crosswalk never changes what counts as "straight".
+ */
 function groupRouteSegments(path: DirectedEdge[]): StepGroup[] {
   const groups: StepGroup[] = [];
+  let ref: number | null = null;
 
   for (const edge of path) {
+    const entry = getGroupEntryBearing([edge]);
+    const exit = getGroupExitBearing([edge]);
+    let turn: "left" | "right" | undefined;
+    if (ref !== null && entry !== null) {
+      const delta = turnDeltaDeg(ref, entry);
+      if (Math.abs(delta) >= TURN_THRESHOLD_DEG) turn = delta > 0 ? "right" : "left";
+    }
+    const prev = groups[groups.length - 1];
+    const base = { streetName: edge.name.trim(), lenM: edge.len, edges: [edge] };
+
     if (edge.sw === "crosswalk") {
-      groups.push({
-        isCrosswalk: true,
-        streetName: edge.name.trim(),
-        aps: edge.aps,
-        edges: [edge],
-      });
+      groups.push({ ...base, maneuver: "crosswalk", turn, aps: edge.aps });
+      ref ??= exit;
       continue;
     }
 
-    const prev = groups[groups.length - 1];
-    if (prev && !prev.isCrosswalk) {
-      if (isUnnamedStreet(edge.name) && edge.len < SHORT_UNNAMED_ABSORB_M) {
-        prev.edges.push(edge);
-        continue;
-      }
-      if (
-        !isUnnamedStreet(edge.name) &&
-        !isUnnamedStreet(prev.streetName) &&
-        edge.name.trim().toLowerCase() === prev.streetName.trim().toLowerCase()
-      ) {
-        prev.edges.push(edge);
-        continue;
-      }
+    if (!prev) {
+      groups.push({ ...base, maneuver: "depart", aps: false });
+    } else if (turn) {
+      groups.push({ ...base, maneuver: turn, aps: false });
+    } else if (prev.maneuver === "crosswalk" || prev.lenM >= STRAIGHT_SPLIT_M) {
+      groups.push({ ...base, maneuver: "straight", aps: false });
+    } else {
+      prev.edges.push(edge);
+      prev.lenM += edge.len;
     }
-
-    groups.push({
-      isCrosswalk: false,
-      streetName: edge.name.trim(),
-      aps: false,
-      edges: [edge],
-    });
+    if (exit !== null) ref = exit;
   }
 
   return groups;
@@ -104,6 +107,7 @@ function formatInstruction(
   distanceM: number,
   maxGradePct: number,
   aps: boolean,
+  turn?: "left" | "right",
 ): string {
   const distRounded = Math.round(distanceM);
   const gradeLabel = `${formatGradeDescriptor(maxGradePct)}, ${maxGradePct.toFixed(1)}%`;
@@ -113,7 +117,8 @@ function formatInstruction(
     const isFallbackCrosswalk = streetName.trim().toLowerCase() === "crosswalk";
     const target = isUnnamedStreet(streetName) || isFallbackCrosswalk ? "" : ` ${streetName}`;
     const apsNote = aps ? " with APS (Accessible Pedestrian Signal)" : "";
-    return `Cross${target} via crosswalk for ${distRounded} m${apsNote} (${gradeLabel})`;
+    const verb = turn ? `Turn ${turn} and cross` : "Cross";
+    return `${verb}${target} via crosswalk for ${distRounded} m${apsNote} (${gradeLabel})`;
   }
   if (maneuver === "depart") {
     return `Depart on ${street} for ${distRounded} m (${gradeLabel})`;
@@ -161,11 +166,9 @@ export function buildRouteSteps(
     ];
   }
 
-  if (groups[0].isCrosswalk) {
+  if (groups[0].maneuver === "crosswalk") {
     steps.push(createDepartOriginStep(startPoint));
   }
-
-  let prevExitBearing: number | null = null;
 
   for (let i = 0; i < groups.length; i++) {
     const group = groups[i];
@@ -182,37 +185,24 @@ export function buildRouteSteps(
     const firstCoord = group.edges[0].points[0];
     const location: LatLng = firstCoord ? { lat: firstCoord[0], lng: firstCoord[1] } : startPoint;
 
-    const entryBearing = getGroupEntryBearing(group.edges);
-    const exitBearing = getGroupExitBearing(group.edges);
-
-    let maneuver: WalkStep["maneuver"];
-    if (group.isCrosswalk) {
-      maneuver = "crosswalk";
-    } else if (i === 0) {
-      maneuver = "depart";
-    } else if (prevExitBearing === null || entryBearing === null) {
-      maneuver = "straight";
-    } else {
-      const delta = turnDeltaDeg(prevExitBearing, entryBearing);
-      if (Math.abs(delta) < STRAIGHT_THRESHOLD_DEG) {
-        maneuver = "straight";
-      } else {
-        maneuver = delta > 0 ? "right" : "left";
-      }
-    }
+    const { maneuver } = group;
 
     steps.push({
-      instruction: formatInstruction(maneuver, group.streetName, distanceM, maxGradePct, group.aps),
+      instruction: formatInstruction(
+        maneuver,
+        group.streetName,
+        distanceM,
+        maxGradePct,
+        group.aps,
+        group.turn,
+      ),
       maneuver,
       distanceM,
       durationSec,
       maxGradePct,
       location,
+      ...(group.turn && { turn: group.turn }),
     });
-
-    if (exitBearing !== null) {
-      prevExitBearing = exitBearing;
-    }
   }
 
   steps.push({
