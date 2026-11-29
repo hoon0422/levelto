@@ -38,7 +38,7 @@
 | Q25     | sidewalk 매핑     | pipeline-spec §5 표. 횡단보도를 먼저 판정하고, "Roadway under development"만 제외                                 | 원본 25종을 전수 확인했다. Pending 유형에도 정상 보도가 301개 있다 |
 | Q25-b   | 골목              | `sidewalk`는 `none`으로 정직하게 표시하고, `laneway` 플래그로 ×1.2, 경고 없음                                     | 차량이 적지만 배수로와 노면이 나쁘다                               |
 | Q26     | APS 위치          | 노드가 아니라 간선에 두고 `PX` 정수 조인, `AUDIBLEPEDSIGNAL=1`만 인정                                             | 근접 매칭보다 정확하다                                             |
-| Q27     | 트레일            | ×1.3 벌점과 `unpavedPossible` 플래그                                                                              | 노면 데이터가 없다 (High Park)                                     |
+| Q27     | 트레일            | ×1.1 벌점과 `unpavedPossible` 플래그                                                                              | 노면 데이터가 없다 (High Park)                                     |
 | Q28     | 간선 ID           | `OBJECTID`를 쓰고 DB 저장은 금지. `TileIndex.version`에 원본 갱신일                                               | 갱신 후에도 ID가 유지된다는 보장이 없다                            |
 | Q29     | 노드              | 끝점을 0.1m 단위로 묶고, 1m 이내 T자 접점은 분할. ID는 좌표 해시                                                  | 원본에 노드 ID가 없다                                              |
 | Q30     | OSM 수집          | Overpass 주 서버, 실패하면 미러, 원본은 `pipeline/raw` 캐시                                                       | 계단과 다리는 거의 바뀌지 않는다                                   |

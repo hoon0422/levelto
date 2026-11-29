@@ -21,11 +21,6 @@ export interface TileIndex {
   tiles: Record<string, TileIndexEntry>;
 }
 
-export interface TileSource {
-  index: TileIndex;
-  getTile(id: string): Promise<GraphTile | null>;
-}
-
 export interface GraphNode {
   lat: number;
   lng: number;
@@ -72,15 +67,18 @@ export interface GraphTile {
   edges: GraphEdge[];
 }
 
+export type FetchTileFn = (id: string) => Promise<GraphTile>;
+
+export interface TileSource {
+  index: TileIndex;
+  getTile(id: string): Promise<GraphTile | null>;
+}
+
 export interface WalkRouteRequest {
   origin: LatLng;
   destination: LatLng;
   preset: MobilityPresetId;
-  mode?: "recommended" | "shortest" | "diagnostic";
-  barriers?: {
-    blockedEdgeIds?: Set<string>;
-    penaltyEdgeSec?: Map<string, number>;
-  };
+  mode?: "recommended" | "shortest";
   snapRadiusM?: number;
 }
 
@@ -96,10 +94,9 @@ export interface WalkRouteSegment {
   slopeTier: SlopeTier;
   sidewalk: SidewalkType;
   flags: {
-    stepsSuspected: boolean;
-    roadRestriction: boolean;
-    userReported: boolean;
+    stairsSuspected: boolean;
     apsSignal: boolean;
+    unpavedPossible: boolean;
   };
 }
 
@@ -120,8 +117,16 @@ export interface WalkStep {
   location: LatLng;
 }
 
+export type WalkWarningCode =
+  | "STAIR_SUSPECTED"
+  | "STEEP_DOWNHILL"
+  | "NO_SIDEWALK"
+  | "SNAP_FAR"
+  | "PEAK_GRADE"
+  | "OVER_GRADE_LIMIT";
+
 export interface WalkWarning {
-  code: "STAIR_SUSPECTED" | "NO_SIDEWALK" | "STEEP_DOWNHILL" | "SNAP_FAR";
+  code: WalkWarningCode;
   severity: "info" | "warn" | "critical";
   message: string;
   location: LatLng;
@@ -147,8 +152,8 @@ export type WalkRouteResult =
     }
   | {
       status: "UNROUTABLE_UNDER_PRESET";
-      reason: "SLOPE_LIMIT_EXCEEDED" | "BARRIER_DISCONNECTED";
-      diagnostic?: {
+      reason: "SLOPE_LIMIT_EXCEEDED";
+      diagnostic: {
         minRequiredGradePct: number;
         blockingWarnings: string[];
       };
@@ -156,10 +161,13 @@ export type WalkRouteResult =
   | {
       status: "OUT_OF_COVERAGE";
       nearestNodeDistM: number | null;
+    }
+  | {
+      status: "DISCONNECTED";
     };
 
 export interface NearbyWalkSummary {
-  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE";
+  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE" | "DISCONNECTED";
   distanceM?: number;
   durationSec?: number;
   maxAbsGradePct?: number;

@@ -75,7 +75,7 @@ interface WalkRouteRequest {
 
 1. `|g| > Grade Limit`이면 그 간선은 사용 불가. Peak Grade로는 자르지 않는다.
 2. `cost = (len / speed) × (1 + w·(|g|/10)^1.4)`
-3. `sw === 'none'`이면 ×1.5, `laneway`이면 ×1.2(골목은 ×1.5 대신 이 값), `trail`이면 ×1.3.
+3. `sw === 'none'`이면 ×1.5, `laneway`이면 ×1.2(골목은 ×1.5 대신 이 값), `trail`이면 ×1.1.
 4. `stairs`이면 `+ stairPenaltySec`.
 5. `sw === 'crosswalk'`이고 `aps`가 아니면 `+ nonApsCrossingPenaltySec`. APS 선호를 "APS 횡단보도 보너스"가 아니라 "APS 없는 횡단보도 벌점"으로 표현한다. 벌점은 비용을 올리기만 하므로 모든 간선 비용이 `len/vmax` 이상으로 유지되고, 휴리스틱이 admissible하다. 앞으로 선호를 추가할 때도 같은 원칙(보너스 대신 벌점)을 따른다.
 

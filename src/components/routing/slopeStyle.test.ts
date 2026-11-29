@@ -23,7 +23,7 @@ describe("segmentLabel", () => {
     expect(segmentLabel(moderate)).toBeNull();
     expect(segmentLabel(steep)).toBe("9%");
     expect(segmentLabel(stairs)).toBe("Stairs?");
-    expect(segmentLabel({ ...steep, flags: { ...steep.flags, stepsSuspected: true } })).toBe(
+    expect(segmentLabel({ ...steep, flags: { ...steep.flags, stairsSuspected: true } })).toBe(
       "9% Stairs?",
     );
   });
