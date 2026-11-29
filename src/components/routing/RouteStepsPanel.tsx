@@ -1,17 +1,17 @@
 "use client";
 
-import { ROUTES_ARE_DEMO, type RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
+import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
 import {
   gradeText,
   rangeLabel,
   steepestNote,
   stepRows,
-  surfaceLabel,
+  stepSidewalkLabel,
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import type { WalkStep } from "@/lib/routing/types";
-import { DemoBadge } from "./DemoBadge";
+import { presetBy } from "@/lib/routing-client/presetOptions";
+import type { MobilityPresetId, WalkStep } from "@/lib/routing/types";
 import { ElevationChart } from "./ElevationChart";
 
 const focus =
@@ -38,17 +38,21 @@ const MANEUVER_ICON: Record<WalkStep["maneuver"], string> = {
 export function RouteStepsPanel({
   endpoints,
   route,
+  preset,
+  limitPct,
   activeStep,
   onSelectStep,
   onBack,
 }: {
   endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
   route: OkRoute;
+  preset: MobilityPresetId;
+  limitPct: number;
   activeStep: number | null;
   onSelectStep: (index: number | null) => void;
   onBack: () => void;
 }) {
-  const note = steepestNote(route);
+  const note = steepestNote(route, limitPct);
   const rows = stepRows(route);
   const climb = Math.round(route.summary.totalClimbM);
   const descent = Math.round(route.summary.totalDescentM);
@@ -80,12 +84,12 @@ export function RouteStepsPanel({
             <div className="flex flex-col justify-center leading-6">
               <p
                 className="text-xl font-semibold whitespace-nowrap text-[#222]"
-                aria-label={`About ${rangeLabel(route.summary.durationSec).replace("–", " to ")} by wheelchair, estimate`}
+                aria-label={`About ${rangeLabel(route.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
               >
                 {rangeLabel(route.summary.durationSec)}
               </p>
               <p className="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
-                {Math.round(route.summary.distanceM)} m{ROUTES_ARE_DEMO && <DemoBadge />}
+                {Math.round(route.summary.distanceM)} m
               </p>
             </div>
           </div>
@@ -119,7 +123,7 @@ export function RouteStepsPanel({
               Up {climb} m · down {descent} m
             </p>
           </div>
-          <ElevationChart route={route} />
+          <ElevationChart route={route} limitPct={limitPct} />
           <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
         </section>
       </div>
@@ -158,15 +162,15 @@ export function RouteStepsPanel({
                   onClick={() => onSelectStep(active ? null : i)}
                   className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
                 >
-                  {img(MANEUVER_ICON[row.step.maneuver], 20)}
+                  {img(MANEUVER_ICON[row.step.maneuver], 20, 20, "mt-0.5 self-start")}
                   <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
-                    <p className="text-sm leading-6 font-medium whitespace-nowrap text-[#222]">
+                    <p className="text-sm leading-6 font-medium text-[#222]">
                       {row.step.instruction}
                     </p>
                     <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
                       <span className={trim}>{Math.round(row.step.distanceM)} m</span>
                       {dot}
-                      <span className={trim}>{surfaceLabel()}</span>
+                      <span className={trim}>{stepSidewalkLabel(row.segments)}</span>
                       {row.gradePct !== null && (
                         <>
                           {dot}

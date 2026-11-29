@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
@@ -17,10 +17,10 @@ import { useNearby } from "@/components/places/useNearby";
 import { RouteMapLayer } from "@/components/map/RouteMapLayer";
 import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
-import { RouteMessage } from "@/components/routing/RouteMessage";
 import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
 import { useWalkRoutes, type RouteId } from "@/components/routing/useWalkRoutes";
-import { ROUTES_ARE_DEMO, routeEndpoints } from "@/lib/routing-client/getWalkRoute";
+import { buildEndpoints } from "@/lib/routing-client/endpoints";
+import { presetLimitPct } from "@/lib/routing-client/presetOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
@@ -45,7 +45,7 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
   const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
-  const [preset] = useState<MobilityPresetId>("manual"); // preset picker comes with the route options
+  const [preset, setPreset] = useState<MobilityPresetId>("manual"); // Wheelchair, Powered, Cane on the route screen
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
@@ -71,12 +71,15 @@ export function AppShell() {
     else setHoverId(null);
   };
   const [directions, setDirections] = useState<Directions | null>(null);
-  const endpoints = routeEndpoints();
-  const walk = useWalkRoutes(
-    directions !== null,
-    endpoints.origin.location,
-    endpoints.destination.location,
+  const details = usePlaceDetails(selected?.id ?? null);
+  // Directions need a chosen place; the panel opens only from a place card, so this is always set then.
+  const destination = selected?.location ?? origin;
+  const address = details?.status === "ready" ? details.place.fullAddress || null : null;
+  const endpoints = useMemo(
+    () => buildEndpoints(origin, { name: selected?.name ?? "", location: destination }, address),
+    [origin, selected?.name, destination, address],
   );
+  const walk = useWalkRoutes(directions !== null && selected !== null, origin, destination, preset);
   const patchDirections = (p: Partial<Directions>) =>
     setDirections((d) => (d ? { ...d, ...p } : d));
   const readyRoutes = walk.status === "ready" ? walk.routes : [];
@@ -84,9 +87,9 @@ export function AppShell() {
   const current = directions
     ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
     : undefined;
+  const limitPct = presetLimitPct(preset);
   const rows = current ? stepRows(current.result) : [];
   const activeRow = directions?.step != null ? rows[directions.step] : undefined;
-  const details = usePlaceDetails(selected?.id ?? null);
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -171,30 +174,27 @@ export function AppShell() {
           className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
           {directions ? (
-            walk.status === "ready" && current ? (
-              directions.detail ? (
-                <RouteStepsPanel
-                  endpoints={endpoints}
-                  route={current.result}
-                  activeStep={directions.step}
-                  onSelectStep={(step) => patchDirections({ step })}
-                  onBack={() => patchDirections({ detail: false, step: null })}
-                />
-              ) : (
-                <RouteChoicePanel
-                  endpoints={endpoints}
-                  routes={readyRoutes}
-                  selectedId={current.id}
-                  optionsOpen={directions.optionsOpen}
-                  onSelect={(routeId) => patchDirections({ routeId })}
-                  onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
-                  onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
-                  onClose={() => setDirections(null)}
-                />
-              )
+            directions.detail && current ? (
+              <RouteStepsPanel
+                endpoints={endpoints}
+                route={current.result}
+                preset={preset}
+                limitPct={limitPct}
+                activeStep={directions.step}
+                onSelectStep={(step) => patchDirections({ step })}
+                onBack={() => patchDirections({ detail: false, step: null })}
+              />
             ) : (
-              <RouteMessage
-                status={walk.status === "ready" ? "error" : walk.status}
+              <RouteChoicePanel
+                endpoints={endpoints}
+                state={walk}
+                selectedId={current?.id ?? null}
+                preset={preset}
+                onPresetChange={setPreset}
+                optionsOpen={directions.optionsOpen}
+                onSelect={(routeId) => patchDirections({ routeId })}
+                onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
+                onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
                 onClose={() => setDirections(null)}
               />
             )
@@ -281,6 +281,7 @@ export function AppShell() {
                     }
                   : null
               }
+              limitPct={limitPct}
               onSelect={(routeId) => patchDirections({ routeId })}
               endpoints={endpoints}
             />
@@ -305,7 +306,7 @@ export function AppShell() {
           )}
         </MapShell>
         {directions && current && (
-          <RouteLegend showYourRoute={!directions.detail} demo={ROUTES_ARE_DEMO} />
+          <RouteLegend showYourRoute={!directions.detail} limitPct={limitPct} />
         )}
         {!directions && (category || selected) && (
           // Not in the phone design (PM3): the legend would cover a third of the map. Cards list the same facts as text.

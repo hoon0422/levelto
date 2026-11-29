@@ -1,18 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { ROUTES_ARE_DEMO, type RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
+import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import { PRESET_OPTIONS, presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
 import {
-  WHEELCHAIR_LIMITS,
   averageSteepnessPct,
   rangeLabel,
+  sidewalkLabel,
   stairCount,
-  surfaceLabel,
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import { DemoBadge } from "./DemoBadge";
-import type { RouteId } from "./useWalkRoutes";
+import type { MobilityPresetId } from "@/lib/routing/types";
+import { RouteMessage } from "./RouteMessage";
+import type { RouteId, WalkRoutesState } from "./useWalkRoutes";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -80,36 +81,47 @@ function Fields({ origin, destination }: { origin: RouteEndpoint; destination: R
   );
 }
 
-function Presets() {
-  // shortcut: only Wheelchair has limits in the frames, so Powered and Cane are not selectable yet.
-  const preset = (name: string, active: boolean, px: string) => (
-    <li className={`flex min-w-px flex-1 flex-col items-center gap-1.5 rounded-lg ${px}`}>
-      <span
-        className={`relative size-10 rounded-[20px] ${active ? "bg-[#206ade]" : ""}`}
-        aria-hidden
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={active ? "/figma/r-preset-active.svg" : "/figma/r-preset-idle.svg"}
-          alt=""
-          width={20}
-          height={20}
-          className="absolute top-2.5 left-2.5"
-        />
-      </span>
-      <span
-        className={`w-full text-center text-xs text-[#101828] ${active ? "leading-[14px] font-semibold" : "leading-5 font-medium"}`}
-        aria-current={active ? "true" : undefined}
-      >
-        {name}
-      </span>
-    </li>
-  );
+function Presets({
+  preset,
+  onChange,
+}: {
+  preset: MobilityPresetId;
+  onChange: (id: MobilityPresetId) => void;
+}) {
   return (
     <ul aria-label="Mobility preset" className="flex items-start">
-      {preset("Wheelchair", true, "px-3")}
-      {preset("Powered", false, "px-1.5")}
-      {preset("Cane", false, "px-3")}
+      {PRESET_OPTIONS.map(({ id, label }) => {
+        const active = id === preset;
+        return (
+          <li key={id} className="flex min-w-px flex-1 rounded-lg">
+            <button
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(id)}
+              className={`flex w-full cursor-pointer flex-col items-center gap-1.5 rounded-lg px-2 ${focus}`}
+            >
+              <span
+                className={`relative size-10 rounded-[20px] ${active ? "bg-[#206ade]" : ""}`}
+                aria-hidden
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={active ? "/figma/r-preset-active.svg" : "/figma/r-preset-idle.svg"}
+                  alt=""
+                  width={20}
+                  height={20}
+                  className="absolute top-2.5 left-2.5"
+                />
+              </span>
+              <span
+                className={`w-full text-center text-xs text-[#101828] ${active ? "leading-[14px] font-semibold" : "leading-5 font-medium"}`}
+              >
+                {label}
+              </span>
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -209,11 +221,11 @@ function Slider({
  * P6 Route options. shortcut: the choices are kept on screen only; routes ignore them until the
  * request type carries limits and preferences (WalkRouteRequest has only a preset).
  */
-function OptionsBlock({ onClose }: { onClose: () => void }) {
+function OptionsBlock({ limitPct, onClose }: { limitPct: number; onClose: () => void }) {
   const [avoid, setAvoid] = useState({ stairs: false, roadWork: false, curbs: false });
   const [prefer, setPrefer] = useState("shortest");
-  const [up, setUp] = useState<number>(WHEELCHAIR_LIMITS.uphillPct);
-  const [down, setDown] = useState<number>(WHEELCHAIR_LIMITS.downhillPct);
+  const [up, setUp] = useState<number>(limitPct);
+  const [down, setDown] = useState<number>(limitPct);
   const pct = (n: number) => `${Number(n.toFixed(2))}%`;
   const toggle = (k: keyof typeof avoid) => setAvoid((a) => ({ ...a, [k]: !a[k] }));
   return (
@@ -285,8 +297,10 @@ function OptionsBlock({ onClose }: { onClose: () => void }) {
 /** P5 and P6: pick between route alternatives, with the route options open or closed. */
 export function RouteChoicePanel({
   endpoints,
-  routes,
+  state,
   selectedId,
+  preset,
+  onPresetChange,
   optionsOpen,
   onSelect,
   onDetails,
@@ -294,14 +308,19 @@ export function RouteChoicePanel({
   onClose,
 }: {
   endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
-  routes: RouteChoice[];
-  selectedId: RouteId;
+  /** Routes to choose from, or the reason there are none. */
+  state: WalkRoutesState;
+  selectedId: RouteId | null;
+  preset: MobilityPresetId;
+  onPresetChange: (id: MobilityPresetId) => void;
   optionsOpen: boolean;
   onSelect: (id: RouteId) => void;
   onDetails: (id: RouteId) => void;
   onToggleOptions: () => void;
   onClose: () => void;
 }) {
+  const limit = presetLimitPct(preset);
+  const routes = state.status === "ready" ? state.routes : [];
   return (
     <div>
       <div className="flex items-start justify-between px-4 pt-[25px] pb-2.5">
@@ -322,14 +341,15 @@ export function RouteChoicePanel({
       <Fields origin={endpoints.origin} destination={endpoints.destination} />
 
       <div className="flex flex-col gap-4 border-b-8 border-[#f5f5f5] px-4 pt-4 pb-4">
-        <Presets />
+        <Presets preset={preset} onChange={onPresetChange} />
         {optionsOpen ? (
-          <OptionsBlock onClose={onToggleOptions} />
+          // keyed by preset so the slider start values follow the chosen preset
+          <OptionsBlock key={preset} limitPct={limit} onClose={onToggleOptions} />
         ) : (
           <>
             <div className="flex flex-col gap-2.5 rounded bg-[#f5f5f5] p-4 text-sm leading-5 text-[#655f5f]">
-              <p className={trim}>Up to {WHEELCHAIR_LIMITS.uphillPct}% uphill</p>
-              <p className={trim}>Up to {WHEELCHAIR_LIMITS.downhillPct}% downhill</p>
+              <p className={trim}>Up to {limit}% uphill</p>
+              <p className={trim}>Up to {limit}% downhill</p>
               <p className={trim}>Sidewalks only</p>
               <p className={trim}>No stairs</p>
             </div>
@@ -347,15 +367,8 @@ export function RouteChoicePanel({
         )}
       </div>
 
+      {state.status !== "ready" && <RouteMessage state={state} limitPct={limit} />}
       <div role="radiogroup" aria-label="Routes">
-        {ROUTES_ARE_DEMO && (
-          <div className="flex items-center gap-2 border-b border-[#e3e3e3] px-4 py-2">
-            <DemoBadge />
-            <span className="text-xs leading-4 text-[#475467]">
-              Demo route from College Station, not real routing yet
-            </span>
-          </div>
-        )}
         {routes.map(({ id, result }) => {
           const selected = id === selectedId;
           const stairs = stairCount(result);
@@ -391,7 +404,7 @@ export function RouteChoicePanel({
                       </p>
                       <div className="flex flex-col gap-2 text-sm leading-5 font-medium text-[#655f5f]">
                         <p className={trim}>Steepness {averageSteepnessPct(result).toFixed(1)}%</p>
-                        <p className={trim}>{surfaceLabel()}</p>
+                        <p className={trim}>{sidewalkLabel(result)}</p>
                         <p className={`${trim} ${stairs ? "text-[#757575]" : "font-bold"}`}>
                           {stairs ? (
                             <>
@@ -407,7 +420,7 @@ export function RouteChoicePanel({
                     <div className="flex w-[168px] flex-col items-end justify-center text-sm leading-6">
                       <p
                         className="flex items-center gap-1 font-semibold text-[#222]"
-                        aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} by wheelchair, estimate`}
+                        aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
