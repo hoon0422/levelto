@@ -100,7 +100,8 @@ export function AppShell() {
         : searching
           ? "search"
           : "home";
-  const sheetMode = sheet.view === view ? sheet.mode : "half";
+  // Place details open full height: they are long, and the card on the map is hidden behind them anyway.
+  const sheetMode = sheet.view === view ? sheet.mode : view === "place" ? "full" : "half";
   const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
 
   return (
