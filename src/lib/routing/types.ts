@@ -195,3 +195,56 @@ export interface WashroomRecord {
   status: string;
   hours?: string;
 }
+
+export type WalkRouteComparisonRequest = Omit<WalkRouteRequest, "mode">;
+
+export type RouteComparisonReasonSeverity = "critical" | "warn" | "info";
+
+export type RouteComparisonReasonCode = "OVER_GRADE_LIMIT";
+
+export interface RouteComparisonReason {
+  code: RouteComparisonReasonCode;
+  severity: RouteComparisonReasonSeverity;
+  segmentCount: number;
+  peakGradePct?: number;
+  affectedDistanceM?: number;
+  climbSavedM?: number;
+  streetNames: string[];
+  location: LatLng;
+  summary: string;
+}
+
+export interface ShortestSegmentHighlight {
+  edgeId: string;
+  streetName: string;
+  points: [number, number][];
+  midpoint: LatLng;
+  gradePct: number;
+  lengthM: number;
+  issueCodes: RouteComparisonReasonCode[];
+}
+
+export interface RouteComparisonDeltas {
+  distanceM: number;
+  durationSec: number;
+  maxAbsGradePct: number;
+  totalClimbM: number;
+  totalDescentM: number;
+}
+
+export interface ComparableRouteComparison {
+  status: "comparable";
+  isSameRoute: boolean;
+  deltas: RouteComparisonDeltas;
+  headline: string;
+  avoidedReasons: RouteComparisonReason[];
+  shortestHighlights: ShortestSegmentHighlight[];
+}
+
+export type RouteComparison = ComparableRouteComparison;
+
+export interface WalkRouteWithComparisonResult {
+  recommended: WalkRouteResult;
+  shortest: WalkRouteResult;
+  comparison: RouteComparison | null;
+}
