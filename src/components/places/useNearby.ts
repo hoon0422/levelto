@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
-import type { LatLng } from "@/lib/routing/types";
+import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
 import { estimateWalk, rankPlaces, type Access, type PlaceCandidate } from "@/lib/scoring";
 
 export type ApiPlace = Pick<
@@ -67,12 +67,17 @@ export function rankNearby<T extends Rankable>(
   places: T[],
   origin: LatLng,
   accessibleOnly: boolean,
+  walksById?: Record<string, NearbyWalkSummary> | null,
 ) {
   const byId = new Map(places.map((p) => [p.id, p]));
-  // shortcut: estimateWalk is a straight-line guess; swap for Young's one-to-many routing call.
   const candidates: PlaceCandidate[] = places
     .filter((p) => !accessibleOnly || p.entrance === true)
-    .map((p) => ({ ...p, walk: estimateWalk(origin, p.location), walkIsEstimate: true }));
+    .map((p) => {
+      const realWalk = walksById?.[p.id];
+      return realWalk
+        ? { ...p, walk: realWalk, walkIsEstimate: false }
+        : { ...p, walk: estimateWalk(origin, p.location), walkIsEstimate: true };
+    });
   return rankPlaces(candidates, { needWashroom: false, keepInaccessible: true }).ranked.map(
     (p) => ({
       p,

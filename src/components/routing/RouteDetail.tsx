@@ -3,17 +3,35 @@
 import { useEffect, useRef } from "react";
 import { ArrowLeft, Info, OctagonAlert, TriangleAlert } from "lucide-react";
 import type { SelectedPlace } from "@/components/places/PlaceList";
-import type { ElevationPoint, SlopeTier, WalkRouteResult, WalkWarning } from "@/lib/routing/types";
+import type {
+  ElevationPoint,
+  MobilityPresetId,
+  SlopeTier,
+  WalkRouteResult,
+  WalkWarning,
+} from "@/lib/routing/types";
 import { formatDistance, formatDurationRange } from "./format";
 import { SLOPE_STYLES } from "./slopeStyle";
 
-type Props = { place: SelectedPlace; result: WalkRouteResult; onBack: () => void };
+type Props = {
+  place: SelectedPlace;
+  result: WalkRouteResult;
+  onBack: () => void;
+  preset?: MobilityPresetId;
+  onPresetChange?: (preset: MobilityPresetId) => void;
+};
 type OkResult = Extract<WalkRouteResult, { status: "OK" }>;
+
+const PRESET_OPTIONS: ReadonlyArray<{ id: MobilityPresetId; label: string }> = [
+  { id: "manual", label: "Manual · 8.33%" },
+  { id: "power", label: "Power · 12.5%" },
+  { id: "mobility_aid", label: "Mobility aid · 6.0%" },
+];
 
 const FOCUS =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
 
-export function RouteDetail({ place, result, onBack }: Props) {
+export function RouteDetail({ place, result, onBack, preset, onPresetChange }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   // Move focus to the new view so keyboard and screen reader users land on it.
   useEffect(() => heading.current?.focus(), [result.status]);
@@ -31,6 +49,28 @@ export function RouteDetail({ place, result, onBack }: Props) {
       <h2 ref={heading} tabIndex={-1} className="mt-3 text-lg font-semibold outline-none">
         Route to {place.name}
       </h2>
+      {preset && onPresetChange && (
+        <div role="group" aria-label="Mobility preset" className="mt-3 flex flex-wrap gap-2">
+          {PRESET_OPTIONS.map((opt) => {
+            const active = preset === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onPresetChange(opt.id)}
+                className={`min-h-11 cursor-pointer rounded-lg border px-3 text-sm font-semibold ${FOCUS} ${
+                  active
+                    ? "border-[#206ade] bg-[#206ade] text-white"
+                    : "border-[var(--border)] bg-white text-[#344054] hover:bg-[#f2f4f7]"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {result.status === "OK" ? (
         <OkView result={result} />
       ) : result.status === "UNROUTABLE_UNDER_PRESET" ? (

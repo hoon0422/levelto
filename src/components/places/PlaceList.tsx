@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, X } from "lucide-react";
 import { durationRangeMin, formatDistance } from "@/components/routing/format";
-import type { LatLng } from "@/lib/routing/types";
+import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
 import type { Access, RankedPlace } from "@/lib/scoring";
 import { Pin } from "./PlaceMarkers";
 import { Stars } from "./Stars";
@@ -15,8 +15,10 @@ type Props = {
   origin: LatLng;
   /** Result of the shared nearby search; null while it loads. */
   state: Nearby | null;
+  walksById?: Record<string, NearbyWalkSummary> | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onDirections?: (id: string) => void;
   /** Ranked places as shown in the list, for the numbered map pins. */
   onRanked?: (places: SelectedPlace[]) => void;
 };
@@ -63,12 +65,14 @@ function Card({
   place,
   selected,
   onSelect,
+  onDirections,
 }: {
   p: RankedPlace;
   rank: number;
   place: ApiPlace;
   selected: boolean;
   onSelect: () => void;
+  onDirections?: () => void;
 }) {
   const { lo, hi } = durationRangeMin(p.walk.durationSec ?? 0);
   return (
@@ -104,7 +108,7 @@ function Card({
             <div className="flex shrink-0 flex-col items-end gap-1">
               <p
                 className="flex items-center gap-1 text-sm leading-6 font-semibold text-[#222]"
-                aria-label={`About ${lo} to ${hi} minutes by wheelchair, estimate`}
+                aria-label={`About ${lo} to ${hi} minutes by wheelchair${p.walkIsEstimate ? ", estimate" : ""}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -119,13 +123,23 @@ function Card({
               </p>
             </div>
           </div>
-          {/* Hidden until opened. No routing yet, so there is no real value to show. */}
           <details className="group relative z-10 w-fit text-sm leading-5 text-[#101828]">
             <summary className="flex w-fit cursor-pointer list-none items-center gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
               Slope and stairs
               <ChevronDown aria-hidden className="size-4 transition group-open:rotate-180" />
             </summary>
-            <p className="mt-1">Steepest part: not estimated yet</p>
+            <p className="mt-1">
+              {!p.walkIsEstimate && p.walk.maxAbsGradePct !== undefined ? (
+                <>
+                  Steepest part: {p.walk.maxAbsGradePct.toFixed(1)}% · Uphill:{" "}
+                  {Math.round(p.walk.totalClimbM ?? 0)} m
+                  {(p.walk.stairWarningCount ?? 0) > 0 &&
+                    ` · ${p.walk.stairWarningCount} stairs suspected (unverified)`}
+                </>
+              ) : (
+                "Steepest part: estimating…"
+              )}
+            </p>
           </details>
           <div className="pointer-events-none flex flex-wrap gap-1.5">
             <Chip label="Entrance" value={place.entrance} />
@@ -143,11 +157,10 @@ function Card({
               <span className="sr-only">Google rating out of 5</span>
             </p>
           )}
-          {/* shortcut: Directions opens the route screens, which need the real router, so this does nothing yet. */}
           <button
             type="button"
-            aria-disabled="true"
-            className="relative z-10 flex w-full items-center justify-center gap-2 rounded-lg border border-[#e3ecfb] bg-[#e3ecfb] px-4 py-2.5 text-sm leading-5 font-semibold text-[#1b58b9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            onClick={onDirections}
+            className="relative z-10 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#e3ecfb] bg-[#e3ecfb] px-4 py-2.5 text-sm leading-5 font-semibold text-[#1b58b9] hover:bg-[#d2e2fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/figma/corner-up-right.svg" alt="" width={20} height={20} />
@@ -160,12 +173,23 @@ function Card({
 }
 
 /** P3 results: "Results" header, accessible-only switch and the ranked place cards (Figma 1:3850). */
-export function PlaceList({ origin, state, selectedId, onSelect, onRanked }: Props) {
+export function PlaceList({
+  origin,
+  state,
+  walksById,
+  selectedId,
+  onSelect,
+  onDirections,
+  onRanked,
+}: Props) {
   const [accessibleOnly, setAccessibleOnly] = useState(true);
 
   const ranked = useMemo(
-    () => (state?.status === "ready" ? rankNearby(state.places, origin, accessibleOnly) : null),
-    [state, origin, accessibleOnly],
+    () =>
+      state?.status === "ready"
+        ? rankNearby(state.places, origin, accessibleOnly, walksById)
+        : null,
+    [state, origin, accessibleOnly, walksById],
   );
 
   useEffect(() => {
@@ -227,6 +251,7 @@ export function PlaceList({ origin, state, selectedId, onSelect, onRanked }: Pro
               place={place}
               selected={p.id === selectedId}
               onSelect={() => onSelect(p.id)}
+              onDirections={() => onDirections?.(p.id)}
             />
           ))}
         </ul>

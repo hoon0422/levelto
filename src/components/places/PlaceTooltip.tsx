@@ -72,11 +72,13 @@ function Card({
   photoUrl,
   website,
   onClose,
+  onDirections,
 }: {
   place: ApiPlace;
   photoUrl?: string | null;
   website?: string | null;
   onClose?: () => void;
+  onDirections?: () => void;
 }) {
   const open = place.openText ? splitOpenText(place.openText) : null;
   return (
@@ -139,11 +141,13 @@ function Card({
           </div>
           {onClose && (
             <div className="flex gap-2 pt-1">
-              {/* shortcut: Directions opens the route screens (P5+), which need the real router. */}
               <button
                 type="button"
-                aria-disabled="true"
-                className={`${btn} border-[#206ade] bg-[#206ade] text-white`}
+                // Native handler: Google Maps AdvancedMarker swallows React synthetic click events.
+                ref={(el) => {
+                  if (el) el.onclick = onDirections ?? null;
+                }}
+                className={`${btn} cursor-pointer border-[#206ade] bg-[#206ade] text-white hover:bg-[#1956ba]`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/figma/corner-up-right-white.svg" alt="" width={20} height={20} />
@@ -197,6 +201,7 @@ export function PlaceTooltip({
   details,
   inList,
   onClose,
+  onDirections,
 }: {
   selected: SelectedPlace;
   /** Null while loading or after the card was closed. */
@@ -204,6 +209,7 @@ export function PlaceTooltip({
   /** The numbered pins already draw this place. */
   inList: boolean;
   onClose: () => void;
+  onDirections?: () => void;
 }) {
   const map = useMap();
   useEffect(() => {
@@ -235,6 +241,7 @@ export function PlaceTooltip({
             photoUrl={details.photoUrl}
             website={details.place.website}
             onClose={onClose}
+            onDirections={onDirections}
           />
         </AdvancedMarker>
       )}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { GraphEdge, GraphTile, TileIndex } from "@/lib/routing/types";
-import { routeWalk } from "@/lib/routing";
+import type { GraphEdge, GraphTile, TileIndex, WalkRouteResult } from "@/lib/routing/types";
+import { routeNearbyPlaces, routeWalk, toNearbyWalkSummary } from "@/lib/routing";
 import { createTileSource } from "@/lib/tiles";
 
 const TILE_ORIGIN = { lat: 43.65, lng: -79.4 };
@@ -2508,5 +2508,126 @@ describe("routeWalk — Elevation profile and English Steps", () => {
       expect(stepTotalDist).toBeCloseTo(res.summary.distanceM, 5);
       expect(stepTotalDur).toBeCloseTo(res.summary.durationSec, 5);
     }
+  });
+});
+
+describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
+  it("maps OK (counting STAIR_SUSPECTED warnings) and non-OK WalkRouteResult states", () => {
+    const okResult: WalkRouteResult = {
+      status: "OK",
+      summary: {
+        distanceM: 250,
+        durationSec: 300,
+        maxAbsGradePct: 4.2,
+        totalClimbM: 3.5,
+        totalDescentM: 1.0,
+        snapOriginM: 5,
+        snapDestM: 8,
+        apsCrossingCount: 1,
+      },
+      segments: [],
+      elevationProfile: [],
+      steps: [],
+      warnings: [
+        {
+          code: "STAIR_SUSPECTED",
+          severity: "critical",
+          message: "Stairs ahead",
+          location: { lat: 43.65, lng: -79.39 },
+        },
+        {
+          code: "PEAK_GRADE",
+          severity: "info",
+          message: "Short steep spot",
+          location: { lat: 43.65, lng: -79.39 },
+        },
+        {
+          code: "STAIR_SUSPECTED",
+          severity: "critical",
+          message: "More stairs",
+          location: { lat: 43.651, lng: -79.39 },
+        },
+      ],
+    };
+
+    expect(toNearbyWalkSummary(okResult)).toEqual({
+      status: "OK",
+      distanceM: 250,
+      durationSec: 300,
+      maxAbsGradePct: 4.2,
+      totalClimbM: 3.5,
+      stairWarningCount: 2,
+    });
+    expect(
+      toNearbyWalkSummary({
+        status: "UNROUTABLE_UNDER_PRESET",
+        reason: "SLOPE_LIMIT_EXCEEDED",
+        diagnostic: { minRequiredGradePct: 11, blockingWarnings: [] },
+      }),
+    ).toEqual({ status: "UNROUTABLE_UNDER_PRESET" });
+    expect(toNearbyWalkSummary({ status: "OUT_OF_COVERAGE", nearestNodeDistM: 500 })).toEqual({
+      status: "OUT_OF_COVERAGE",
+    });
+    expect(toNearbyWalkSummary({ status: "DISCONNECTED" })).toEqual({ status: "DISCONNECTED" });
+  });
+
+  it("routes multiple destinations using cached shared tiles without redundant fetches", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.652, lng: -79.395, z: 100 },
+        stair_dest: { lat: 43.653, lng: -79.395, z: 102 },
+        steep_dest: { lat: 43.651, lng: -79.395, z: 112 },
+      },
+      edges: [
+        makeEdge({
+          id: "ok_stairs",
+          u: "o",
+          v: "stair_dest",
+          len: 120,
+          gFwd: 1.67,
+          maxG: 2.0,
+          climbFwd: 2,
+          stairs: true,
+          pts: [
+            [43.652, -79.395],
+            [43.653, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "too_steep",
+          u: "o",
+          v: "steep_dest",
+          len: 115,
+          gFwd: 10.4,
+          maxG: 10.4,
+          climbFwd: 12,
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: tile });
+
+    const summaries = await routeNearbyPlaces(
+      source,
+      { lat: 43.652, lng: -79.395 },
+      [
+        { id: "p_stairs", location: { lat: 43.653, lng: -79.395 } },
+        { id: "p_steep", location: { lat: 43.651, lng: -79.395 } },
+        { id: "p_far", location: { lat: 43.652, lng: -79.38 } },
+      ],
+      "manual",
+    );
+
+    expect(summaries.p_stairs.status).toBe("OK");
+    expect(summaries.p_stairs.distanceM).toBeCloseTo(120, 5);
+    expect(summaries.p_stairs.totalClimbM).toBeCloseTo(2, 5);
+    expect(summaries.p_stairs.stairWarningCount).toBe(1);
+    expect(summaries.p_steep).toEqual({ status: "UNROUTABLE_UNDER_PRESET" });
+    expect(summaries.p_far).toEqual({ status: "OUT_OF_COVERAGE" });
+    expect(fetchTile).toHaveBeenCalledTimes(1);
   });
 });
