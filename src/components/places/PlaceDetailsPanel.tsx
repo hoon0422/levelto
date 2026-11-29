@@ -6,7 +6,7 @@ import type { Access } from "@/lib/scoring";
 import { Chip, type SelectedPlace } from "./PlaceList";
 import { Stars } from "./Stars";
 import { rankNearby } from "./useNearby";
-import type { PlaceDetails } from "./usePlaceDetails";
+import type { DetailsState } from "./usePlaceDetails";
 
 /** "Open until 11pm" becomes ["Open", "Closes 11pm"], "Closed · Opens Mon 9am" ["Closed", "Opens Mon 9am"]. */
 export function splitOpenText(t: string): [string, string | null] {
@@ -69,7 +69,7 @@ export function PlaceDetailsPanel({
   origin: LatLng;
   selected: SelectedPlace;
   /** Null while loading. */
-  details: { status: "error"; message: string } | { status: "ready"; place: PlaceDetails } | null;
+  details: DetailsState | null;
   onBack: () => void;
   onClose: () => void;
   onOpenSearch: () => void;
@@ -111,14 +111,10 @@ export function PlaceDetailsPanel({
 
       {place && (
         <div className="mt-4">
-          {place.photo && (
+          {place.photo && details?.status === "ready" && details.photoUrl && (
             <div className="relative h-[220.789px] w-full overflow-hidden bg-[#f2f4f7]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={`/api/places/photo?name=${encodeURIComponent(place.photo.name)}`}
-                alt=""
-                className="size-full object-cover"
-              />
+              <img src={details.photoUrl} alt="" className="size-full object-cover" />
               {place.photo.author && (
                 <span className="absolute bottom-1 left-1 rounded bg-black/60 px-1.5 text-[11px] leading-4 text-white">
                   Photo: {place.photo.author}

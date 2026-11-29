@@ -108,10 +108,13 @@ export function PlaceMarkers({
   places,
   selectedId,
   onSelect,
+  onHover,
 }: {
   places: SelectedPlace[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** The pointer is over this pin, or left it (null). */
+  onHover?: (id: string | null) => void;
 }) {
   const map = useMap();
   const [zoom, setZoom] = useState(15);
@@ -143,6 +146,8 @@ export function PlaceMarkers({
           zIndex={p.id === selectedId ? 10 : 1}
           anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
           onClick={() => onSelect(p.id)}
+          onMouseEnter={() => onHover?.(p.id)}
+          onMouseLeave={() => onHover?.(null)}
         >
           <Pin n={n} entrance={p.entrance} selected={p.id === selectedId} />
         </AdvancedMarker>

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
-import { PlaceTooltip } from "@/components/places/PlaceTooltip";
+import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
 import { usePlaceDetails } from "@/components/places/usePlaceDetails";
 import { MapShell } from "@/components/map/MapShell";
 import { PinKey } from "@/components/map/PinKey";
@@ -27,8 +27,23 @@ export function AppShell() {
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
   const [queryCategory, setQueryCategory] = useState<PlaceCategory | null>(null);
   const nearby = useNearby(origin, category ?? queryCategory);
+  // Card above the pin can be closed to see more of the map; a new selection opens it again.
+  const [closedId, setClosedId] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  // Show the preview only after the pointer rests on a pin, so passing over pins does not flicker.
+  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const onHover = (id: string | null) => {
+    clearTimeout(hoverTimer.current);
+    if (id) hoverTimer.current = setTimeout(() => setHoverId(id), 250);
+    else setHoverId(null);
+  };
   const details = usePlaceDetails(selected?.id ?? null);
   const selectedId = selected?.id ?? null;
+  // Hover preview uses the nearby data already loaded, so it costs no Google request.
+  const hoverPlace =
+    hoverId && hoverId !== selectedId && nearby?.status === "ready"
+      ? nearby.places.find((p) => p.id === hoverId)
+      : undefined;
   // Cards and pins pick from the ranked list; search rows pass the whole place.
   const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
 
@@ -96,12 +111,19 @@ export function AppShell() {
       <div className="relative min-h-0 flex-[3] md:flex-1">
         <MapShell center={origin}>
           {category && (
-            <PlaceMarkers places={ranked} selectedId={selectedId} onSelect={selectById} />
+            <PlaceMarkers
+              places={ranked}
+              selectedId={selectedId}
+              onSelect={selectById}
+              onHover={onHover}
+            />
           )}
+          {hoverPlace && <PlaceHoverCard place={hoverPlace} />}
           {selected && (
             <PlaceTooltip
               selected={selected}
-              details={details?.status === "ready" ? details.place : null}
+              details={details?.status === "ready" && closedId !== selected.id ? details : null}
+              onClose={() => setClosedId(selected.id)}
               inList={Boolean(category) && ranked.some((p) => p.id === selected.id)}
             />
           )}
