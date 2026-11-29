@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import type { LatLng } from "@/lib/routing/types";
+import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
 import { PRESET_OPTIONS, presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
@@ -28,17 +30,121 @@ const img = (src: string, size: number) => (
 
 export type RouteChoice = { id: RouteId; result: OkRoute };
 
-/** Origin and destination fields. shortcut: not editable yet (search and swap are not designed), so they are read-only. */
-function Fields({ origin, destination }: { origin: RouteEndpoint; destination: RouteEndpoint }) {
-  const field = (name: string, label: string) => (
+/** One route field: a text box that suggests places from 3 characters (ARIA combobox with a listbox). */
+function EndpointField({
+  id,
+  label,
+  endpoint,
+  bias,
+  onPick,
+}: {
+  id: string;
+  label: string;
+  endpoint: RouteEndpoint;
+  bias: LatLng;
+  onPick: (e: RouteEndpoint) => void;
+}) {
+  // null: not editing, the box shows the chosen endpoint.
+  const [text, setText] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
+  const suggestions = usePlaceSuggestions(text ?? "", bias);
+  const typed = (text ?? "").trim().length >= MIN_CHARS;
+  const places = suggestions?.status === "ready" ? suggestions.places : [];
+  const open = places.length > 0;
+  const listId = `${id}-list`;
+  const pick = (p: RouteEndpoint) => {
+    setText(null);
+    onPick(p);
+  };
+  let status = "";
+  if (typed) {
+    if (!suggestions) status = "Searching.";
+    else if (suggestions.status === "error") status = suggestions.message;
+    else status = places.length ? `${places.length} suggestions.` : "No places found.";
+  }
+  return (
     <div
-      role="group"
-      aria-label={label}
-      className="flex min-w-px flex-1 items-center rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)]"
+      className="relative flex min-w-px flex-1 flex-col"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setText(null);
+      }}
     >
-      {name}
+      <input
+        id={id}
+        type="text"
+        role="combobox"
+        aria-label={label}
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={open ? `${id}-opt-${active}` : undefined}
+        autoComplete="off"
+        value={text ?? endpoint.name}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          setText(e.target.value);
+          setActive(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && text !== null) {
+            e.stopPropagation();
+            setText(null);
+          } else if (open && e.key === "ArrowDown") {
+            e.preventDefault();
+            setActive((active + 1) % places.length);
+          } else if (open && e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((active + places.length - 1) % places.length);
+          } else if (open && e.key === "Enter") {
+            e.preventDefault();
+            pick(places[active]);
+          }
+        }}
+        className={`w-full rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${focus}`}
+      />
+      <p role="status" aria-live="polite" className="sr-only">
+        {status}
+      </p>
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label={`${label} suggestions`}
+        hidden={!open}
+        className="absolute top-full right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[#eaecf0] bg-white shadow-[0_4px_12px_rgba(16,24,40,0.12)]"
+      >
+        {places.map((p, i) => (
+          <li
+            key={`${p.name}-${p.location.lat}-${p.location.lng}`}
+            id={`${id}-opt-${i}`}
+            role="option"
+            aria-selected={i === active}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => pick(p)}
+            className={`cursor-pointer px-3 py-2 text-sm leading-5 ${i === active ? "bg-[#eff4ff]" : ""}`}
+          >
+            <span className="block font-semibold text-[#101828]">{p.name}</span>
+            {p.address && <span className="block text-[#655f5f]">{p.address}</span>}
+          </li>
+        ))}
+      </ul>
     </div>
   );
+}
+
+/** Origin and destination fields with the swap button. */
+function Fields({
+  origin,
+  destination,
+  onStartChange,
+  onDestinationChange,
+  onSwap,
+}: {
+  origin: RouteEndpoint;
+  destination: RouteEndpoint;
+  onStartChange: (e: RouteEndpoint) => void;
+  onDestinationChange: (e: RouteEndpoint) => void;
+  onSwap: () => void;
+}) {
   return (
     <div className="relative flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
       <span className="absolute top-[48.5px] left-[24.5px] h-[19px] w-[3px]">
@@ -49,19 +155,30 @@ function Fields({ origin, destination }: { origin: RouteEndpoint; destination: R
         <div className="flex min-w-px flex-1 flex-col gap-2">
           <div className="flex items-center gap-4">
             {img("/figma/r-origin-circle.svg", 20)}
-            {field(origin.name, "Start")}
+            <EndpointField
+              id="route-start"
+              label="Start"
+              endpoint={origin}
+              bias={origin.location}
+              onPick={onStartChange}
+            />
           </div>
           <div className="flex items-center gap-4">
             {img("/figma/r-marker-pin.svg", 20)}
-            {field(destination.name, "Destination")}
+            <EndpointField
+              id="route-destination"
+              label="Destination"
+              endpoint={destination}
+              bias={origin.location}
+              onPick={onDestinationChange}
+            />
           </div>
         </div>
-        {/* shortcut: swapping the trip is not designed beyond the icon, so it does nothing yet. */}
         <button
           type="button"
           aria-label="Swap start and destination"
-          aria-disabled="true"
-          className={`block ${focus}`}
+          onClick={onSwap}
+          className={`block cursor-pointer ${focus}`}
         >
           {img("/figma/r-switch-vertical.svg", 20)}
         </button>
@@ -305,6 +422,9 @@ export function RouteChoicePanel({
   onSelect,
   onDetails,
   onToggleOptions,
+  onStartChange,
+  onDestinationChange,
+  onSwap,
   onClose,
 }: {
   endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
@@ -317,6 +437,9 @@ export function RouteChoicePanel({
   onSelect: (id: RouteId) => void;
   onDetails: (id: RouteId) => void;
   onToggleOptions: () => void;
+  onStartChange: (e: RouteEndpoint) => void;
+  onDestinationChange: (e: RouteEndpoint) => void;
+  onSwap: () => void;
   onClose: () => void;
 }) {
   const limit = presetLimitPct(preset);
@@ -338,7 +461,13 @@ export function RouteChoicePanel({
         </button>
       </div>
       <h2 className="sr-only">Directions</h2>
-      <Fields origin={endpoints.origin} destination={endpoints.destination} />
+      <Fields
+        origin={endpoints.origin}
+        destination={endpoints.destination}
+        onStartChange={onStartChange}
+        onDestinationChange={onDestinationChange}
+        onSwap={onSwap}
+      />
 
       <div className="flex flex-col gap-4 border-b-8 border-[#f5f5f5] px-4 pt-4 pb-4">
         <Presets preset={preset} onChange={onPresetChange} />

@@ -19,13 +19,16 @@ import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
 import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
 import { useWalkRoutes, type RouteId } from "@/components/routing/useWalkRoutes";
-import { buildEndpoints } from "@/lib/routing-client/endpoints";
+import {
+  DEFAULT_ORIGIN,
+  buildEndpoints,
+  swapEndpoints,
+  type RouteEndpoint,
+} from "@/lib/routing-client/endpoints";
 import { presetLimitPct } from "@/lib/routing-client/presetOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
-
-const BLOOR_YONGE: LatLng = { lat: 43.6709, lng: -79.3857 };
 
 /** Directions screens: P5/P6 choose a route (`detail` false), P7/P8 show its steps (`step` set). */
 type Directions = {
@@ -44,7 +47,11 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
 
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
-  const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
+  // The trip start (a later "use my location" feature sets it the same way) and a destination picked in the
+  // route fields; without a pick the destination is the selected place.
+  const [start, setStart] = useState<RouteEndpoint>(DEFAULT_ORIGIN);
+  const [pickedDest, setPickedDest] = useState<RouteEndpoint | null>(null);
+  const origin: LatLng = start.location;
   const [preset, setPreset] = useState<MobilityPresetId>("manual"); // Wheelchair, Powered, Cane on the route screen
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
@@ -73,11 +80,17 @@ export function AppShell() {
   const [directions, setDirections] = useState<Directions | null>(null);
   const details = usePlaceDetails(selected?.id ?? null);
   // Directions need a chosen place; the panel opens only from a place card, so this is always set then.
-  const destination = selected?.location ?? origin;
+  const destination = pickedDest?.location ?? selected?.location ?? origin;
   const address = details?.status === "ready" ? details.place.fullAddress || null : null;
   const endpoints = useMemo(
-    () => buildEndpoints(origin, { name: selected?.name ?? "", location: destination }, address),
-    [origin, selected?.name, destination, address],
+    () =>
+      buildEndpoints(
+        start,
+        pickedDest,
+        { name: selected?.name ?? "", location: destination },
+        address,
+      ),
+    [start, pickedDest, selected?.name, destination, address],
   );
   const walk = useWalkRoutes(directions !== null && selected !== null, origin, destination, preset);
   const patchDirections = (p: Partial<Directions>) =>
@@ -97,8 +110,10 @@ export function AppShell() {
       ? nearby.places.find((p) => p.id === hoverId)
       : undefined;
   // Cards and pins pick from the ranked list; search rows pass the whole place.
-  const startDirections = () =>
+  const startDirections = () => {
+    setPickedDest(null);
     setDirections({ routeId: "recommended", detail: false, optionsOpen: false, step: null });
+  };
   // Phone sheet height. A new screen opens at half height again, so the mode belongs to one screen.
   const view = directions
     ? directions.detail
@@ -195,6 +210,13 @@ export function AppShell() {
                 onSelect={(routeId) => patchDirections({ routeId })}
                 onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
                 onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
+                onStartChange={setStart}
+                onDestinationChange={setPickedDest}
+                onSwap={() => {
+                  const swapped = swapEndpoints(endpoints);
+                  setStart(swapped.origin);
+                  setPickedDest(swapped.destination);
+                }}
                 onClose={() => setDirections(null)}
               />
             )

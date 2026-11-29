@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ORIGIN_LABEL, buildEndpoints } from "./endpoints";
+import { DEFAULT_ORIGIN, buildEndpoints, swapEndpoints } from "./endpoints";
 
 describe("buildEndpoints", () => {
-  const origin = { lat: 43.6709, lng: -79.3857 };
   const place = { name: "Toronto Reference Library", location: { lat: 43.6719, lng: -79.386 } };
   it("starts at the origin and ends at the selected place", () => {
-    const e = buildEndpoints(origin, place, "789 Yonge St, Toronto");
-    expect(e.origin).toEqual({ name: ORIGIN_LABEL, address: null, location: origin });
+    const e = buildEndpoints(DEFAULT_ORIGIN, null, place, "789 Yonge St, Toronto");
+    expect(e.origin).toEqual(DEFAULT_ORIGIN);
     expect(e.destination).toEqual({
       name: place.name,
       address: "789 Yonge St, Toronto",
@@ -14,6 +13,23 @@ describe("buildEndpoints", () => {
     });
   });
   it("allows a destination without an address while details load", () => {
-    expect(buildEndpoints(origin, place, null).destination.address).toBeNull();
+    expect(buildEndpoints(DEFAULT_ORIGIN, null, place, null).destination.address).toBeNull();
+  });
+  it("prefers a picked destination over the selected place", () => {
+    const picked = { name: "Daon Cafe", address: "1 A St", location: { lat: 43.67, lng: -79.39 } };
+    expect(buildEndpoints(DEFAULT_ORIGIN, picked, place, null).destination).toBe(picked);
+  });
+});
+
+describe("swapEndpoints", () => {
+  it("exchanges start and destination, and swapping twice restores the trip", () => {
+    const trip = {
+      origin: DEFAULT_ORIGIN,
+      destination: { name: "Daon Cafe", address: "1 A St", location: { lat: 43.67, lng: -79.39 } },
+    };
+    const swapped = swapEndpoints(trip);
+    expect(swapped.origin).toBe(trip.destination);
+    expect(swapped.destination).toBe(trip.origin);
+    expect(swapEndpoints(swapped)).toEqual(trip);
   });
 });

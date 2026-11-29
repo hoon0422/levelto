@@ -8,17 +8,28 @@ export type RouteEndpoint = {
 
 export type RouteEndpoints = { origin: RouteEndpoint; destination: RouteEndpoint };
 
-/** shortcut: the start is the fixed placeholder origin from AppShell; give it the picked place when the origin picker exists. */
 export const ORIGIN_LABEL = "Bloor St & Yonge St";
 
-/** Labels and coordinates the route screens show for one trip. */
+/** Where the start begins until the user picks another one (a "use my location" start can replace it later). */
+export const DEFAULT_ORIGIN: RouteEndpoint = {
+  name: ORIGIN_LABEL,
+  address: null,
+  location: { lat: 43.6709, lng: -79.3857 },
+};
+
+/** Labels and coordinates the route screens show for one trip. A picked destination wins over the selected place. */
 export function buildEndpoints(
-  origin: LatLng,
+  origin: RouteEndpoint,
+  picked: RouteEndpoint | null,
   place: { name: string; location: LatLng },
   address: string | null,
 ): RouteEndpoints {
   return {
-    origin: { name: ORIGIN_LABEL, address: null, location: origin },
-    destination: { name: place.name, address, location: place.location },
+    origin,
+    destination: picked ?? { name: place.name, address, location: place.location },
   };
+}
+
+export function swapEndpoints({ origin, destination }: RouteEndpoints): RouteEndpoints {
+  return { origin: destination, destination: origin };
 }
