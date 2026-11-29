@@ -39,7 +39,7 @@ jobs:
         run: npm run build
 
   pipeline:
-    name: Geospatial Pipeline (uv, Ruff, Import Check)
+    name: Geospatial Pipeline (uv, Ruff, Pytest)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -62,3 +62,6 @@ jobs:
 
       - name: Import smoke test
         run: uv run --directory pipeline python -c "import geopandas, rasterio, shapely, pyproj, requests, levelto_pipeline; print('PIPELINE_OK')"
+
+      - name: Pipeline unit tests
+        run: uv run --directory pipeline pytest
