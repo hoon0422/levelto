@@ -6,6 +6,9 @@ export const NOT_VERIFIED_PENALTY_MIN = 5;
 export const TIME_RANGE_LOW = 0.85;
 export const TIME_RANGE_HIGH = 1.3;
 
+/** Sorts entrance=false places after every other place when they are kept. */
+const INACCESSIBLE_PENALTY_MIN = 10_000;
+
 /** true = accessible, false = not accessible, null = no info. */
 export type Access = boolean | null;
 
@@ -39,7 +42,10 @@ export type RankResult = {
 
 export function rankPlaces(
   candidates: PlaceCandidate[],
-  opts: { needWashroom: boolean },
+  opts: {
+    needWashroom: boolean;
+    /** Keep entrance=false places, ranked last. */ keepInaccessible?: boolean;
+  },
 ): RankResult {
   const ranked: RankedPlace[] = [];
   let excludedEntrance = 0;
@@ -47,7 +53,7 @@ export function rankPlaces(
   let unreachable = 0;
 
   for (const c of candidates) {
-    if (c.entrance === false) {
+    if (c.entrance === false && !opts.keepInaccessible) {
       excludedEntrance++;
       continue;
     }
@@ -62,6 +68,7 @@ export function rankPlaces(
     const walkMin = c.walk.durationSec / 60;
     const notVerified = c.entrance === null || (opts.needWashroom && c.washroom === null);
     const penalty =
+      (c.entrance === false ? INACCESSIBLE_PENALTY_MIN : 0) +
       (c.entrance === null ? NOT_VERIFIED_PENALTY_MIN : 0) +
       (opts.needWashroom && c.washroom === null ? NOT_VERIFIED_PENALTY_MIN : 0);
     ranked.push({
@@ -78,7 +85,18 @@ export function rankPlaces(
 }
 
 const DETOUR_FACTOR = 1.3;
-const WALK_SPEED_MPS = 0.75;
+/**
+ * Wheelchair speed = typical walking speed x ratio. Sources, to be credited on the sources page:
+ * - 1.04 m/s: self-selected level speed of 170 experienced manual wheelchair users
+ *   (https://pmc.ncbi.nlm.nih.gov/articles/PMC4631660).
+ * - 1.23 to 1.48 m/s (midpoint 1.36): walking speed of adults without mobility impairments
+ *   (https://pmc.ncbi.nlm.nih.gov/articles/PMC12685214).
+ * Ratio 1.04 / 1.36 = 0.76, so a wheelchair trip takes about 1.3x as long as walking.
+ * The wheelchair figure has a large spread (SD 0.30 m/s); the displayed range covers it (ADR 0001).
+ */
+export const WALKING_SPEED_MPS = 1.36;
+export const WHEELCHAIR_SPEED_RATIO = 0.76;
+const WALK_SPEED_MPS = WALKING_SPEED_MPS * WHEELCHAIR_SPEED_RATIO;
 
 function haversineM(a: LatLng, b: LatLng): number {
   const R = 6371000;
@@ -90,7 +108,7 @@ function haversineM(a: LatLng, b: LatLng): number {
 }
 
 /**
- * shortcut: straight-line distance x 1.3 at 0.75 m/s, ignores slope, stairs and barriers.
+ * shortcut: straight-line distance x 1.3 at wheelchair speed, ignores slope, stairs and barriers.
  * Replace with Young's one-to-many routing function once src/lib/routing/ has it.
  */
 export function estimateWalk(origin: LatLng, dest: LatLng): NearbyWalkSummary {

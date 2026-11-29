@@ -47,4 +47,40 @@ describe("POST /api/places/nearby", () => {
       expect(JSON.parse(init.body as string).includedPrimaryTypes).toEqual(types);
     },
   );
+
+  it("asks for the Enterprise fields and maps rating, hours and accessibility", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        places: [
+          {
+            id: "a",
+            displayName: { text: "Cafe A" },
+            location: { latitude: 43.67, longitude: -79.38 },
+            primaryTypeDisplayName: { text: "Cafe" },
+            rating: 4.5,
+            userRatingCount: 10,
+            currentOpeningHours: { openNow: true, nextCloseTime: "2026-11-29T04:00:00Z" },
+            accessibilityOptions: {
+              wheelchairAccessibleEntrance: true,
+              wheelchairAccessibleSeating: false,
+            },
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call({ ...base, category: "cafe" });
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    const mask = (init.headers as Record<string, string>)["X-Goog-FieldMask"];
+    for (const f of ["places.rating", "places.userRatingCount", "places.currentOpeningHours"])
+      expect(mask).toContain(f);
+    expect((await res.json()).places[0]).toMatchObject({
+      typeLabel: "Cafe",
+      rating: 4.5,
+      ratingCount: 10,
+      entrance: true,
+      seating: false,
+      parking: null,
+    });
+  });
 });

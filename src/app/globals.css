@@ -28,10 +28,28 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family:
+    var(--font-inter),
     system-ui,
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
     Roboto,
     sans-serif;
+}
+
+/* Results panel scrollbar: 16px gutter with an 8px #eaecf0 thumb (Figma 1:3984). */
+.panel-scroll::-webkit-scrollbar {
+  width: 16px;
+}
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: #eaecf0;
+  background-clip: padding-box;
+  border: 4px solid transparent;
+  border-radius: 8px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .panel-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #eaecf0 transparent;
+  }
 }

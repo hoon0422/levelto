@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getServerEnv } from "@/lib/env";
+import { createQuota } from "@/lib/google/quota";
+import { openStatusText } from "@/lib/google/hours";
 import { CATEGORY_TYPES, categorySchema } from "./categories";
 
 export const dynamic = "force-dynamic";
@@ -11,27 +13,37 @@ const bodySchema = z.object({
   radiusM: z.number().positive().max(5000),
 });
 
-const FIELD_MASK = "places.id,places.displayName,places.location,places.accessibilityOptions";
-const DAILY_LIMIT = 500;
-
-// shortcut: in-memory counter resets on server restart and is per instance, so it is not a hard cap; move to a Supabase counter table when migrations exist.
-let quota = { day: "", count: 0 };
-function takeQuota(): boolean {
-  const day = new Date().toISOString().slice(0, 10);
-  if (quota.day !== day) quota = { day, count: 0 };
-  if (quota.count >= DAILY_LIMIT) return false;
-  quota.count++;
-  return true;
-}
+// rating, userRatingCount and currentOpeningHours put this call in the Nearby Search Enterprise SKU
+// (1,000 free requests per month). Paul approved this tier for the hackathon demo.
+const FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.location",
+  "places.formattedAddress",
+  "places.accessibilityOptions",
+  "places.primaryTypeDisplayName",
+  "places.currentOpeningHours",
+  "places.rating",
+  "places.userRatingCount",
+].join(",");
+// 30/day and 900/month, both under the 1,000 free requests.
+const takeQuota = createQuota(30, 900);
 
 type GooglePlace = {
   id: string;
   displayName?: { text?: string };
   location?: { latitude: number; longitude: number };
+  formattedAddress?: string;
   accessibilityOptions?: {
     wheelchairAccessibleEntrance?: boolean;
     wheelchairAccessibleRestroom?: boolean;
+    wheelchairAccessibleSeating?: boolean;
+    wheelchairAccessibleParking?: boolean;
   };
+  primaryTypeDisplayName?: { text?: string };
+  currentOpeningHours?: { openNow?: boolean; nextOpenTime?: string; nextCloseTime?: string };
+  rating?: number;
+  userRatingCount?: number;
 };
 
 const err = (status: number, code: string, message: string) =>
@@ -91,6 +103,14 @@ export async function POST(request: Request) {
             // Missing field means "no info" (null), not false.
             entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
             washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
+            seating: p.accessibilityOptions?.wheelchairAccessibleSeating ?? null,
+            parking: p.accessibilityOptions?.wheelchairAccessibleParking ?? null,
+            // Street line only, e.g. "475 Yonge St".
+            address: (p.formattedAddress ?? "").split(",")[0],
+            typeLabel: p.primaryTypeDisplayName?.text ?? null,
+            openText: openStatusText(p.currentOpeningHours),
+            rating: p.rating ?? null,
+            ratingCount: p.userRatingCount ?? null,
           },
         ]
       : [],
