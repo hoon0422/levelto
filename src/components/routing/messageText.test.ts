@@ -45,4 +45,20 @@ describe("routeMessage", () => {
       "Start and destination are the same place.",
     );
   });
+  it("names the failed leg of a trip with stops, using the same wording as a single trip", () => {
+    const m = routeMessage(
+      {
+        status: "blocked",
+        leg: 2,
+        result: { status: "OUT_OF_COVERAGE", nearestNodeDistM: 4200 },
+      },
+      8.33,
+      ["Home", "Cafe", "Library"],
+    );
+    expect(m.leg).toBe("Leg 2 of 2: Cafe to Library.");
+    expect(m.title).toBe("Walking routes are not available here yet.");
+  });
+  it("asks for a place in every stop row", () => {
+    expect(routeMessage({ status: "no_stop" }, 8.33).title).toBe("Choose a place for every stop.");
+  });
 });

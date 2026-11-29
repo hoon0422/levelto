@@ -31,7 +31,16 @@ import {
   MY_LOCATION_LABEL,
   failureMessage,
 } from "@/lib/location/geolocation";
-import { buildEndpoints, swapEndpoints, type RouteEndpoint } from "@/lib/routing-client/endpoints";
+import {
+  blankEndpoint,
+  buildEndpoints,
+  isBlank,
+  MAX_STOPS,
+  stopRows,
+  swapEndpoints,
+  withStops,
+  type RouteEndpoint,
+} from "@/lib/routing-client/endpoints";
 import { presetLimitPct } from "@/lib/routing-client/presetOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
@@ -58,7 +67,9 @@ export function AppShell() {
   // anchor at Bloor St & Yonge St. The route start is separate: it begins as the position, or blank.
   const [located, setLocated] = useState<RouteEndpoint | null>(null);
   const [start, setStart] = useState<RouteEndpoint | null>(null);
-  const [pickedDest, setPickedDest] = useState<RouteEndpoint | null>(null);
+  // The trip's stop rows once the user has changed them (the last is the destination); null while the
+  // trip is just the selected place. A row without a name is waiting for a place.
+  const [stops, setStops] = useState<RouteEndpoint[] | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
   const [notice, setNotice] = useState(true);
   const geo = useGeolocation((location) => {
@@ -96,25 +107,31 @@ export function AppShell() {
   const [directions, setDirections] = useState<Directions | null>(null);
   const details = usePlaceDetails(selected?.id ?? null);
   // Directions need a chosen place; the panel opens only from a place card, so this is always set then.
+  const pickedDest = stops?.[0] ?? null;
   const destination = pickedDest?.location ?? selected?.location ?? origin;
   const address = details?.status === "ready" ? details.place.fullAddress || null : null;
-  const endpoints = useMemo(
-    () =>
-      buildEndpoints(
-        start ?? { name: "", address: null, location: origin },
-        pickedDest,
-        { name: selected?.name ?? "", location: destination },
-        address,
-      ),
-    [start, pickedDest, selected?.name, destination, address, origin],
-  );
+  const endpoints = useMemo(() => {
+    const first = buildEndpoints(
+      start ?? blankEndpoint(origin),
+      pickedDest,
+      { name: selected?.name ?? "", location: destination },
+      address,
+    );
+    return withStops(first.origin, [first.destination, ...(stops?.slice(1) ?? [])]);
+  }, [start, pickedDest, stops, selected?.name, destination, address, origin]);
+  const rows = stopRows(endpoints);
+  const hasBlankStop = rows.some(isBlank);
   const routed = useWalkRoutes(
-    directions !== null && selected !== null && start !== null,
+    directions !== null && selected !== null && start !== null && !hasBlankStop,
     start?.location ?? origin,
-    destination,
+    rows,
     preset,
   );
-  const walk: WalkRoutesState = start ? routed : { status: "no_start" };
+  const walk: WalkRoutesState = !start
+    ? { status: "no_start" }
+    : hasBlankStop
+      ? { status: "no_stop" }
+      : routed;
   const patchDirections = (p: Partial<Directions>) =>
     setDirections((d) => (d ? { ...d, ...p } : d));
   const readyRoutes = walk.status === "ready" ? walk.routes : [];
@@ -123,8 +140,8 @@ export function AppShell() {
     ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
     : undefined;
   const limitPct = presetLimitPct(preset);
-  const rows = current ? stepRows(current.result) : [];
-  const activeRow = directions?.step != null ? rows[directions.step] : undefined;
+  const stepList = current ? stepRows(current.result) : [];
+  const activeRow = directions?.step != null ? stepList[directions.step] : undefined;
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -133,7 +150,7 @@ export function AppShell() {
       : undefined;
   // Cards and pins pick from the ranked list; search rows pass the whole place.
   const startDirections = () => {
-    setPickedDest(null);
+    setStops(null);
     setStart(located);
     setDirections({ routeId: "recommended", detail: false, optionsOpen: false, step: null });
   };
@@ -233,12 +250,16 @@ export function AppShell() {
                 onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
                 onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
                 onStartChange={setStart}
-                onDestinationChange={setPickedDest}
+                onStopChange={(i, e) => setStops(rows.map((r, j) => (j === i ? e : r)))}
+                onAddStop={() =>
+                  rows.length < MAX_STOPS && setStops([...rows, blankEndpoint(origin)])
+                }
+                onRemoveStop={(i) => rows.length > 1 && setStops(rows.filter((_, j) => j !== i))}
                 onSwap={() => {
-                  if (!start) return;
+                  if (!start || hasBlankStop) return;
                   const swapped = swapEndpoints(endpoints);
                   setStart(swapped.origin);
-                  setPickedDest(swapped.destination);
+                  setStops(stopRows(swapped));
                 }}
                 onClose={() => setDirections(null)}
               />

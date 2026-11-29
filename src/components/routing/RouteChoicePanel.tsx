@@ -1,7 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import {
+  isBlank,
+  MAX_STOPS,
+  stopRows,
+  type RouteEndpoint,
+  type RouteEndpoints,
+} from "@/lib/routing-client/endpoints";
 import type { LatLng } from "@/lib/routing/types";
 import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
 import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
@@ -37,6 +44,7 @@ export function EndpointField({
   placeholder,
   endpoint,
   bias,
+  padEnd,
   onPick,
 }: {
   id: string;
@@ -44,6 +52,8 @@ export function EndpointField({
   placeholder?: string;
   endpoint: RouteEndpoint;
   bias: LatLng;
+  /** Leaves room at the right end for a button laid over the field. */
+  padEnd?: boolean;
   onPick: (e: RouteEndpoint) => void;
 }) {
   // null: not editing, the box shows the chosen endpoint.
@@ -103,7 +113,7 @@ export function EndpointField({
             pick(places[active]);
           }
         }}
-        className={`w-full rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${focus}`}
+        className={`w-full rounded-lg border border-[#d0d5dd] bg-white py-[9px] pl-[13px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-10" : "pr-[13px]"} ${focus}`}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {status}
@@ -134,26 +144,53 @@ export function EndpointField({
   );
 }
 
-/** Origin and destination fields with the swap button. */
+/** Number on a stop row, the same badge the map draws for that stop. */
+function StopBadge({ n }: { n: number }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#1b58b9] text-xs leading-none font-bold text-white"
+    >
+      {n}
+    </span>
+  );
+}
+
+/**
+ * Start, one row per stop (the last one is the destination), the swap button and "Add destination".
+ * A row without a name is waiting for a place.
+ */
 function Fields({
   origin,
-  destination,
+  stops,
+  canSwap,
   onStartChange,
-  onDestinationChange,
+  onStopChange,
+  onAddStop,
+  onRemoveStop,
   onSwap,
 }: {
   origin: RouteEndpoint;
-  destination: RouteEndpoint;
+  stops: RouteEndpoint[];
+  canSwap: boolean;
   onStartChange: (e: RouteEndpoint) => void;
-  onDestinationChange: (e: RouteEndpoint) => void;
+  onStopChange: (index: number, e: RouteEndpoint) => void;
+  onAddStop: () => void;
+  onRemoveStop: (index: number) => void;
   onSwap: () => void;
 }) {
+  // Where focus goes after the rows change: a new row gets it so you can type at once; after a removal it
+  // moves to the row before, so it is never lost with the button that was pressed.
+  const pendingFocus = useRef<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (pendingFocus.current) document.getElementById(pendingFocus.current)?.focus();
+    pendingFocus.current = null;
+  }, [stops.length]);
+  const last = stops.length - 1;
+  const labelOf = (i: number) => (i === last ? "Destination" : `Stop ${i + 1}`);
   return (
     <div className="relative flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
-      <span className="absolute top-[48.5px] left-[24.5px] h-[19px] w-[3px]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/figma/r-dots.svg" alt="" className="size-full" />
-      </span>
       <div className="flex items-center gap-4">
         <div className="flex min-w-px flex-1 flex-col gap-2">
           <div className="flex items-center gap-4">
@@ -167,37 +204,71 @@ function Fields({
               onPick={onStartChange}
             />
           </div>
-          <div className="flex items-center gap-4">
-            {img("/figma/r-marker-pin.svg", 20)}
-            <EndpointField
-              id="route-destination"
-              label="Destination"
-              endpoint={destination}
-              bias={origin.location}
-              onPick={onDestinationChange}
-            />
-          </div>
+          {stops.map((stop, i) => (
+            <div key={i} className="relative flex items-center gap-4">
+              {/* connector in the 8px gap above this row, centred on it (Figma: 3 x 19 dots between the rows) */}
+              <span aria-hidden className="absolute top-[-13.5px] left-[8.5px] h-[19px] w-[3px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/figma/r-dots.svg" alt="" className="size-full" />
+              </span>
+              {i === last ? img("/figma/r-marker-pin.svg", 20) : <StopBadge n={i + 1} />}
+              <EndpointField
+                id={`route-stop-${i}`}
+                label={labelOf(i)}
+                placeholder={stops.length > 1 ? "Search for a place" : undefined}
+                endpoint={stop}
+                bias={origin.location}
+                padEnd={stops.length > 1}
+                onPick={(e) => onStopChange(i, e)}
+              />
+              {stops.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${labelOf(i).toLowerCase()}${stop.name ? `, ${stop.name}` : ""}`}
+                  onClick={() => {
+                    pendingFocus.current = `route-stop-${Math.max(0, i - 1)}`;
+                    setAnnouncement(`${labelOf(i)} removed.`);
+                    onRemoveStop(i);
+                  }}
+                  className={`absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${focus}`}
+                >
+                  <X aria-hidden size={16} />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
         <button
           type="button"
-          aria-label="Swap start and destination"
-          onClick={onSwap}
-          className={`block cursor-pointer ${focus}`}
+          aria-label="Reverse the trip: swap start and destination"
+          aria-disabled={!canSwap}
+          onClick={() => canSwap && onSwap()}
+          className={`block ${canSwap ? "cursor-pointer" : "opacity-40"} ${focus}`}
         >
           {img("/figma/r-switch-vertical.svg", 20)}
         </button>
       </div>
-      <div className="flex w-[188.5px] items-center gap-4">
-        {img("/figma/r-plus-circle.svg", 20)}
-        {/* shortcut: extra stops are not designed beyond the row, so it does nothing yet. */}
+      {stops.length < MAX_STOPS ? (
         <button
           type="button"
-          aria-disabled="true"
-          className={`text-sm leading-6 text-[#222] ${focus}`}
+          onClick={() => {
+            pendingFocus.current = `route-stop-${stops.length}`;
+            setAnnouncement("Stop added.");
+            onAddStop();
+          }}
+          className={`flex w-[188.5px] cursor-pointer items-center gap-4 text-left text-sm leading-6 text-[#222] ${focus}`}
         >
+          {img("/figma/r-plus-circle.svg", 20)}
           Add destination
         </button>
-      </div>
+      ) : (
+        <p className="flex items-center gap-4 text-sm leading-6 text-[#655f5f]">
+          <span className="w-5 shrink-0" />A trip can have up to {MAX_STOPS} stops.
+        </p>
+      )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
     </div>
   );
 }
@@ -373,11 +444,13 @@ export function RouteChoicePanel({
   onDetails,
   onToggleOptions,
   onStartChange,
-  onDestinationChange,
+  onStopChange,
+  onAddStop,
+  onRemoveStop,
   onSwap,
   onClose,
 }: {
-  endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
+  endpoints: RouteEndpoints;
   /** Routes to choose from, or the reason there are none. */
   state: WalkRoutesState;
   selectedId: RouteId | null;
@@ -387,10 +460,14 @@ export function RouteChoicePanel({
   onDetails: (id: RouteId) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
-  onDestinationChange: (e: RouteEndpoint) => void;
+  /** `index` counts the stop rows, the destination being the last. */
+  onStopChange: (index: number, e: RouteEndpoint) => void;
+  onAddStop: () => void;
+  onRemoveStop: (index: number) => void;
   onSwap: () => void;
   onClose: () => void;
 }) {
+  const stops = stopRows(endpoints);
   const limit = presetLimitPct(preset);
   const routes = state.status === "ready" ? state.routes : [];
   return (
@@ -412,9 +489,12 @@ export function RouteChoicePanel({
       <h2 className="sr-only">Directions</h2>
       <Fields
         origin={endpoints.origin}
-        destination={endpoints.destination}
+        stops={stops}
+        canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
         onStartChange={onStartChange}
-        onDestinationChange={onDestinationChange}
+        onStopChange={onStopChange}
+        onAddStop={onAddStop}
+        onRemoveStop={onRemoveStop}
         onSwap={onSwap}
       />
 
@@ -444,7 +524,13 @@ export function RouteChoicePanel({
         )}
       </div>
 
-      {state.status !== "ready" && <RouteMessage state={state} limitPct={limit} />}
+      {state.status !== "ready" && (
+        <RouteMessage
+          state={state}
+          limitPct={limit}
+          placeNames={[endpoints.origin.name, ...stops.map((e) => e.name)]}
+        />
+      )}
       <div role="radiogroup" aria-label="Routes">
         {routes.map(({ id, result }) => {
           const selected = id === selectedId;
