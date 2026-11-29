@@ -1,12 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import { useEffect, useRef, useState } from "react";
+import { GripVertical, X } from "lucide-react";
+import {
+  isBlank,
+  MAX_STOPS,
+  moveStop,
+  nearestRow,
+  stopRows,
+  type RouteEndpoint,
+  type RouteEndpoints,
+} from "@/lib/routing-client/endpoints";
 import type { LatLng } from "@/lib/routing/types";
 import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
 import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
+  legSummaries,
   rangeLabel,
   sidewalkLabel,
   stairCount,
@@ -28,6 +38,74 @@ const img = (src: string, size: number) => (
   <img src={src} alt="" width={size} height={size} className="shrink-0" />
 );
 
+/** More legs than this are folded behind a "Show legs" button. */
+const LEGS_SHOWN = 3;
+
+/** "Bay → Balzac's": the arrow is for the eye; a screen reader says "to". */
+export function LegTitle({ from, to }: { from: string; to: string }) {
+  return (
+    <>
+      {from}
+      <span aria-hidden> → </span>
+      <span className="sr-only"> to </span>
+      {to}
+    </>
+  );
+}
+
+/**
+ * One small card per leg of a multi-stop route: its number, "from → to" (two lines at most, the full
+ * name is in the tooltip and read out), and its own time and distance. More than LEGS_SHOWN legs are
+ * folded behind a "Show legs" button, which sits above the card's click area and does not open it.
+ */
+function LegList({ id, route, placeNames }: { id: string; route: OkRoute; placeNames: string[] }) {
+  const [open, setOpen] = useState(false);
+  const legs = legSummaries(route, placeNames);
+  if (legs.length === 0) return null;
+  const folded = legs.length > LEGS_SHOWN;
+  return (
+    <div className="flex flex-col gap-2">
+      {folded && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className={`pointer-events-auto self-start ${link}`}
+        >
+          {open ? "Hide legs" : "Show legs"}
+        </button>
+      )}
+      <ul id={id} aria-label="Legs" hidden={folded && !open} className="flex flex-col gap-2">
+        {legs.map((leg, i) => (
+          <li
+            key={i}
+            className="flex items-start gap-2.5 rounded-lg border border-[#e3e3e3] bg-white p-2.5"
+          >
+            <span
+              aria-hidden
+              className="flex size-5 shrink-0 items-center justify-center rounded-full border border-[#1b58b9] text-xs leading-none font-bold text-[#1b58b9]"
+            >
+              {i + 1}
+            </span>
+            <span className="sr-only">Leg {i + 1}: </span>
+            <span
+              title={`${leg.from} to ${leg.to}`}
+              className="line-clamp-2 min-w-px flex-1 text-sm leading-5 font-medium break-words text-[#222]"
+            >
+              <LegTitle from={leg.from} to={leg.to} />
+            </span>
+            <span className="shrink-0 text-right text-sm leading-5 font-medium whitespace-nowrap text-[#655f5f]">
+              <span className="block font-semibold text-[#222]">{leg.time}</span>
+              <span className="block">{Math.round(leg.distanceM)} m</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export type RouteChoice = { id: RouteId; result: OkRoute };
 
 /** One route field: a text box that suggests places from 3 characters (ARIA combobox with a listbox). */
@@ -37,6 +115,7 @@ export function EndpointField({
   placeholder,
   endpoint,
   bias,
+  padEnd,
   onPick,
 }: {
   id: string;
@@ -44,6 +123,8 @@ export function EndpointField({
   placeholder?: string;
   endpoint: RouteEndpoint;
   bias: LatLng;
+  /** Leaves room at the right end for a button laid over the field. */
+  padEnd?: boolean;
   onPick: (e: RouteEndpoint) => void;
 }) {
   // null: not editing, the box shows the chosen endpoint.
@@ -103,7 +184,7 @@ export function EndpointField({
             pick(places[active]);
           }
         }}
-        className={`w-full rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${focus}`}
+        className={`w-full rounded-lg border border-[#d0d5dd] bg-white py-[9px] pl-[13px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-[72px]" : "pr-[13px]"} ${focus}`}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {status}
@@ -134,26 +215,67 @@ export function EndpointField({
   );
 }
 
-/** Origin and destination fields with the swap button. */
+/** Number on a stop row, the same badge the map draws for that stop. */
+function StopBadge({ n }: { n: number }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#1b58b9] text-xs leading-none font-bold text-white"
+    >
+      {n}
+    </span>
+  );
+}
+
+/**
+ * Start, one row per stop (the last one is the destination), the swap button and "Add destination".
+ * A row without a name is waiting for a place.
+ */
 function Fields({
   origin,
-  destination,
+  stops,
+  canSwap,
   onStartChange,
-  onDestinationChange,
+  onStopChange,
+  onAddStop,
+  onRemoveStop,
+  onReorderStop,
   onSwap,
 }: {
   origin: RouteEndpoint;
-  destination: RouteEndpoint;
+  stops: RouteEndpoint[];
+  canSwap: boolean;
   onStartChange: (e: RouteEndpoint) => void;
-  onDestinationChange: (e: RouteEndpoint) => void;
+  onStopChange: (index: number, e: RouteEndpoint) => void;
+  onAddStop: () => void;
+  onRemoveStop: (index: number) => void;
+  onReorderStop: (from: number, to: number) => void;
   onSwap: () => void;
 }) {
+  // Where focus goes after the rows change: a new row gets it so you can type at once; after a removal it
+  // moves to the row before, so it is never lost with the button that was pressed.
+  const pendingFocus = useRef<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  useEffect(() => {
+    if (pendingFocus.current) document.getElementById(pendingFocus.current)?.focus();
+    pendingFocus.current = null;
+  }, [stops]);
+  // A row being dragged by its grip: where it started and where it would land. The rows show that order
+  // while the pointer is down; the trip changes (and routes again) only when it is let go.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const rowEls = useRef<(HTMLDivElement | null)[]>([]);
+  const shown = drag ? moveStop(stops, drag.from, drag.to) : stops;
+  const last = stops.length - 1;
+  const labelOf = (i: number) => (i === last ? "Destination" : `Stop ${i + 1}`);
+  const reorder = (from: number, to: number) => {
+    if (from === to) return;
+    const name = stops[from].name || labelOf(from);
+    pendingFocus.current = `route-handle-${to}`;
+    setAnnouncement(`${name} moved to position ${to + 1} of ${stops.length}.`);
+    onReorderStop(from, to);
+  };
   return (
     <div className="relative flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
-      <span className="absolute top-[48.5px] left-[24.5px] h-[19px] w-[3px]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/figma/r-dots.svg" alt="" className="size-full" />
-      </span>
       <div className="flex items-center gap-4">
         <div className="flex min-w-px flex-1 flex-col gap-2">
           <div className="flex items-center gap-4">
@@ -167,37 +289,119 @@ function Fields({
               onPick={onStartChange}
             />
           </div>
-          <div className="flex items-center gap-4">
-            {img("/figma/r-marker-pin.svg", 20)}
-            <EndpointField
-              id="route-destination"
-              label="Destination"
-              endpoint={destination}
-              bias={origin.location}
-              onPick={onDestinationChange}
-            />
-          </div>
+          {stops.length > 1 && (
+            <span id="route-reorder-help" className="sr-only">
+              Drag the grip to reorder, or press Arrow Up or Arrow Down.
+            </span>
+          )}
+          {shown.map((stop, i) => (
+            <div
+              key={i}
+              ref={(el) => {
+                rowEls.current[i] = el;
+              }}
+              className={`relative flex items-center gap-4 rounded-lg ${drag?.to === i ? "bg-[#eff4ff] shadow-[0_0_0_4px_#eff4ff]" : ""}`}
+            >
+              {/* connector in the 8px gap above this row, centred on it (Figma: 3 x 19 dots between the rows) */}
+              <span aria-hidden className="absolute top-[-13.5px] left-[8.5px] h-[19px] w-[3px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/figma/r-dots.svg" alt="" className="size-full" />
+              </span>
+              {i === last ? img("/figma/r-marker-pin.svg", 20) : <StopBadge n={i + 1} />}
+              <EndpointField
+                id={`route-stop-${i}`}
+                label={labelOf(i)}
+                placeholder={stops.length > 1 ? "Search for a place" : undefined}
+                endpoint={stop}
+                bias={origin.location}
+                padEnd={stops.length > 1}
+                onPick={(e) => onStopChange(i, e)}
+              />
+              {stops.length > 1 && (
+                <button
+                  type="button"
+                  id={`route-handle-${i}`}
+                  aria-label={`Reorder ${labelOf(i).toLowerCase()}${stop.name ? `, ${stop.name}` : ""}`}
+                  aria-describedby="route-reorder-help"
+                  title="Drag to reorder"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDrag({ from: i, to: i });
+                  }}
+                  onPointerMove={(e) => {
+                    if (!drag) return;
+                    const centers = rowEls.current
+                      .slice(0, stops.length)
+                      .map((el) => (el ? el.getBoundingClientRect().top + el.offsetHeight / 2 : 0));
+                    const to = nearestRow(centers, e.clientY);
+                    if (to !== drag.to) setDrag({ from: drag.from, to });
+                  }}
+                  onPointerUp={() => {
+                    if (drag) reorder(drag.from, drag.to);
+                    setDrag(null);
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && drag) setDrag(null);
+                    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    if (i + step >= 0 && i + step < stops.length) reorder(i, i + step);
+                  }}
+                  className={`absolute top-1/2 right-9 flex size-7 -translate-y-1/2 touch-none items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${drag ? "cursor-grabbing" : "cursor-grab"} ${focus}`}
+                >
+                  <GripVertical aria-hidden size={16} />
+                </button>
+              )}
+              {stops.length > 1 && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${labelOf(i).toLowerCase()}${stop.name ? `, ${stop.name}` : ""}`}
+                  onClick={() => {
+                    pendingFocus.current = `route-stop-${Math.max(0, i - 1)}`;
+                    setAnnouncement(`${labelOf(i)} removed.`);
+                    onRemoveStop(i);
+                  }}
+                  className={`absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${focus}`}
+                >
+                  <X aria-hidden size={16} />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
         <button
           type="button"
-          aria-label="Swap start and destination"
-          onClick={onSwap}
-          className={`block cursor-pointer ${focus}`}
+          aria-label="Reverse the trip: swap start and destination"
+          aria-disabled={!canSwap}
+          onClick={() => canSwap && onSwap()}
+          className={`block ${canSwap ? "cursor-pointer" : "opacity-40"} ${focus}`}
         >
           {img("/figma/r-switch-vertical.svg", 20)}
         </button>
       </div>
-      <div className="flex w-[188.5px] items-center gap-4">
-        {img("/figma/r-plus-circle.svg", 20)}
-        {/* shortcut: extra stops are not designed beyond the row, so it does nothing yet. */}
+      {stops.length < MAX_STOPS ? (
         <button
           type="button"
-          aria-disabled="true"
-          className={`text-sm leading-6 text-[#222] ${focus}`}
+          onClick={() => {
+            pendingFocus.current = `route-stop-${stops.length}`;
+            setAnnouncement("Stop added.");
+            onAddStop();
+          }}
+          className={`flex w-[188.5px] cursor-pointer items-center gap-4 text-left text-sm leading-6 text-[#222] ${focus}`}
         >
+          {img("/figma/r-plus-circle.svg", 20)}
           Add destination
         </button>
-      </div>
+      ) : (
+        <p className="flex items-center gap-4 text-sm leading-6 text-[#655f5f]">
+          <span className="w-5 shrink-0" />A trip can have up to {MAX_STOPS} stops.
+        </p>
+      )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
     </div>
   );
 }
@@ -369,28 +573,36 @@ export function RouteChoicePanel({
   selectedId,
   preset,
   optionsOpen,
-  onSelect,
   onDetails,
   onToggleOptions,
   onStartChange,
-  onDestinationChange,
+  onStopChange,
+  onAddStop,
+  onRemoveStop,
+  onReorderStop,
   onSwap,
   onClose,
 }: {
-  endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
+  endpoints: RouteEndpoints;
   /** Routes to choose from, or the reason there are none. */
   state: WalkRoutesState;
   selectedId: RouteId | null;
   preset: MobilityPresetId;
   optionsOpen: boolean;
-  onSelect: (id: RouteId) => void;
   onDetails: (id: RouteId) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
-  onDestinationChange: (e: RouteEndpoint) => void;
+  /** `index` counts the stop rows, the destination being the last. */
+  onStopChange: (index: number, e: RouteEndpoint) => void;
+  onAddStop: () => void;
+  onRemoveStop: (index: number) => void;
+  /** Moves the stop row at `from` to position `to`; the last row is the destination. */
+  onReorderStop: (from: number, to: number) => void;
   onSwap: () => void;
   onClose: () => void;
 }) {
+  const stops = stopRows(endpoints);
+  const placeNames = [endpoints.origin.name, ...stops.map((e) => e.name)];
   const limit = presetLimitPct(preset);
   const routes = state.status === "ready" ? state.routes : [];
   return (
@@ -412,9 +624,13 @@ export function RouteChoicePanel({
       <h2 className="sr-only">Directions</h2>
       <Fields
         origin={endpoints.origin}
-        destination={endpoints.destination}
+        stops={stops}
+        canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
         onStartChange={onStartChange}
-        onDestinationChange={onDestinationChange}
+        onStopChange={onStopChange}
+        onAddStop={onAddStop}
+        onRemoveStop={onRemoveStop}
+        onReorderStop={onReorderStop}
         onSwap={onSwap}
       />
 
@@ -444,57 +660,35 @@ export function RouteChoicePanel({
         )}
       </div>
 
-      {state.status !== "ready" && <RouteMessage state={state} limitPct={limit} />}
-      <div role="radiogroup" aria-label="Routes">
+      {state.status !== "ready" && (
+        <RouteMessage state={state} limitPct={limit} placeNames={placeNames} />
+      )}
+      <ul aria-label="Routes">
         {routes.map(({ id, result }) => {
           const selected = id === selectedId;
           const stairs = stairCount(result);
+          const via = viaName(result);
+          const legCount = result.legs?.length ?? 0;
           return (
-            <div key={id} className="border-b border-[#e3e3e3]">
+            <li key={id} className="border-b border-[#e3e3e3]">
+              {/* The whole card opens the route's details through one button laid over it; the content
+                  above lets clicks through, except the "Show legs" button, which has its own. */}
               <div
-                role="radio"
-                aria-checked={selected}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => onSelect(id)}
-                onKeyDown={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    onSelect(id);
-                  }
-                }}
-                className={`flex cursor-pointer gap-4 border-l-[6px] pt-2.5 pr-[25px] pb-4 pl-4 ${selected ? "border-[#206ade]" : "border-white"} ${focus}`}
+                className={`relative border-l-[6px] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb] ${selected ? "border-[#206ade]" : "border-white"}`}
               >
-                {/* self-start: as a flex item the image would stretch to the card height and squash the circle */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/figma/r-route-radio.svg"
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="shrink-0 self-start"
+                <button
+                  type="button"
+                  aria-current={selected ? "true" : undefined}
+                  aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                  onClick={() => onDetails(id)}
+                  className={`absolute inset-0 cursor-pointer ${focus}`}
                 />
-                <div className="flex min-w-px flex-1 flex-col gap-2.5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex flex-col gap-2.5">
-                      <p className="text-base leading-6 font-semibold whitespace-nowrap text-[#222]">
-                        {viaName(result)}
-                      </p>
-                      <div className="flex flex-col gap-2 text-sm leading-5 font-medium text-[#655f5f]">
-                        <p className={trim}>Steepness {averageSteepnessPct(result).toFixed(1)}%</p>
-                        <p className={trim}>{sidewalkLabel(result)}</p>
-                        <p className={`${trim} ${stairs ? "text-[#757575]" : "font-bold"}`}>
-                          {stairs ? (
-                            <>
-                              <span className="font-bold">{stairs} </span>possible stair
-                              {stairs > 1 ? "s" : ""}
-                            </>
-                          ) : (
-                            "No stairs"
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex w-[168px] flex-col items-end justify-center text-sm leading-6">
+                <div className="pointer-events-none relative flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-px flex-1 text-base leading-6 font-semibold text-[#222]">
+                      {via}
+                    </p>
+                    <div className="flex shrink-0 flex-col items-end text-sm leading-6">
                       <p
                         className="flex items-center gap-1 font-semibold text-[#222]"
                         aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
@@ -503,7 +697,7 @@ export function RouteChoicePanel({
                         <img
                           src="/figma/wheelchair.png"
                           alt=""
-                          className="pointer-events-none h-[19.089px] w-[15.365px] object-cover"
+                          className="h-[19.089px] w-[15.365px] object-cover"
                         />
                         {rangeLabel(result.summary.durationSec)}
                       </p>
@@ -512,24 +706,34 @@ export function RouteChoicePanel({
                       </p>
                     </div>
                   </div>
-                  {selected && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDetails(id);
-                      }}
-                      className={`self-start ${link}`}
-                    >
-                      Details<span className="sr-only"> for {viaName(result)}</span>
-                    </button>
-                  )}
+                  <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
+                    <li>Steepness {averageSteepnessPct(result).toFixed(1)}%</li>
+                    <li>{sidewalkLabel(result)}</li>
+                    <li className={stairs ? "text-[#757575]" : "font-bold"}>
+                      {stairs ? (
+                        <>
+                          <span className="font-bold">{stairs} </span>possible stair
+                          {stairs > 1 ? "s" : ""}
+                        </>
+                      ) : (
+                        "No stairs"
+                      )}
+                    </li>
+                  </ul>
+                  <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
+                  {/* Looks like a link; the overlay button is what opens the details. */}
+                  <span
+                    aria-hidden
+                    className="self-start text-sm leading-6 font-bold text-[#206ade]"
+                  >
+                    Details
+                  </span>
                 </div>
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
 }

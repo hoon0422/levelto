@@ -14,7 +14,7 @@ import {
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import type { WalkRouteSegment } from "@/lib/routing/types";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
 import { segmentMidpoint } from "@/components/routing/slopeStyle";
@@ -117,14 +117,14 @@ export function RouteMapLayer({
   /** Grade limit of the chosen preset, in percent. */
   limitPct: number;
   onSelect: (id: RouteId) => void;
-  endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
+  endpoints: RouteEndpoints;
 }) {
   const map = useMap();
   const fitted = useRef(false);
   const selected = routes.find((r) => r.id === selectedId)?.result;
   const others = routes.filter((r) => r.id !== selectedId);
 
-  // Fit once to both routes so choosing a route or a step does not move the map.
+  // Fit once to the whole trip (every route, every leg) so choosing a route or a step does not move the map.
   useEffect(() => {
     if (!map || fitted.current || !routes.length) return;
     fitted.current = true;
@@ -280,6 +280,22 @@ export function RouteMapLayer({
       >
         <div className="pointer-events-none size-[22px] rounded-full border-[6px] border-[#1b58b9] bg-white" />
       </AdvancedMarker>
+      {endpoints.via.map((stop, i) => (
+        <AdvancedMarker
+          key={i}
+          position={stop.location}
+          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+          title={`Stop ${i + 1}: ${stop.name}`}
+          zIndex={6}
+        >
+          <div
+            aria-hidden
+            className="pointer-events-none flex size-7 items-center justify-center rounded-full border-2 border-white bg-[#1b58b9] text-sm leading-none font-bold text-white shadow-[0_1px_3px_rgba(16,24,40,0.4)]"
+          >
+            {i + 1}
+          </div>
+        </AdvancedMarker>
+      ))}
       <AdvancedMarker
         position={endpoints.destination.location}
         anchorPoint={AdvancedMarkerAnchorPoint.BOTTOM}
@@ -297,7 +313,8 @@ export function RouteMapLayer({
       </AdvancedMarker>
       <p className="sr-only" role="status">
         Route shown on the map: {viaName(selected)}, {rangeLabel(selected.summary.durationSec)}{" "}
-        estimate.
+        estimate
+        {endpoints.via.length > 0 && `, with ${endpoints.via.length + 1} stops`}.
       </p>
     </>
   );

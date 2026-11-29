@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   averageSteepnessPct,
   gradeText,
+  legSummaries,
   rangeLabel,
   sidewalkLabel,
   stairCount,
@@ -10,6 +11,7 @@ import {
   stepSidewalkLabel,
   viaName,
 } from "./routeView";
+import type { WalkStep } from "@/lib/routing/types";
 import { testRoute } from "./testRoutes";
 
 const bay = testRoute("recommended");
@@ -91,5 +93,72 @@ describe("stepRows", () => {
     expect(rows[0].segments).toEqual([]);
     expect(rows[0].gradePct).toBeNull();
     expect(rows[1].segments).toHaveLength(1);
+  });
+});
+
+const walkStep = (
+  maneuver: WalkStep["maneuver"],
+  instruction: string,
+  distanceM = 0,
+): WalkStep => ({
+  instruction,
+  maneuver,
+  distanceM,
+  durationSec: 0,
+  maxGradePct: 0,
+  location: { lat: 43.67, lng: -79.39 },
+});
+
+/** A joined route of `seconds.length` legs of 100 m each, with one walking step per leg. */
+function legRoute(seconds: number[]) {
+  const steps = seconds.flatMap((_, i) => [
+    walkStep(i === 0 ? "depart" : "straight", `Walk ${i + 1}`, 100),
+    walkStep(
+      "arrive",
+      i === seconds.length - 1 ? "Arrive at destination" : `Arrive at Stop ${i + 1}`,
+    ),
+  ]);
+  return {
+    ...bay,
+    segments: seconds.map((_, i) => ({ ...bay.segments[0], edgeId: `e${i}`, lengthM: 100 })),
+    steps,
+    legs: seconds.map((durationSec) => ({ distanceM: 100.4, durationSec })),
+  };
+}
+
+describe("legSummaries", () => {
+  it("is empty for a route without legs", () => {
+    expect(legSummaries(bay, ["A", "B"])).toEqual([]);
+  });
+
+  it("names two legs after start, stop and destination, with each leg's own range and distance", () => {
+    const [a, b] = legSummaries(legRoute([600, 1200]), ["Bay", "Balzac's", "Union"]);
+    expect([a.from, a.to, a.time, a.distanceM]).toEqual(["Bay", "Balzac's", "9–13 min", 100.4]);
+    expect([b.from, b.to, b.time]).toEqual(["Balzac's", "Union", "17–26 min"]);
+    expect(a.text).toBe("Bay to Balzac's, 9–13 min, 100 m");
+  });
+
+  it("rounds each leg on its own seconds, so ranges of short legs do not add up to the total", () => {
+    const seconds = [30, 30, 30, 30];
+    const legs = legSummaries(legRoute(seconds), ["A", "B", "C", "D", "E"]);
+    expect(legs.map((l) => l.time)).toEqual(Array(4).fill("1 min"));
+    // 120 s in total is 2 to 3 min; adding the four rounded legs would claim 4 min.
+    expect(rangeLabel(seconds.reduce((t, x) => t + x, 0))).toBe("2–3 min");
+  });
+
+  it("keeps four legs in order", () => {
+    const legs = legSummaries(legRoute([300, 600, 900, 1200]), ["A", "B", "C", "D", "E"]);
+    expect(legs.map((l) => `${l.from}>${l.to}`)).toEqual(["A>B", "B>C", "C>D", "D>E"]);
+  });
+});
+
+describe("stepRows legs", () => {
+  it("numbers the leg of each row; an arrival at a stop closes its leg, the last arrival does not start one", () => {
+    const rows = stepRows(legRoute([600, 600, 600]));
+    expect(rows.map((r) => r.leg)).toEqual([0, 1, 2]);
+    expect(rows[0].notes).toEqual(["Arrive at Stop 1"]);
+  });
+  it("is 0 for every row of a single-destination route", () => {
+    expect(stepRows(bay).every((r) => r.leg === 0)).toBe(true);
   });
 });

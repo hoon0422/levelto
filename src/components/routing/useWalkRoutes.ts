@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { getWalkRoute } from "@/lib/routing-client/getWalkRoute";
 import { isOk, type OkRoute } from "@/lib/routing-client/routeView";
+import { firstFailedLeg, joinWalkLegs } from "@/lib/routing/multi-stop";
 import type { LatLng, MobilityPresetId, WalkRouteResult } from "@/lib/routing/types";
 
 export type RouteId = "recommended" | "shortest";
@@ -10,8 +11,10 @@ export type NotOkResult = Exclude<WalkRouteResult, { status: "OK" }>;
 export type WalkRoutesState =
   | { status: "loading" }
   | { status: "no_start" }
+  | { status: "no_stop" }
   | { status: "ready"; routes: { id: RouteId; result: OkRoute }[] }
-  | { status: "blocked"; result: NotOkResult }
+  /** `leg` (1-based) names the failed leg of a trip with stops; it is unset for a single destination. */
+  | { status: "blocked"; result: NotOkResult; leg?: number }
   | { status: "same_place" }
   | { status: "error" };
 
@@ -30,37 +33,64 @@ export function combineRoutes(rec: WalkRouteResult, short: WalkRouteResult): Wal
 }
 
 /**
+ * One route for a trip with stops, from the recommended route of each leg (start to stop 1, stop 1 to
+ * stop 2, ...). Any leg without a route blocks the trip and is named. No shortest alternative is offered
+ * for such a trip: the legs' alternatives would multiply, and the stops fix the order anyway.
+ */
+export function combineLegs(
+  legs: WalkRouteResult[],
+  stopNames: string[],
+  preset: MobilityPresetId,
+): WalkRoutesState {
+  const failed = firstFailedLeg(legs);
+  if (failed) return { status: "blocked", result: failed.result, leg: failed.leg };
+  const joined = joinWalkLegs(legs.filter(isOk), stopNames, preset);
+  if (joined.segments.length === 0) return { status: "same_place" };
+  return { status: "ready", routes: [{ id: "recommended", result: joined }] };
+}
+
+export type TripStop = { name: string; location: LatLng };
+
+/**
  * Alternatives for one trip: "recommended" (avoids stairs, limited by the preset) and "shortest".
- * Both go through getWalkRoute. Nothing runs while `enabled` is false; changing the trip or the
- * preset starts over from "loading".
+ * Both go through getWalkRoute. With more than one stop the trip is routed leg by leg instead (see
+ * combineLegs). Nothing runs while `enabled` is false; changing the trip or the preset starts over from
+ * "loading". All routing happens in the browser over the static tiles; no server call is made.
  */
 export function useWalkRoutes(
   enabled: boolean,
   origin: LatLng,
-  destination: LatLng,
+  stops: TripStop[],
   preset: MobilityPresetId,
 ): WalkRoutesState {
-  const { lat: oLat, lng: oLng } = origin;
-  const { lat: dLat, lng: dLng } = destination;
-  const key = `${oLat},${oLng}>${dLat},${dLng}@${preset}`;
+  // The trip as one string, so the effect depends on what the trip is and not on array identity.
+  const key = JSON.stringify([origin, stops.map((s) => [s.name, s.location]), preset]);
   const [loaded, setLoaded] = useState<{ key: string; state: WalkRoutesState } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const base = {
-      origin: { lat: oLat, lng: oLng },
-      destination: { lat: dLat, lng: dLng },
-      preset,
-    };
-    Promise.all([
-      getWalkRoute({ ...base, mode: "recommended" }),
-      getWalkRoute({ ...base, mode: "shortest" }),
-    ])
-      .then(([rec, short]) => alive && setLoaded({ key, state: combineRoutes(rec, short) }))
+    const [from, tripStops, mode]: [LatLng, [string, LatLng][], MobilityPresetId] = JSON.parse(key);
+    const points = [from, ...tripStops.map(([, location]) => location)];
+    const request = (i: number, kind: RouteId) =>
+      getWalkRoute({ origin: points[i], destination: points[i + 1], preset: mode, mode: kind });
+    const answer =
+      tripStops.length === 1
+        ? Promise.all([request(0, "recommended"), request(0, "shortest")]).then(([rec, short]) =>
+            combineRoutes(rec, short),
+          )
+        : Promise.all(tripStops.map((_, i) => request(i, "recommended"))).then((legs) =>
+            combineLegs(
+              legs,
+              tripStops.slice(0, -1).map(([name]) => name),
+              mode,
+            ),
+          );
+    answer
+      .then((state) => alive && setLoaded({ key, state }))
       .catch(() => alive && setLoaded({ key, state: { status: "error" } }));
     return () => {
       alive = false;
     };
-  }, [enabled, key, oLat, oLng, dLat, dLng, preset]);
+  }, [enabled, key]);
   return loaded?.key === key ? loaded.state : { status: "loading" };
 }

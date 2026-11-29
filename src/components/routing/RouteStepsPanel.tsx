@@ -1,8 +1,10 @@
 "use client";
 
-import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
+import { Fragment } from "react";
+import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import {
   gradeText,
+  legSummaries,
   rangeLabel,
   steepestNote,
   stepRows,
@@ -13,6 +15,7 @@ import {
 import { presetBy } from "@/lib/routing-client/presetOptions";
 import type { MobilityPresetId, WalkStep } from "@/lib/routing/types";
 import { ElevationChart } from "./ElevationChart";
+import { LegTitle } from "./RouteChoicePanel";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -48,7 +51,7 @@ export function RouteStepsPanel({
   onSelectStep,
   onBack,
 }: {
-  endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
+  endpoints: RouteEndpoints;
   route: OkRoute;
   preset: MobilityPresetId;
   limitPct: number;
@@ -61,6 +64,11 @@ export function RouteStepsPanel({
   const climb = Math.round(route.summary.totalClimbM);
   const descent = Math.round(route.summary.totalDescentM);
   const title = viaName(route);
+  const legs = legSummaries(route, [
+    endpoints.origin.name,
+    ...endpoints.via.map((e) => e.name),
+    endpoints.destination.name,
+  ]);
 
   return (
     <div>
@@ -146,59 +154,71 @@ export function RouteStepsPanel({
         <ol aria-label="Steps" className="flex flex-col gap-4">
           {rows.map((row, i) => {
             const active = activeStep === i;
+            const leg = legs[row.leg];
+            const startsLeg = leg && (i === 0 || rows[i - 1].leg !== row.leg);
             return (
-              <li key={i} className="relative">
-                {active && (
-                  <>
-                    <span
-                      aria-hidden
-                      className="absolute top-[-8px] -right-4 bottom-[-8px] -left-4 bg-[rgba(27,88,185,0.08)]"
-                    />
-                    <span
-                      aria-hidden
-                      className="absolute top-[-8px] bottom-[-8px] -left-4 w-1 bg-[#206ade]"
-                    />
-                  </>
+              <Fragment key={i}>
+                {startsLeg && (
+                  <li className="text-sm leading-6 font-semibold text-[#101828]">
+                    <h3>
+                      <LegTitle from={leg.from} to={leg.to} /> · {leg.time} ·{" "}
+                      {Math.round(leg.distanceM)} m
+                    </h3>
+                  </li>
                 )}
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelectStep(active ? null : i)}
-                  className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
-                >
-                  {img(stepIcon(row.step), 20, 20, "mt-0.5 self-start")}
-                  <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
-                    <p className="text-sm leading-6 font-medium text-[#222]">
-                      {row.step.instruction}
-                    </p>
-                    <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
-                      <span className={trim}>{Math.round(row.step.distanceM)} m</span>
-                      {dot}
-                      <span className={trim}>{stepSidewalkLabel(row.segments)}</span>
-                      {row.gradePct !== null && (
-                        <>
-                          {dot}
-                          <span aria-hidden className={row.gradePct < 0 ? "-scale-y-100" : ""}>
-                            {img("/figma/r-icon-up.svg", 9.5, 9.5, "-m-px")}
-                          </span>
-                          <span className={`${trim} font-bold text-[#606060]`}>
-                            {gradeText(row.gradePct)}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    {row.notes.map((n) => (
-                      <p
-                        key={n}
-                        className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#5e5e5e]"
-                      >
-                        {img("/figma/r-alert-circle.svg", 14)}
-                        <span className={trim}>{n}</span>
+                <li className="relative">
+                  {active && (
+                    <>
+                      <span
+                        aria-hidden
+                        className="absolute top-[-8px] -right-4 bottom-[-8px] -left-4 bg-[rgba(27,88,185,0.08)]"
+                      />
+                      <span
+                        aria-hidden
+                        className="absolute top-[-8px] bottom-[-8px] -left-4 w-1 bg-[#206ade]"
+                      />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onSelectStep(active ? null : i)}
+                    className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
+                  >
+                    {img(stepIcon(row.step), 20, 20, "mt-0.5 self-start")}
+                    <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
+                      <p className="text-sm leading-6 font-medium text-[#222]">
+                        {row.step.instruction}
                       </p>
-                    ))}
-                  </div>
-                </button>
-              </li>
+                      <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
+                        <span className={trim}>{Math.round(row.step.distanceM)} m</span>
+                        {dot}
+                        <span className={trim}>{stepSidewalkLabel(row.segments)}</span>
+                        {row.gradePct !== null && (
+                          <>
+                            {dot}
+                            <span aria-hidden className={row.gradePct < 0 ? "-scale-y-100" : ""}>
+                              {img("/figma/r-icon-up.svg", 9.5, 9.5, "-m-px")}
+                            </span>
+                            <span className={`${trim} font-bold text-[#606060]`}>
+                              {gradeText(row.gradePct)}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {row.notes.map((n) => (
+                        <p
+                          key={n}
+                          className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#5e5e5e]"
+                        >
+                          {img("/figma/r-alert-circle.svg", 14)}
+                          <span className={trim}>{n}</span>
+                        </p>
+                      ))}
+                    </div>
+                  </button>
+                </li>
+              </Fragment>
             );
           })}
         </ol>

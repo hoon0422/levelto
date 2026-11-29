@@ -139,6 +139,12 @@ export interface WalkWarning {
   location: LatLng;
 }
 
+/** One leg (start to stop, stop to stop) of a joined multi-stop route. */
+export interface WalkRouteLeg {
+  distanceM: number;
+  durationSec: number;
+}
+
 export type WalkRouteResult =
   | {
       status: "OK";
@@ -156,6 +162,8 @@ export type WalkRouteResult =
       elevationProfile: ElevationPoint[];
       steps: WalkStep[];
       warnings: WalkWarning[];
+      /** Only on a route joined from several legs (see joinWalkLegs); single-destination routes have none. */
+      legs?: WalkRouteLeg[];
     }
   | {
       status: "UNROUTABLE_UNDER_PRESET";
