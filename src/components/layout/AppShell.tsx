@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { MapShell } from "@/components/map/MapShell";
 import { RouteLayer } from "@/components/map/RouteLayer";
+import { HomePanel } from "@/components/places/HomePanel";
 import { CategoryChips } from "@/components/places/CategoryChips";
 import { PlaceMarkers } from "@/components/places/PlaceMarkers";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
@@ -31,20 +32,24 @@ export function AppShell() {
   return (
     <div className="flex h-dvh flex-col-reverse md:flex-row">
       {/* First in DOM so keyboard reaches the chips first; floats over the map like Google Maps. */}
-      <div className="absolute inset-x-2 top-2 z-10 md:left-[416px]">
-        <CategoryChips
-          value={category}
-          onChange={(c) => {
-            setCategory(c);
-            setPlace(null);
-          }}
-        />
-      </div>
+      {category && (
+        <div className="absolute inset-x-2 top-2 z-10 md:left-[416px]">
+          <CategoryChips
+            value={category}
+            onChange={(c) => {
+              setCategory(c);
+              setPlace(null);
+            }}
+          />
+        </div>
+      )}
       <section
         aria-label="Results"
-        className="min-h-0 flex-[2] overflow-y-auto border-t border-[var(--border)] bg-[var(--background)] p-4 md:w-[400px] md:flex-none md:border-t-0 md:border-r"
+        className={`min-h-0 flex-[2] overflow-y-auto bg-white md:w-[400px] md:flex-none ${category ? "border-t border-[var(--border)] p-4 md:border-t-0 md:border-r" : ""}`}
       >
-        {place && route ? (
+        {!category ? (
+          <HomePanel onSelectCategory={setCategory} />
+        ) : place && route ? (
           <RouteDetail place={place} result={route} onBack={() => setPlace(null)} />
         ) : (
           <PlaceList origin={origin} category={category} onSelect={setPlace} onRanked={setRanked} />

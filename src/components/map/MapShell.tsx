@@ -1,13 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { AdvancedMarker, APIProvider, Map } from "@vis.gl/react-google-maps";
+import {
+  AdvancedMarker,
+  AdvancedMarkerAnchorPoint,
+  APIProvider,
+  Map,
+} from "@vis.gl/react-google-maps";
+import { ZoomControls } from "./ZoomControls";
 import type { LatLng } from "@/lib/routing/types";
 
-const STATIONS = [
-  { id: "bloor-yonge", name: "Bloor-Yonge Station", position: { lat: 43.6709, lng: -79.3857 } },
-  { id: "high-park", name: "High Park Station", position: { lat: 43.6539, lng: -79.467 } },
-];
+// Figma P1 shows the current location at (640, 503) of the 1040x760 map, not at its center.
+// shortcut: fixed offset in degrees at zoom 15 for that viewport, other sizes drift a little.
+const VIEW_OFFSET = { lat: 0.0038, lng: -0.00515 };
 
 /** Full-screen Google basemap, mounted once at the top level (Maps Platform Terms 3.2.3). */
 export function MapShell({ center, children }: { center: LatLng; children?: ReactNode }) {
@@ -26,16 +31,23 @@ export function MapShell({ center, children }: { center: LatLng; children?: Reac
     <APIProvider apiKey={apiKey}>
       <Map
         mapId={mapId}
-        defaultCenter={center}
+        disableDefaultUI
+        defaultCenter={{ lat: center.lat + VIEW_OFFSET.lat, lng: center.lng + VIEW_OFFSET.lng }}
         defaultZoom={15}
         gestureHandling="greedy"
         style={{ width: "100%", height: "100%" }}
       >
-        {STATIONS.map((s) => (
-          <AdvancedMarker key={s.id} position={s.position} title={s.name} />
-        ))}
+        <AdvancedMarker
+          position={center}
+          title="Your location"
+          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/figma/marker-current-location.svg" alt="" width={44} height={44} />
+        </AdvancedMarker>
         {children}
       </Map>
+      <ZoomControls />
     </APIProvider>
   );
 }
