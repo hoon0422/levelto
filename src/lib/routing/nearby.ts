@@ -38,6 +38,7 @@ export async function routeNearbyPlaces(
   origin: LatLng,
   destinations: ReadonlyArray<{ id: string; location: LatLng }>,
   preset: MobilityPresetId,
+  options?: { gradeLimitPct?: number },
 ): Promise<Record<string, NearbyWalkSummary>> {
   const entries = await Promise.all(
     destinations.map(async (d) => {
@@ -45,6 +46,7 @@ export async function routeNearbyPlaces(
         origin,
         destination: d.location,
         preset,
+        gradeLimitPct: options?.gradeLimitPct,
       });
       return [d.id, toNearbyWalkSummary(result)] as const;
     }),

@@ -1,7 +1,7 @@
 import { bearingDeg, turnDeltaDeg } from "./geo";
 import type { DirectedEdge } from "./graph";
-import { getSpeedMs } from "./presets";
-import type { LatLng, MobilityPresetId, WalkStep } from "./types";
+import { classifySlopeTier, DEFAULT_GRADE_LIMIT_PCT, getSpeedMs } from "./presets";
+import type { LatLng, MobilityPresetId, SlopeTier, WalkStep } from "./types";
 
 const TURN_THRESHOLD_DEG = 30;
 const STRAIGHT_SPLIT_M = 300;
@@ -95,10 +95,16 @@ function getGroupExitBearing(edges: DirectedEdge[]): number | null {
   return null;
 }
 
-function formatGradeDescriptor(maxAbsGradePct: number): "gentle" | "moderate" | "steep" {
-  if (maxAbsGradePct <= 5) return "gentle";
-  if (maxAbsGradePct <= 8.33) return "moderate";
-  return "steep";
+const GRADE_DESCRIPTORS: Record<SlopeTier, string> = {
+  flat: "flat",
+  gentle: "gentle",
+  steep: "steep",
+  very_steep: "very steep",
+  inaccessible: "inaccessible",
+};
+
+function formatGradeDescriptor(maxAbsGradePct: number, gradeLimitPct: number): string {
+  return GRADE_DESCRIPTORS[classifySlopeTier(maxAbsGradePct, gradeLimitPct)];
 }
 
 function formatInstruction(
@@ -107,10 +113,11 @@ function formatInstruction(
   distanceM: number,
   maxGradePct: number,
   aps: boolean,
+  gradeLimitPct: number,
   turn?: "left" | "right",
 ): string {
   const distRounded = Math.round(distanceM);
-  const gradeLabel = `${formatGradeDescriptor(maxGradePct)}, ${maxGradePct.toFixed(1)}%`;
+  const gradeLabel = `${formatGradeDescriptor(maxGradePct, gradeLimitPct)}, ${maxGradePct.toFixed(1)}%`;
   const street = isUnnamedStreet(streetName) ? "path" : streetName;
 
   if (maneuver === "crosswalk") {
@@ -148,6 +155,7 @@ export function buildRouteSteps(
   presetId: MobilityPresetId,
   startPoint: LatLng,
   endPoint: LatLng,
+  gradeLimitPct: number = DEFAULT_GRADE_LIMIT_PCT,
 ): WalkStep[] {
   const groups = groupRouteSegments(path);
   const steps: WalkStep[] = [];
@@ -194,6 +202,7 @@ export function buildRouteSteps(
         distanceM,
         maxGradePct,
         group.aps,
+        gradeLimitPct,
         group.turn,
       ),
       maneuver,

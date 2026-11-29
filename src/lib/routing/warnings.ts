@@ -1,6 +1,5 @@
 import { polylineMidpoint } from "./geo";
 import type { DirectedEdge, SnapCandidate } from "./graph";
-import type { MobilityPresetConfig } from "./presets";
 import type { WalkWarning } from "./types";
 
 const SNAP_FAR_THRESHOLD_M = 30;
@@ -10,7 +9,7 @@ const DOWNHILL_CRITICAL_LIMIT_RATIO = 0.8;
 export interface BuildWarningsInput {
   path: DirectedEdge[];
   mode: "recommended" | "shortest";
-  preset: MobilityPresetConfig;
+  gradeLimitPct: number;
   originSnap: SnapCandidate;
   destSnap: SnapCandidate;
 }
@@ -21,7 +20,7 @@ export interface BuildWarningsInput {
 export function buildRouteWarnings({
   path,
   mode,
-  preset,
+  gradeLimitPct,
   originSnap,
   destSnap,
 }: BuildWarningsInput): WalkWarning[] {
@@ -45,7 +44,7 @@ export function buildRouteWarnings({
     });
   }
 
-  const downhillCriticalPct = DOWNHILL_CRITICAL_LIMIT_RATIO * preset.gradeLimitPct;
+  const downhillCriticalPct = DOWNHILL_CRITICAL_LIMIT_RATIO * gradeLimitPct;
 
   for (const edge of path) {
     const location = polylineMidpoint(edge.points);
@@ -88,7 +87,7 @@ export function buildRouteWarnings({
       });
     }
 
-    if (absGrade <= preset.gradeLimitPct && edge.maxG > preset.gradeLimitPct) {
+    if (absGrade <= gradeLimitPct && edge.maxG > gradeLimitPct) {
       warnings.push({
         code: "PEAK_GRADE",
         severity: "info",
@@ -97,11 +96,11 @@ export function buildRouteWarnings({
       });
     }
 
-    if (mode === "shortest" && absGrade > preset.gradeLimitPct) {
+    if (mode === "shortest" && absGrade > gradeLimitPct) {
       warnings.push({
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
-        message: `Grade (${absGrade.toFixed(1)}%) exceeds ${preset.id} limit (${preset.gradeLimitPct}%) on ${street}`,
+        message: `Grade (${absGrade.toFixed(1)}%) exceeds grade limit (${gradeLimitPct}%) on ${street}`,
         location,
       });
     }

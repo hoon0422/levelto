@@ -4,28 +4,41 @@ import { SLOPE_STYLES, segmentLabel, segmentMidpoint } from "./slopeStyle";
 
 const ok = FIXTURE_ROUTES.ok;
 if (ok.status !== "OK") throw new Error("fixture");
-const [flat, moderate, steep, , stairs] = ok.segments;
+const [flat, steep, verySteep, , stairs] = ok.segments;
+const gentle = { ...flat, gradePct: 3.5, slopeTier: "gentle" as const };
+const inaccessible = { ...verySteep, gradePct: 11.2, slopeTier: "inaccessible" as const };
 
 describe("SLOPE_STYLES", () => {
-  it("tells tiers apart by dash shape, not only color", () => {
+  it("tells all 5 tiers apart by dash shape, not only color", () => {
     expect(SLOPE_STYLES.flat.dash).toBeNull();
-    const m = SLOPE_STYLES.moderate.dash!;
+    const g = SLOPE_STYLES.gentle.dash!;
     const s = SLOPE_STYLES.steep.dash!;
-    expect(m.scale).toBeGreaterThan(s.scale);
-    expect(m.repeatPx).toBeGreaterThan(s.repeatPx);
-    expect(new Set(Object.values(SLOPE_STYLES).map((t) => t.svgDash)).size).toBe(3);
+    const v = SLOPE_STYLES.very_steep.dash!;
+    const i = SLOPE_STYLES.inaccessible.dash!;
+    expect(g.scale).toBeGreaterThan(s.scale);
+    expect(s.scale).toBeGreaterThan(v.scale);
+    expect(v.scale).toBeGreaterThan(i.scale);
+    expect(g.repeatPx).toBeGreaterThan(s.repeatPx);
+    expect(s.repeatPx).toBeGreaterThan(v.repeatPx);
+    expect(v.repeatPx).toBeGreaterThan(i.repeatPx);
+    expect(new Set(Object.values(SLOPE_STYLES).map((t) => t.svgDash)).size).toBe(5);
   });
 });
 
 describe("segmentLabel", () => {
-  it("labels steep segments with rounded grade and suspected stairs", () => {
+  it("labels steep, very steep, and inaccessible segments and suspected stairs", () => {
     expect(segmentLabel(flat)).toBeNull();
-    expect(segmentLabel(moderate)).toBeNull();
-    expect(segmentLabel(steep)).toBe("9%");
+    expect(segmentLabel(gentle)).toBeNull();
+    expect(segmentLabel(steep)).toBe("6%");
+    expect(segmentLabel(verySteep)).toBe("9%");
+    expect(segmentLabel(inaccessible)).toBe("11% Inaccessible");
     expect(segmentLabel(stairs)).toBe("Stairs?");
-    expect(segmentLabel({ ...steep, flags: { ...steep.flags, stairsSuspected: true } })).toBe(
-      "9% Stairs?",
-    );
+    expect(
+      segmentLabel({ ...verySteep, flags: { ...verySteep.flags, stairsSuspected: true } }),
+    ).toBe("9% Stairs?");
+    expect(
+      segmentLabel({ ...inaccessible, flags: { ...inaccessible.flags, stairsSuspected: true } }),
+    ).toBe("11% Inaccessible Stairs?");
   });
 });
 
