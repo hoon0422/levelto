@@ -5,7 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:
+    from levelto_pipeline.graph.sanity import SanityCheckReport
 
 from pyproj import Transformer
 
@@ -246,3 +249,4 @@ class GraphTile:
 class BuildTilesResult:
     index: TileIndex
     tiles: dict[str, GraphTile]
+    report: SanityCheckReport | None = None

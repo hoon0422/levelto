@@ -1,6 +1,14 @@
 """Offline geospatial preprocessing package for LevelTO."""
 
 from levelto_pipeline.build import build_tiles
+from levelto_pipeline.graph.overrides import (
+    OverrideAuditEntry,
+    OverrideMatcher,
+    OverridePatch,
+    OverrideRule,
+    load_overrides,
+)
+from levelto_pipeline.graph.sanity import SanityCheckEntry, SanityCheckReport
 from levelto_pipeline.models import (
     TILE_LAT_DEG,
     TILE_LNG_DEG,
@@ -31,11 +39,17 @@ __all__ = [
     "GraphEdge",
     "GraphNode",
     "GraphTile",
+    "OverrideAuditEntry",
+    "OverrideMatcher",
+    "OverridePatch",
+    "OverrideRule",
     "RawCentrelineSegment",
     "RawDatasetBundle",
     "RawOsmWay",
     "RawPedestrianSegment",
     "RawTrafficSignal",
+    "SanityCheckEntry",
+    "SanityCheckReport",
     "SidewalkType",
     "TILE_LAT_DEG",
     "TILE_LNG_DEG",
@@ -43,4 +57,5 @@ __all__ = [
     "TileIndexEntry",
     "__version__",
     "build_tiles",
+    "load_overrides",
 ]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Sequence
 from datetime import date
@@ -18,10 +19,13 @@ from levelto_pipeline.graph.attributes import (
 from levelto_pipeline.graph.bridges import (
     BRIDGE_BUFFER_M,
     BridgeFeature,
+    PreBridgeMetrics,
     build_bridge_index,
     interpolate_bridge_z,
 )
 from levelto_pipeline.graph.geometry import compute_grade_metrics, sample_polyline_points, to_mtm10
+from levelto_pipeline.graph.overrides import OverrideRule, apply_overrides
+from levelto_pipeline.graph.sanity import generate_sanity_report
 from levelto_pipeline.graph.stairs import build_stairs_index
 from levelto_pipeline.graph.topology import build_topology
 from levelto_pipeline.models import (
@@ -46,8 +50,10 @@ def build_tiles(
     build_date: str | None = None,
     origin: tuple[float, float] | None = None,
     output_dir: Path | None = None,
+    overrides: Sequence[OverrideRule] = (),
+    report_path: Path | None = None,
 ) -> BuildTilesResult:
-    """Build Tile v1 JSON tiles and TileIndex for the specified bounding boxes."""
+    """Build Tile v1 JSON tiles, TileIndex, and read-only SanityCheckReport."""
     if not bboxes:
         raise ValueError("At least one BBox is required")
 
@@ -104,7 +110,8 @@ def build_tiles(
         if z_s is not None and z_e is not None and math.isfinite(z_s) and math.isfinite(z_e):
             bridge_endpoints_z[bid] = (float(z_s), float(z_e))
 
-    # Compute raw DTM metrics first.
+    # Compute raw DTM metrics first and snapshot pre-bridge values for audit.
+    pre_bridge_by_edge: dict[str, PreBridgeMetrics] = {}
     initial_metrics: list[tuple[float, float, float, float, float, float]] = []
     for seg, (_, distances), (start, end) in zip(
         working_segments, seg_samples, seg_slices, strict=True
@@ -120,6 +127,15 @@ def build_tiles(
         initial_metrics.append(metrics)
         node_z_map.setdefault(seg.u_id, metrics[4])
         node_z_map.setdefault(seg.v_id, metrics[5])
+        if seg.matched_bridge_id is not None:
+            pre_bridge_by_edge[seg.edge_id] = PreBridgeMetrics(
+                g_fwd=metrics[0],
+                max_g=metrics[1],
+                climb_fwd=metrics[2],
+                climb_rev=metrics[3],
+                z_u=metrics[4],
+                z_v=metrics[5],
+            )
 
     # Interpolate bridge-matched nodes (<= 4m) without altering non-bridge ground nodes.
     bridge_matched_nodes: dict[str, BridgeFeature] = {}
@@ -188,10 +204,34 @@ def build_tiles(
             )
         )
 
+    graph_edges, override_audits, bridge_overridden_ids = apply_overrides(
+        working_segments,
+        graph_edges,
+        node_z_map,
+        overrides,
+    )
+
+    report = generate_sanity_report(
+        total_nodes=len(cluster_nodes),
+        working_segments=working_segments,
+        edges=graph_edges,
+        node_z_map=node_z_map,
+        bridge_index=bridge_index,
+        pre_bridge_by_edge=pre_bridge_by_edge,
+        override_audits=override_audits,
+        bridge_overridden_ids=bridge_overridden_ids,
+    )
+    if report_path is not None:
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(report.to_dict(), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
     tiles_nodes = {
         nid: (node.lat, node.lng, node_z_map[nid]) for nid, node in cluster_nodes.items()
     }
-    return assemble_and_write_tiles(
+    tiled = assemble_and_write_tiles(
         tiles_nodes,
         graph_edges,
         origin_lat=origin_lat,
@@ -200,3 +240,4 @@ def build_tiles(
         build_date=resolved_build_date,
         output_dir=output_dir,
     )
+    return BuildTilesResult(index=tiled.index, tiles=tiled.tiles, report=report)
