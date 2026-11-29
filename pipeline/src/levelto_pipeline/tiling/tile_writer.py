@@ -7,6 +7,7 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from levelto_pipeline.models import (
@@ -42,12 +43,16 @@ def assemble_and_write_tiles(
     output_dir: Path | None = None,
 ) -> BuildTilesResult:
     """Partition edges into u-tiles, copy referenced nodes, set edgeTiles, and serialize."""
+    # Round origin first so tile partitioning matches the serialized index origin verbatim.
+    origin_lat_q = round(origin_lat, 6) + 0.0
+    origin_lng_q = round(origin_lng, 6) + 0.0
+
     incident_tiles: dict[str, set[str]] = defaultdict(set)
     tile_edges: dict[str, list[GraphEdge]] = defaultdict(list)
 
     for edge in edges:
         u_lat, u_lng, _ = nodes[edge.u]
-        tid = tile_id_for_coord(u_lat, u_lng, origin_lat, origin_lng)
+        tid = tile_id_for_coord(u_lat, u_lng, origin_lat_q, origin_lng_q)
         tile_edges[tid].append(edge)
         incident_tiles[edge.u].add(tid)
         incident_tiles[edge.v].add(tid)
@@ -85,21 +90,13 @@ def assemble_and_write_tiles(
             )
 
         rounded_edges = tuple(
-            GraphEdge(
-                id=e.id,
-                u=e.u,
-                v=e.v,
+            replace(
+                e,
                 len=round(e.len, 2) + 0.0,
-                name=e.name,
-                sw=e.sw,
                 g_fwd=round(e.g_fwd, 2) + 0.0,
                 max_g=round(e.max_g, 2) + 0.0,
                 climb_fwd=round(e.climb_fwd, 2) + 0.0,
                 climb_rev=round(e.climb_rev, 2) + 0.0,
-                stairs=e.stairs,
-                aps=e.aps,
-                trail=e.trail,
-                laneway=e.laneway,
                 pts=_round_pts(e.pts),
             )
             for e in edges_in_tile
@@ -120,7 +117,7 @@ def assemble_and_write_tiles(
 
     index = TileIndex(
         version=f"{source_updated}+{build_date}",
-        origin={"lat": round(origin_lat, 6) + 0.0, "lng": round(origin_lng, 6) + 0.0},
+        origin={"lat": origin_lat_q, "lng": origin_lng_q},
         tile_size_deg={"lat": TILE_LAT_DEG, "lng": TILE_LNG_DEG},
         tiles=index_entries,
     )

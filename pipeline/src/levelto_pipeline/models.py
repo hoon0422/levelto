@@ -22,6 +22,30 @@ _WGS84_TO_MTM10 = Transformer.from_crs("EPSG:4326", "EPSG:2952", always_xy=True)
 _MTM10_TO_WGS84 = Transformer.from_crs("EPSG:2952", "EPSG:4326", always_xy=True)
 
 
+def wgs84_to_mtm10(lat: float, lng: float) -> tuple[float, float]:
+    """Project WGS84 (lat, lng) into MTM Zone 10 (EPSG:2952) meters (x, y)."""
+    x, y = _WGS84_TO_MTM10.transform(lng, lat)
+    return float(x), float(y)
+
+
+def mtm10_to_wgs84(x: float, y: float) -> Coord:
+    """Inverse-project MTM Zone 10 (EPSG:2952) meters (x, y) into WGS84 (lat, lng)."""
+    lng, lat = _MTM10_TO_WGS84.transform(x, y)
+    return float(lat), float(lng)
+
+
+def coords_wgs84_to_mtm10(coords: Sequence[Coord]) -> tuple[list[float], list[float]]:
+    """Batch-project WGS84 (lat, lng) sequence into MTM10 (xs, ys)."""
+    xs, ys = _WGS84_TO_MTM10.transform([c[1] for c in coords], [c[0] for c in coords])
+    return [float(x) for x in xs], [float(y) for y in ys]
+
+
+def coords_mtm10_to_wgs84(xs: Sequence[float], ys: Sequence[float]) -> list[Coord]:
+    """Batch-inverse-project MTM10 (xs, ys) into WGS84 (lat, lng) coordinates."""
+    lngs, lats = _MTM10_TO_WGS84.transform(xs, ys)
+    return [(float(lat), float(lng)) for lat, lng in zip(lats, lngs, strict=True)]
+
+
 @dataclass(frozen=True)
 class BBox:
     """Geographic bounding box in WGS84 degrees."""

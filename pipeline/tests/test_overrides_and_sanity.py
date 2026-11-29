@@ -41,6 +41,8 @@ def test_override_validation_rejects_object_id_empty_spatial_and_google_sources(
         "Google Street View 2025",
         "Google Photorealistic 3D Tiles",
         "StreetView inspection",
+        "GSV snapshot",
+        "Street-View check",
     ):
         with pytest.raises(ValidationError):
             OverrideRule(

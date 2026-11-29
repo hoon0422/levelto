@@ -311,3 +311,29 @@ def test_partial_bridge_segment_interpolates_bridge_portion_without_endpoint_cli
     assert abs(edges["partial_seg"].g_fwd) < 1.0
     assert edges["partial_seg"].max_g < 2.0
     assert edges["overshoot_seg"].max_g < 2.0
+    assert result.report is not None
+    assert "partial_seg" in {e.edge_id for e in result.report.bridge_cluster_audit}
+
+
+def test_open_man_made_bridge_way_is_still_matched() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.388, max_lat=43.672, max_lng=-79.383)
+    open_bridge = RawOsmWay(
+        osm_id="b_open_mm",
+        coords=((43.670000, -79.386000), (43.670000, -79.384760)),
+        tags={"bridge": "yes", "man_made": "bridge"},
+    )
+    seg = RawPedestrianSegment(
+        object_id="mm_seg",
+        coords=((43.670000, -79.386000), (43.670000, -79.385380)),
+    )
+    bundle = RawDatasetBundle(pedestrian_segments=(seg,), osm_bridges=(open_bridge,))
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(_valley_dtm_z),
+        build_date="2026-11-28",
+    )
+
+    tile = result.tiles["r0_c0"]
+    assert tile.nodes[tile.edges[0].v].z == pytest.approx(100.0, abs=0.2)

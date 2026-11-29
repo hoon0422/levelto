@@ -8,8 +8,6 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from shapely.geometry import Point
-
 from levelto_pipeline.graph.attributes import (
     build_aps_px_set,
     build_centreline_index,
@@ -26,7 +24,12 @@ from levelto_pipeline.graph.bridges import (
     interpolate_bridge_z,
     match_partial_bridge,
 )
-from levelto_pipeline.graph.geometry import compute_grade_metrics, sample_polyline_points, to_mtm10
+from levelto_pipeline.graph.geometry import (
+    GradeMetrics,
+    compute_grade_metrics,
+    grade_pct,
+    sample_polyline_points,
+)
 from levelto_pipeline.graph.overrides import OverrideRule, apply_overrides
 from levelto_pipeline.graph.sanity import generate_sanity_report
 from levelto_pipeline.graph.stairs import build_stairs_index
@@ -135,7 +138,7 @@ def build_tiles(
 
     # Compute raw DTM metrics first and snapshot pre-bridge values for audit.
     pre_bridge_by_edge: dict[str, PreBridgeMetrics] = {}
-    initial_metrics: list[tuple[float, float, float, float, float, float]] = []
+    initial_metrics: list[GradeMetrics] = []
     for seg, (_, distances), (start, end) in zip(
         working_segments, seg_samples, seg_slices, strict=True
     ):
@@ -148,28 +151,37 @@ def build_tiles(
             seg.length_m,
         )
         initial_metrics.append(metrics)
-        node_z_map.setdefault(seg.u_id, metrics[4])
-        node_z_map.setdefault(seg.v_id, metrics[5])
+        node_z_map.setdefault(seg.u_id, metrics.z_u)
+        node_z_map.setdefault(seg.v_id, metrics.z_v)
         if seg.matched_bridge_id is not None or seg.edge_id in partial_bridge_by_edge:
             pre_bridge_by_edge[seg.edge_id] = PreBridgeMetrics(
-                g_fwd=metrics[0],
-                max_g=metrics[1],
-                climb_fwd=metrics[2],
-                climb_rev=metrics[3],
-                z_u=metrics[4],
-                z_v=metrics[5],
+                g_fwd=metrics.g_fwd,
+                max_g=metrics.max_g,
+                climb_fwd=metrics.climb_fwd,
+                climb_rev=metrics.climb_rev,
+                z_u=metrics.z_u,
+                z_v=metrics.z_v,
             )
 
-    # Interpolate bridge-matched nodes (<= 4m) without altering non-bridge ground nodes.
+    # Track non-bridge incident edges per node so partial bridges never hijack shared ground nodes.
+    non_bridge_incident: set[str] = set()
+    for seg in working_segments:
+        if seg.matched_bridge_id is None and seg.edge_id not in partial_bridge_by_edge:
+            non_bridge_incident.add(seg.u_id)
+            non_bridge_incident.add(seg.v_id)
+
     bridge_matched_nodes: dict[str, tuple[float, BridgeFeature]] = {}
     for seg in working_segments:
+        is_full_bridge = seg.matched_bridge_id is not None
         eff_bid = seg.matched_bridge_id or partial_bridge_by_edge.get(seg.edge_id)
         if eff_bid is None or eff_bid not in bridge_endpoints_z:
             continue
         bridge = bridge_index.by_id[eff_bid]
         for nid in (seg.u_id, seg.v_id):
+            if not is_full_bridge and nid in non_bridge_incident:
+                continue
             node = cluster_nodes[nid]
-            dist = float(Point(to_mtm10(node.lat, node.lng)).distance(bridge.line_mtm))
+            dist = bridge.distance_to_coord((node.lat, node.lng))
             if dist <= BRIDGE_BUFFER_M:
                 existing = bridge_matched_nodes.get(nid)
                 if existing is None or dist < existing[0]:
@@ -191,27 +203,31 @@ def build_tiles(
             raw_samples = all_elevations[start:end]
             adjusted_samples: list[float | None] = [
                 interpolate_bridge_z(bridge, z_s, z_e, pt)
-                if float(Point(to_mtm10(*pt)).distance(bridge.line_mtm)) <= BRIDGE_BUFFER_M
+                if bridge.distance_to_coord(pt) <= BRIDGE_BUFFER_M
                 else raw_z
                 for pt, raw_z in zip(sample_pts, raw_samples, strict=True)
             ]
-            g_fwd, max_g, climb_fwd, climb_rev, _, _ = compute_grade_metrics(
+            computed = compute_grade_metrics(
                 adjusted_samples,
                 distances,
                 node_z_map[seg.u_id],
                 node_z_map[seg.v_id],
                 seg.length_m,
             )
+            g_fwd, max_g, climb_fwd, climb_rev = (
+                computed.g_fwd,
+                computed.max_g,
+                computed.climb_fwd,
+                computed.climb_rev,
+            )
         else:
             z_u_curr = node_z_map[seg.u_id]
             z_v_curr = node_z_map[seg.v_id]
-            if abs(z_u_curr - initial[4]) > 1e-6 or abs(z_v_curr - initial[5]) > 1e-6:
-                g_fwd = (
-                    ((z_v_curr - z_u_curr) / seg.length_m) * 100.0 if seg.length_m > 1e-6 else 0.0
-                )
-                max_g, climb_fwd, climb_rev = initial[1], initial[2], initial[3]
+            if abs(z_u_curr - initial.z_u) > 1e-6 or abs(z_v_curr - initial.z_v) > 1e-6:
+                g_fwd = grade_pct(z_u_curr, z_v_curr, seg.length_m)
             else:
-                g_fwd, max_g, climb_fwd, climb_rev = initial[0], initial[1], initial[2], initial[3]
+                g_fwd = initial.g_fwd
+            max_g, climb_fwd, climb_rev = initial.max_g, initial.climb_fwd, initial.climb_rev
 
         seg_px = parse_px_int(seg.px)
         is_aps = seg.sw == "crosswalk" and seg_px is not None and seg_px in aps_px_set
@@ -252,6 +268,7 @@ def build_tiles(
         node_z_map=node_z_map,
         bridge_index=bridge_index,
         pre_bridge_by_edge=pre_bridge_by_edge,
+        partial_bridge_by_edge=partial_bridge_by_edge,
         override_audits=override_audits,
         bridge_overridden_ids=bridge_overridden_ids,
     )

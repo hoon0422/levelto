@@ -1,39 +1,48 @@
-"""MTM Zone 10 (EPSG:2952) geometry, 5m sampling, and slope metric helpers."""
+"""MTM Zone 10 (EPSG:2952) geometry, 5m sampling, and Grade metric helpers."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from itertools import pairwise
 
-from pyproj import Transformer
 from shapely.geometry import LineString
 
-from levelto_pipeline.models import Coord
+from levelto_pipeline.models import (
+    Coord,
+    coords_mtm10_to_wgs84,
+    coords_wgs84_to_mtm10,
+    mtm10_to_wgs84,
+    wgs84_to_mtm10,
+)
 
-_TO_MTM10 = Transformer.from_crs("EPSG:4326", "EPSG:2952", always_xy=True)
-_FROM_MTM10 = Transformer.from_crs("EPSG:2952", "EPSG:4326", always_xy=True)
+to_mtm10 = wgs84_to_mtm10
+from_mtm10 = mtm10_to_wgs84
 
 
-def to_mtm10(lat: float, lng: float) -> tuple[float, float]:
-    """Project WGS84 (lat, lng) into MTM Zone 10 (EPSG:2952) meters (x, y)."""
-    x, y = _TO_MTM10.transform(lng, lat)
-    return float(x), float(y)
+@dataclass(frozen=True)
+class GradeMetrics:
+    """Computed Grade, Peak Grade, cumulative climb/descent, and resolved endpoint elevations."""
+
+    g_fwd: float
+    max_g: float
+    climb_fwd: float
+    climb_rev: float
+    z_u: float
+    z_v: float
 
 
-def from_mtm10(x: float, y: float) -> Coord:
-    """Inverse-project MTM Zone 10 (EPSG:2952) meters (x, y) into WGS84 (lat, lng)."""
-    lng, lat = _FROM_MTM10.transform(x, y)
-    return float(lat), float(lng)
+def grade_pct(z_u: float, z_v: float, length_m: float) -> float:
+    """Compute signed average Grade (%) from z_u to z_v over length_m."""
+    return ((z_v - z_u) / length_m) * 100.0 if length_m > 1e-6 else 0.0
 
 
 def coords_to_mtm10_linestring(coords: Sequence[Coord]) -> LineString:
     """Build an EPSG:2952 LineString from WGS84 (lat, lng) coordinates."""
     if len(coords) < 2:
         raise ValueError("Polyline requires at least 2 coordinates")
-    lats = [c[0] for c in coords]
-    lngs = [c[1] for c in coords]
-    xs, ys = _TO_MTM10.transform(lngs, lats)
+    xs, ys = coords_wgs84_to_mtm10(coords)
     return LineString(list(zip(xs, ys, strict=True)))
 
 
@@ -55,10 +64,7 @@ def sample_polyline_points(
     distances.append(total_len)
 
     sample_xy = [line_mtm.interpolate(dist) for dist in distances]
-    xs = [pt.x for pt in sample_xy]
-    ys = [pt.y for pt in sample_xy]
-    lngs, lats = _FROM_MTM10.transform(xs, ys)
-    coords = [(float(lat), float(lng)) for lat, lng in zip(lats, lngs, strict=True)]
+    coords = coords_mtm10_to_wgs84([pt.x for pt in sample_xy], [pt.y for pt in sample_xy])
     return coords, distances
 
 
@@ -102,8 +108,8 @@ def compute_grade_metrics(
     z_u: float | None,
     z_v: float | None,
     length_m: float,
-) -> tuple[float, float, float, float, float, float]:
-    """Compute (g_fwd, max_g, climb_fwd, climb_rev, resolved_z_u, resolved_z_v) from 5m samples."""
+) -> GradeMetrics:
+    """Compute GradeMetrics from 5m DTM samples and optional override endpoint elevations."""
     merged = list(sample_z)
     if merged and z_u is not None and math.isfinite(z_u):
         merged[0] = float(z_u)
@@ -114,7 +120,7 @@ def compute_grade_metrics(
     resolved_u = filled[0] if filled else 0.0
     resolved_v = filled[-1] if filled else 0.0
 
-    g_fwd = ((resolved_v - resolved_u) / length_m) * 100.0 if length_m > 1e-6 else 0.0
+    g_fwd = grade_pct(resolved_u, resolved_v, length_m)
     max_g = 0.0
     climb_fwd = 0.0
     climb_rev = 0.0
@@ -132,7 +138,14 @@ def compute_grade_metrics(
         else:
             climb_rev += -dz
 
-    return g_fwd, max_g, climb_fwd, climb_rev, resolved_u, resolved_v
+    return GradeMetrics(
+        g_fwd=g_fwd,
+        max_g=max_g,
+        climb_fwd=climb_fwd,
+        climb_rev=climb_rev,
+        z_u=resolved_u,
+        z_v=resolved_v,
+    )
 
 
 def axial_bearing_deg(p0_xy: tuple[float, float], p1_xy: tuple[float, float]) -> float:
@@ -141,8 +154,7 @@ def axial_bearing_deg(p0_xy: tuple[float, float], p1_xy: tuple[float, float]) ->
     dy = p1_xy[1] - p0_xy[1]
     if abs(dx) < 1e-12 and abs(dy) < 1e-12:
         return 0.0
-    angle = math.degrees(math.atan2(dx, dy)) % 180.0
-    return angle
+    return math.degrees(math.atan2(dx, dy)) % 180.0
 
 
 def axial_angle_diff_deg(b1: float, b2: float) -> float:

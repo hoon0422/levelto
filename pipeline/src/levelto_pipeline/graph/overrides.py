@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -15,13 +15,14 @@ from levelto_pipeline.graph.geometry import (
     axial_angle_diff_deg,
     axial_bearing_deg,
     from_mtm10,
+    grade_pct,
     to_mtm10,
 )
 from levelto_pipeline.graph.topology import WorkingSegment
 from levelto_pipeline.models import GraphEdge
 
 _FORBIDDEN_SOURCE_PATTERN = re.compile(
-    r"google\s*(street\s*view|maps|earth)|street\s*view|streetview|photorealistic|3d\s*tiles",
+    r"\bgsv\b|google\s*(street[\s_-]*view|maps|earth)|street[\s_-]*view|streetview|photorealistic|3d\s*tiles",
     re.IGNORECASE,
 )
 
@@ -163,7 +164,16 @@ def _matches_rule(
 
     if matcher.bbox is not None:
         min_lat, min_lng, max_lat, max_lng = matcher.bbox
-        if not (min_lat <= mid_lat <= max_lat and min_lng <= mid_lng <= max_lng):
+        mid_in = min_lat <= mid_lat <= max_lat and min_lng <= mid_lng <= max_lng
+        u_lat, u_lng = edge.pts[0]
+        v_lat, v_lng = edge.pts[-1]
+        ends_in = (
+            min_lat <= u_lat <= max_lat
+            and min_lng <= u_lng <= max_lng
+            and min_lat <= v_lat <= max_lat
+            and min_lng <= v_lng <= max_lng
+        )
+        if not (mid_in or ends_in):
             return False
 
     if matcher.center_lat is not None and matcher.center_lng is not None:
@@ -198,6 +208,8 @@ def apply_overrides(
     updated_edges = list(edges)
     audits: list[OverrideAuditEntry] = []
     bridge_overridden_ids: set[str] = set()
+    modified_nodes: set[str] = set()
+    explicit_g_fwd_ids: set[str] = set()
 
     for rule in rules:
         matched_ids: list[str] = []
@@ -209,37 +221,29 @@ def apply_overrides(
 
             if patch.z_u is not None:
                 node_z_map[edge.u] = float(patch.z_u)
+                modified_nodes.add(edge.u)
             if patch.z_v is not None:
                 node_z_map[edge.v] = float(patch.z_v)
+                modified_nodes.add(edge.v)
 
-            new_z_u = node_z_map[edge.u]
-            new_z_v = node_z_map[edge.v]
             if patch.g_fwd is not None:
                 new_g_fwd = float(patch.g_fwd)
+                explicit_g_fwd_ids.add(edge.id)
             elif patch.z_u is not None or patch.z_v is not None:
-                new_g_fwd = ((new_z_v - new_z_u) / edge.len) * 100.0 if edge.len > 1e-6 else 0.0
+                new_g_fwd = grade_pct(node_z_map[edge.u], node_z_map[edge.v], edge.len)
             else:
                 new_g_fwd = edge.g_fwd
 
             if patch.bridge_override:
                 bridge_overridden_ids.add(edge.id)
 
-            updated_edges[idx] = GraphEdge(
-                id=edge.id,
-                u=edge.u,
-                v=edge.v,
-                len=edge.len,
-                name=edge.name,
-                sw=edge.sw,
+            updated_edges[idx] = replace(
+                edge,
                 g_fwd=new_g_fwd,
                 max_g=float(patch.max_g) if patch.max_g is not None else edge.max_g,
                 climb_fwd=float(patch.climb_fwd) if patch.climb_fwd is not None else edge.climb_fwd,
                 climb_rev=float(patch.climb_rev) if patch.climb_rev is not None else edge.climb_rev,
                 stairs=patch.stairs if patch.stairs is not None else edge.stairs,
-                aps=edge.aps,
-                trail=edge.trail,
-                laneway=edge.laneway,
-                pts=edge.pts,
             )
 
         audits.append(
@@ -252,5 +256,16 @@ def apply_overrides(
                 source=rule.source,
             )
         )
+
+    # Keep Grade consistent on neighboring edges whose endpoint node z changed without g_fwd patch.
+    if modified_nodes:
+        for idx, edge in enumerate(updated_edges):
+            if edge.id in explicit_g_fwd_ids:
+                continue
+            if edge.u in modified_nodes or edge.v in modified_nodes:
+                updated_edges[idx] = replace(
+                    edge,
+                    g_fwd=grade_pct(node_z_map[edge.u], node_z_map[edge.v], edge.len),
+                )
 
     return updated_edges, audits, bridge_overridden_ids

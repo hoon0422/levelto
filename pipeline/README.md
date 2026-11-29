@@ -18,7 +18,7 @@ Options:
 
 - `--bbox min_lat,min_lng,max_lat,max_lng` (repeatable; defaults to Bloor-Yonge `43.6709, -79.3857` and High Park `43.6537, -79.4667` at ~2km radius)
 - `--overrides path/to/overrides.json` (optional declarative spatial + bearing overrides with open-license `source`)
-- `--report-out pipeline/raw/sanity-report.json` (default output sits outside `public/data/tiles/` so `upload_tiles.py` uploads tiles only)
+- `--report-out raw/sanity-report.json` (when running with `--directory pipeline`; defaults to `pipeline/raw/sanity-report.json` outside `public/data/tiles/` so `upload_tiles.py` uploads tiles only)
 - `--force-refresh` / `--skip-fetch` / `--dtm-uri <uri>`
 
 ## Checks

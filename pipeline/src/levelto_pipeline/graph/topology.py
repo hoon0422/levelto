@@ -48,7 +48,6 @@ class WorkingSegment:
     u_id: str
     v_id: str
     sw: SidewalkType
-    name: str
     trail: bool
     laneway: bool
     px: int | float | str | None
@@ -80,14 +79,23 @@ def _split_segment_with_nodes(
     nodes: dict[str, ClusterNode],
     split_specs: Sequence[tuple[float, ClusterNode]],
 ) -> list[WorkingSegment]:
-    """Split a segment at sorted (distance_m, split_node) points along u -> v."""
-    if not split_specs:
+    """Split a segment at re-projected (distance_m, split_node) points along u -> v."""
+    reprojected: list[tuple[float, ClusterNode]] = []
+    for _, sn in split_specs:
+        if sn.node_id in (seg.u_id, seg.v_id):
+            continue
+        proj = float(seg.line_mtm.project(Point(to_mtm10(sn.lat, sn.lng))))
+        if ENDPOINT_SNAP_TOL_M < proj < seg.length_m - ENDPOINT_SNAP_TOL_M:
+            reprojected.append((proj, sn))
+
+    if not reprojected:
         return [seg]
+    reprojected.sort(key=lambda item: item[0])
 
     vertex_dists = _vertex_cumulative_distances(seg.line_mtm)
     breakpoints: list[tuple[float, ClusterNode]] = [
         (0.0, nodes[seg.u_id]),
-        *split_specs,
+        *reprojected,
         (seg.length_m, nodes[seg.v_id]),
     ]
 
@@ -124,7 +132,6 @@ def _split_segment_with_nodes(
             u_id=u_id,
             v_id=v_id,
             sw=seg.sw,
-            name=seg.name,
             trail=seg.trail,
             laneway=seg.laneway,
             px=seg.px,
@@ -201,7 +208,6 @@ def build_topology(
                 u_id=u_node.node_id,
                 v_id=v_node.node_id,
                 sw=sw,
-                name="crosswalk" if sw == "crosswalk" else "path",
                 trail=raw_seg.road_type.strip().lower() == "trail",
                 laneway=raw_seg.road_type.strip().lower() == "laneway",
                 px=raw_seg.px,
@@ -254,9 +260,12 @@ def build_topology(
             target = working[best_target]
             proj_dist = float(target.line_mtm.project(pt_mtm))
             if proj_dist <= ENDPOINT_SNAP_TOL_M:
-                endpoint_remaps[(seg_idx, is_u)] = nodes[target.u_id]
+                # Break ties on facing dead-ends so only one remaps onto the other (never swap).
+                if degree[target.u_id] > 1 or nid > target.u_id:
+                    endpoint_remaps[(seg_idx, is_u)] = nodes[target.u_id]
             elif proj_dist >= target.length_m - ENDPOINT_SNAP_TOL_M:
-                endpoint_remaps[(seg_idx, is_u)] = nodes[target.v_id]
+                if degree[target.v_id] > 1 or nid > target.v_id:
+                    endpoint_remaps[(seg_idx, is_u)] = nodes[target.v_id]
             else:
                 pending_interior_hits[best_target].append((proj_dist, seg_idx, is_u))
 
@@ -327,7 +336,6 @@ def build_topology(
                 u_id=u_id,
                 v_id=v_id,
                 sw=seg.sw,
-                name=seg.name,
                 trail=seg.trail,
                 laneway=seg.laneway,
                 px=seg.px,

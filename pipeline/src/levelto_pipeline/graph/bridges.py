@@ -36,16 +36,18 @@ class BridgeFeature:
     name: str
     line_mtm: LineString
     length_m: float
-    start_coord: Coord
-    end_coord: Coord
     start_xy: tuple[float, float]
     end_xy: tuple[float, float]
     chord_bearing: float
 
+    def distance_to_coord(self, coord: Coord) -> float:
+        """MTM10 distance in meters from a WGS84 coordinate to this bridge centerline."""
+        return float(Point(to_mtm10(coord[0], coord[1])).distance(self.line_mtm))
+
 
 @dataclass(frozen=True)
 class PreBridgeMetrics:
-    """DTM elevation and slope metrics recorded before bridge deck interpolation."""
+    """DTM elevation and Grade metrics recorded before bridge deck interpolation."""
 
     g_fwd: float
     max_g: float
@@ -74,7 +76,7 @@ class BridgeIndex:
 
 
 def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
-    """Filter OSM bridge centerlines (excluding area polygons) and build MTM10 spatial index."""
+    """Filter OSM bridge centerlines (excluding closed area polygons) and build spatial index."""
     features: list[BridgeFeature] = []
     for way in osm_bridges:
         bridge_tag = way.tags.get("bridge", "").strip().lower()
@@ -82,11 +84,7 @@ def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
             continue
         if way.tags.get("area", "").strip().lower() == "yes":
             continue
-        if way.tags.get("man_made", "").strip().lower() == "bridge":
-            continue
-        if len(way.coords) < 2:
-            continue
-        if way.coords[0] == way.coords[-1]:
+        if len(way.coords) < 2 or way.coords[0] == way.coords[-1]:
             continue
         line_mtm = coords_to_mtm10_linestring(way.coords)
         length_m = float(line_mtm.length)
@@ -102,8 +100,6 @@ def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
                 name=way.tags.get("name", "").strip(),
                 line_mtm=line_mtm,
                 length_m=length_m,
-                start_coord=way.coords[0],
-                end_coord=way.coords[-1],
                 start_xy=start_xy,
                 end_xy=end_xy,
                 chord_bearing=axial_bearing_deg(start_xy, end_xy),
@@ -137,29 +133,38 @@ def _local_bridge_bearing(bridge: BridgeFeature, seg_mtm: LineString) -> float:
     return axial_bearing_deg((q_u.x, q_u.y), (q_v.x, q_v.y))
 
 
-def match_segment_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str | None:
-    """Return matching OSM bridge osm_id iff >= 80% of 2m samples <= 4m and angle <= 20 deg."""
+def _iter_aligned_bridge_samples(
+    line_mtm: LineString,
+    bridge_index: BridgeIndex,
+) -> list[tuple[BridgeFeature, list[float]]]:
     if not bridge_index.features or line_mtm.length <= 0.01:
-        return None
+        return []
     candidates = bridge_index.query_near(line_mtm, BRIDGE_BUFFER_M)
     if not candidates:
-        return None
+        return []
 
     sample_pts = _sample_mtm10_points(line_mtm, BRIDGE_SAMPLE_STEP_M)
     p0 = (float(line_mtm.coords[0][0]), float(line_mtm.coords[0][1]))
     p1 = (float(line_mtm.coords[-1][0]), float(line_mtm.coords[-1][1]))
     seg_bearing = axial_bearing_deg(p0, p1)
 
-    best_score: tuple[float, float] | None = None
-    best_id: str | None = None
-
+    aligned: list[tuple[BridgeFeature, list[float]]] = []
     for bridge in candidates:
         bridge_bearing = _local_bridge_bearing(bridge, line_mtm)
         if axial_angle_diff_deg(seg_bearing, bridge_bearing) > BRIDGE_MAX_ANGLE_DIFF_DEG:
             continue
         dists = [float(pt.distance(bridge.line_mtm)) for pt in sample_pts]
+        aligned.append((bridge, dists))
+    return aligned
+
+
+def match_segment_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str | None:
+    """Return matching OSM bridge osm_id iff >= 80% of 2m samples <= 4m and angle <= 20 deg."""
+    best_score: tuple[float, float] | None = None
+    best_id: str | None = None
+    for bridge, dists in _iter_aligned_bridge_samples(line_mtm, bridge_index):
         inside = sum(1 for d in dists if d <= BRIDGE_BUFFER_M)
-        frac = inside / len(sample_pts)
+        frac = inside / len(dists)
         if frac < BRIDGE_MIN_FRACTION:
             continue
         mean_dist = sum(dists) / len(dists)
@@ -167,34 +172,19 @@ def match_segment_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str
         if best_score is None or score > best_score:
             best_score = score
             best_id = bridge.osm_id
-
     return best_id
 
 
 def match_partial_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str | None:
-    """Match long segments overlapping a parallel bridge partially without full isolation."""
-    if not bridge_index.features or line_mtm.length < BRIDGE_PARTIAL_MIN_OVERLAP_M:
+    """Match long segments overlapping a parallel bridge partially for sample smoothing."""
+    if line_mtm.length < BRIDGE_PARTIAL_MIN_OVERLAP_M:
         return None
-    candidates = bridge_index.query_near(line_mtm, BRIDGE_BUFFER_M)
-    if not candidates:
-        return None
-
-    sample_pts = _sample_mtm10_points(line_mtm, BRIDGE_SAMPLE_STEP_M)
-    p0 = (float(line_mtm.coords[0][0]), float(line_mtm.coords[0][1]))
-    p1 = (float(line_mtm.coords[-1][0]), float(line_mtm.coords[-1][1]))
-    seg_bearing = axial_bearing_deg(p0, p1)
-
     best_score: tuple[int, float] | None = None
     best_id: str | None = None
-
-    for bridge in candidates:
-        bridge_bearing = _local_bridge_bearing(bridge, line_mtm)
-        if axial_angle_diff_deg(seg_bearing, bridge_bearing) > BRIDGE_MAX_ANGLE_DIFF_DEG:
-            continue
-        dists = [float(pt.distance(bridge.line_mtm)) for pt in sample_pts]
+    for bridge, dists in _iter_aligned_bridge_samples(line_mtm, bridge_index):
         inside_dists = [d for d in dists if d <= BRIDGE_BUFFER_M]
         inside = len(inside_dists)
-        frac = inside / len(sample_pts)
+        frac = inside / len(dists)
         if inside < BRIDGE_PARTIAL_MIN_SAMPLES:
             continue
         if frac < BRIDGE_PARTIAL_MIN_FRACTION:
@@ -206,7 +196,6 @@ def match_partial_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str
         if best_score is None or score > best_score:
             best_score = score
             best_id = bridge.osm_id
-
     return best_id
 
 

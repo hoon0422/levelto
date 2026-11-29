@@ -101,3 +101,27 @@ def test_dead_end_beyond_1m_threshold_does_not_split() -> None:
     edges = {e.id: e for e in result.tiles["r0_c0"].edges}
     assert set(edges.keys()) == {"50", "51"}
     assert edges["51"].u not in {edges["50"].u, edges["50"].v}
+
+
+def test_facing_dead_ends_within_1m_connect_once_instead_of_swapping() -> None:
+    bbox = BBox(min_lat=43.668, min_lng=-79.390, max_lat=43.673, max_lng=-79.382)
+    west_seg = RawPedestrianSegment(
+        object_id="w_face",
+        coords=((43.670000, -79.386000), (43.670000, -79.385000)),
+    )
+    # Gap of ~0.56m east between free dead-ends (endpoint-to-endpoint projection within 0.05m)
+    east_seg = RawPedestrianSegment(
+        object_id="e_face",
+        coords=((43.670005, -79.385000), (43.670100, -79.385000)),
+    )
+    bundle = RawDatasetBundle(pedestrian_segments=(west_seg, east_seg))
+
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(lambda _lat, _lng: 100.0),
+        build_date="2026-11-28",
+    )
+
+    edges = {e.id: e for e in result.tiles["r0_c0"].edges}
+    assert edges["w_face"].v == edges["e_face"].u

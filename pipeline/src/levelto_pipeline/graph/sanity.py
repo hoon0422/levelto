@@ -197,6 +197,7 @@ def generate_sanity_report(
     node_z_map: dict[str, float],
     bridge_index: BridgeIndex,
     pre_bridge_by_edge: dict[str, PreBridgeMetrics],
+    partial_bridge_by_edge: dict[str, str] | None = None,
     override_audits: Sequence[OverrideAuditEntry],
     bridge_overridden_ids: set[str],
 ) -> SanityCheckReport:
@@ -263,10 +264,13 @@ def generate_sanity_report(
                 )
             )
 
-        # Category 3: Full bridge cluster audit (pre vs post interpolation)
-        if seg.matched_bridge_id is not None:
-            bridge = bridge_index.by_id.get(seg.matched_bridge_id)
-            bridge_name = (bridge.name or bridge.osm_id) if bridge else seg.matched_bridge_id
+        # Category 3: Full bridge cluster audit (pre vs post interpolation, incl. partial spans)
+        audit_bridge_id = seg.matched_bridge_id or (
+            partial_bridge_by_edge.get(edge.id) if partial_bridge_by_edge else None
+        )
+        if audit_bridge_id is not None:
+            bridge = bridge_index.by_id.get(audit_bridge_id)
+            bridge_name = (bridge.name or bridge.osm_id) if bridge else audit_bridge_id
             span_m = bridge.length_m if bridge else None
             bridge_audit.append(
                 _make_entry(
@@ -274,7 +278,11 @@ def generate_sanity_report(
                     seg,
                     edge,
                     node_z_map,
-                    ["bridge-matched segment audit"],
+                    [
+                        "bridge-matched segment audit"
+                        if seg.matched_bridge_id is not None
+                        else "partial bridge-matched segment audit"
+                    ],
                     pre_bridge=pre_bridge_by_edge.get(edge.id),
                     nearest_bridge_name=bridge_name,
                     nearest_bridge_dist_m=0.0,
@@ -282,7 +290,7 @@ def generate_sanity_report(
                     bridge_override=has_override,
                 )
             )
-        else:
+        if seg.matched_bridge_id is None:
             # Category 4: Unmatched steep edges within 25m of any OSM bridge=*
             near_bridges = bridge_index.query_near(seg.line_mtm, NEAR_BRIDGE_SEARCH_M)
             if near_bridges and (
