@@ -106,11 +106,13 @@ export function AppShell() {
   // peek (PM4a) with the pin visible above.
   const heroUrl = details?.status === "ready" && details.place.photo ? details.photoUrl : null;
   const placeHero = view === "place" && sheetMode === "full" && Boolean(heroUrl);
-  const sheetHeight = placeHero
-    ? "max-md:max-h-[calc(100dvh-238px)]"
-    : view === "place" && sheetMode === "half"
-      ? "max-md:max-h-[40dvh]"
-      : SHEET_HEIGHT[sheetMode];
+  // The full height of a place does not wait for the photo, so the sheet does not jump when it arrives.
+  const sheetHeight =
+    view === "place" && sheetMode === "full"
+      ? "max-md:max-h-[calc(100dvh-238px)]"
+      : view === "place" && sheetMode === "half"
+        ? "max-md:max-h-[40dvh]"
+        : SHEET_HEIGHT[sheetMode];
   const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
 
   return (
