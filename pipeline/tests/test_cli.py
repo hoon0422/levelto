@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from levelto_pipeline import (
     BBox,
     CallableElevationSampler,
@@ -10,6 +12,7 @@ from levelto_pipeline import (
 from levelto_pipeline.cli import (
     PILOT_BLOOR_YONGE_BBOX,
     PILOT_HIGH_PARK_BBOX,
+    TORONTO_CITYWIDE_BBOX,
     build_parser,
     run_cli,
 )
@@ -154,3 +157,55 @@ def test_cli_accepts_multiple_bbox_flags_and_overrides_file(tmp_path: Path) -> N
     assert result.report.override_audit[0].match_count == 1
     tile = next(iter(result.tiles.values()))
     assert tile.edges[0].g_fwd == 4.0
+
+
+def test_cli_citywide_selects_toronto_bbox_and_rejects_bbox_combination(tmp_path: Path) -> None:
+    captured_bboxes: list[BBox] = []
+    out_dir = tmp_path / "tiles"
+    raw_dir = tmp_path / "raw"
+    report_out = tmp_path / "report.json"
+
+    def fake_fetcher(bboxes: list[BBox], **_kwargs: object) -> RawSourcePaths:
+        captured_bboxes.extend(bboxes)
+        return RawSourcePaths(
+            pedestrian_network=tmp_path / "ped.gpkg",
+            centreline=tmp_path / "cl.gpkg",
+            traffic_signals=tmp_path / "sig.csv",
+            osm_json=tmp_path / "osm.json",
+            source_updated="2026-11-28",
+        )
+
+    def fake_loader(_paths: RawSourcePaths, _bboxes: list[BBox]) -> RawDatasetBundle:
+        return RawDatasetBundle(
+            pedestrian_segments=(
+                RawPedestrianSegment(
+                    object_id="seg_city",
+                    coords=((43.650000, -79.380000), (43.650500, -79.380000)),
+                    sidewalk_description="Sidewalk on both sides",
+                ),
+            ),
+            source_updated="2026-11-28",
+        )
+
+    result = run_cli(
+        [
+            "--citywide",
+            "--raw-dir",
+            str(raw_dir),
+            "--out-dir",
+            str(out_dir),
+            "--report-out",
+            str(report_out),
+            "--dtm-uri",
+            "dummy.tif",
+        ],
+        source_fetcher=fake_fetcher,
+        bundle_loader=fake_loader,
+        sampler_factory=lambda _uris: CallableElevationSampler(lambda _lat, _lng: 100.0),
+    )
+
+    assert captured_bboxes == [TORONTO_CITYWIDE_BBOX]
+    assert result.index.origin == {"lat": 43.58, "lng": -79.64}
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["--citywide", "--bbox", "43.65,-79.47,43.66,-79.46"])

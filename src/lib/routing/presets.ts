@@ -1,9 +1,30 @@
 import type { DirectedEdge } from "./graph";
-import type { MobilityPresetId } from "./types";
+import type { MobilityPresetId, SlopeTier } from "./types";
+
+export const DEFAULT_GRADE_LIMIT_PCT = 10;
+
+export function resolveGradeLimitPct(gradeLimitPct?: number): number {
+  if (gradeLimitPct === undefined || !Number.isFinite(gradeLimitPct)) {
+    return DEFAULT_GRADE_LIMIT_PCT;
+  }
+  return Math.min(Math.max(0, gradeLimitPct), DEFAULT_GRADE_LIMIT_PCT);
+}
+
+export function classifySlopeTier(
+  gradePct: number,
+  gradeLimitPct: number = DEFAULT_GRADE_LIMIT_PCT,
+): SlopeTier {
+  const effectiveLimit = resolveGradeLimitPct(gradeLimitPct);
+  const absGrade = Math.abs(gradePct);
+  if (absGrade > effectiveLimit) return "inaccessible";
+  if (absGrade <= 2) return "flat";
+  if (absGrade <= 5) return "gentle";
+  if (absGrade <= 8) return "steep";
+  return "very_steep";
+}
 
 export interface MobilityPresetConfig {
   id: MobilityPresetId;
-  gradeLimitPct: number;
   flatnessWeight: number;
   stairPenaltySec: number;
   nonApsCrossingPenaltySec: number;
@@ -14,7 +35,6 @@ export interface MobilityPresetConfig {
 export const PRESETS: Record<MobilityPresetId, MobilityPresetConfig> = {
   manual: {
     id: "manual",
-    gradeLimitPct: 8.33,
     flatnessWeight: 2.2,
     stairPenaltySec: 600,
     nonApsCrossingPenaltySec: 0,
@@ -22,7 +42,6 @@ export const PRESETS: Record<MobilityPresetId, MobilityPresetConfig> = {
   },
   power: {
     id: "power",
-    gradeLimitPct: 12.5,
     flatnessWeight: 1.2,
     stairPenaltySec: 900,
     nonApsCrossingPenaltySec: 0,
@@ -30,7 +49,6 @@ export const PRESETS: Record<MobilityPresetId, MobilityPresetConfig> = {
   },
   mobility_aid: {
     id: "mobility_aid",
-    gradeLimitPct: 6.0,
     flatnessWeight: 1.8,
     stairPenaltySec: 360,
     nonApsCrossingPenaltySec: 20,
@@ -46,12 +64,14 @@ export function getSpeedMs(presetId: MobilityPresetId, gradePct: number): number
     if (gradePct >= 0) {
       if (gradePct <= 2) return 1.0;
       if (gradePct <= 5) return 0.75;
-      if (gradePct <= 8.33) return 0.45;
+      if (gradePct <= 8) return 0.45;
+      if (gradePct <= 10) return 0.3;
       return 0.25;
     }
     if (gradePct >= -2) return 1.0;
     if (gradePct >= -5) return 1.05;
-    if (gradePct >= -8.33) return 0.7;
+    if (gradePct >= -8) return 0.7;
+    if (gradePct >= -10) return 0.45;
     return 0.35;
   }
 
@@ -59,13 +79,13 @@ export function getSpeedMs(presetId: MobilityPresetId, gradePct: number): number
     if (gradePct >= 0) {
       if (gradePct <= 2) return 1.35;
       if (gradePct <= 5) return 1.15;
-      if (gradePct <= 8.33) return 0.9;
-      if (gradePct <= 12.5) return 0.65;
+      if (gradePct <= 8) return 0.9;
+      if (gradePct <= 10) return 0.65;
       return 0.4;
     }
     if (gradePct >= -5) return 1.35;
-    if (gradePct >= -8.33) return 1.15;
-    if (gradePct >= -12.5) return 0.9;
+    if (gradePct >= -8) return 1.15;
+    if (gradePct >= -10) return 0.9;
     return 0.4;
   }
 
@@ -73,12 +93,14 @@ export function getSpeedMs(presetId: MobilityPresetId, gradePct: number): number
   if (gradePct >= 0) {
     if (gradePct <= 2) return 0.85;
     if (gradePct <= 5) return 0.65;
-    if (gradePct <= 6) return 0.45;
+    if (gradePct <= 8) return 0.45;
+    if (gradePct <= 10) return 0.3;
     return 0.25;
   }
   if (gradePct >= -2) return 0.85;
   if (gradePct >= -5) return 0.75;
-  if (gradePct >= -6) return 0.55;
+  if (gradePct >= -8) return 0.55;
+  if (gradePct >= -10) return 0.35;
   return 0.25;
 }
 
@@ -88,9 +110,11 @@ export function getSpeedMs(presetId: MobilityPresetId, gradePct: number): number
 export function computeRecommendedEdgeCost(
   edge: DirectedEdge,
   preset: MobilityPresetConfig,
+  gradeLimitPct: number = DEFAULT_GRADE_LIMIT_PCT,
 ): number | null {
+  const effectiveLimit = resolveGradeLimitPct(gradeLimitPct);
   const absGrade = Math.abs(edge.gradePct);
-  if (absGrade > preset.gradeLimitPct) {
+  if (absGrade > effectiveLimit) {
     return null;
   }
 

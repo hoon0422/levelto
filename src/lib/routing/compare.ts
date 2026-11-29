@@ -14,7 +14,7 @@ import {
 } from "./compare-copy";
 import { polylineMidpoint } from "./geo";
 import { classifyDownhillSeverity, isNoSidewalkHazard, isNonApsCrosswalk } from "./hazards";
-import { PRESETS, type MobilityPresetConfig } from "./presets";
+import { resolveGradeLimitPct } from "./presets";
 import { routeWalk } from "./route-walk";
 import type {
   MobilityPresetId,
@@ -310,7 +310,8 @@ function buildNoSidewalkReason(divergedNoSw: WalkRouteSegment[]): RouteCompariso
 
 function buildOverGradeLimitReason(
   overGradeSegments: WalkRouteSegment[],
-  presetConfig: MobilityPresetConfig,
+  preset: MobilityPresetId,
+  gradeLimitPct: number,
 ): RouteComparisonReason {
   const { steepest, maxAbsGradePct, affectedDistanceM, streetNames } =
     summarizeSteepestSegments(overGradeSegments);
@@ -324,7 +325,8 @@ function buildOverGradeLimitReason(
     streetNames,
     location: steepest ? polylineMidpoint(steepest.points) : { lat: 0, lng: 0 },
     summary: formatOverGradeLimitSummary(
-      presetConfig,
+      preset,
+      gradeLimitPct,
       streetNames,
       maxAbsGradePct,
       overGradeSegments.length,
@@ -361,17 +363,17 @@ function buildUnroutableReferenceComparison(
   recommended: Extract<WalkRouteResult, { status: "UNROUTABLE_UNDER_PRESET" }>,
   shortest: Extract<WalkRouteResult, { status: "OK" }>,
   preset: MobilityPresetId,
+  gradeLimitPct: number,
 ): UnroutableReferenceComparison {
-  const presetConfig = PRESETS[preset];
   const overGradeSegments: WalkRouteSegment[] = [];
   const stairsSegments: WalkRouteSegment[] = [];
   const downhillSegments: WalkRouteSegment[] = [];
   const noSidewalkSegments: WalkRouteSegment[] = [];
 
   for (const seg of shortest.segments) {
-    if (Math.abs(seg.gradePct) > presetConfig.gradeLimitPct) overGradeSegments.push(seg);
+    if (Math.abs(seg.gradePct) > gradeLimitPct) overGradeSegments.push(seg);
     if (seg.flags.stairsSuspected) stairsSegments.push(seg);
-    if (classifyDownhillSeverity(seg.gradePct, presetConfig.gradeLimitPct) !== null) {
+    if (classifyDownhillSeverity(seg.gradePct, gradeLimitPct) !== null) {
       downhillSegments.push(seg);
     }
     if (isNoSidewalkHazard(seg.sidewalk, seg.flags.laneway)) noSidewalkSegments.push(seg);
@@ -379,9 +381,9 @@ function buildUnroutableReferenceComparison(
 
   const shortestHighlights = buildShortestHighlights(shortest.segments, (seg) => {
     const issueCodes: RouteComparisonReasonCode[] = [];
-    if (Math.abs(seg.gradePct) > presetConfig.gradeLimitPct) issueCodes.push("OVER_GRADE_LIMIT");
+    if (Math.abs(seg.gradePct) > gradeLimitPct) issueCodes.push("OVER_GRADE_LIMIT");
     if (seg.flags.stairsSuspected) issueCodes.push("STAIR_SUSPECTED");
-    if (classifyDownhillSeverity(seg.gradePct, presetConfig.gradeLimitPct) !== null) {
+    if (classifyDownhillSeverity(seg.gradePct, gradeLimitPct) !== null) {
       issueCodes.push("STEEP_DOWNHILL");
     }
     if (isNoSidewalkHazard(seg.sidewalk, seg.flags.laneway)) issueCodes.push("NO_SIDEWALK");
@@ -390,14 +392,14 @@ function buildUnroutableReferenceComparison(
 
   const shortestIssues: RouteComparisonReason[] = [];
   if (overGradeSegments.length > 0) {
-    shortestIssues.push(buildOverGradeLimitReason(overGradeSegments, presetConfig));
+    shortestIssues.push(buildOverGradeLimitReason(overGradeSegments, preset, gradeLimitPct));
   }
   if (stairsSegments.length > 0) {
     shortestIssues.push(buildStairSuspectedReason(stairsSegments, stairsSegments.length, false));
   }
   if (downhillSegments.length > 0) {
     const severity = downhillSegments.some(
-      (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "critical",
+      (s) => classifyDownhillSeverity(s.gradePct, gradeLimitPct) === "critical",
     )
       ? "critical"
       : "warn";
@@ -411,10 +413,14 @@ function buildUnroutableReferenceComparison(
 
   return {
     status: "unroutable_reference",
-    presetGradeLimitPct: presetConfig.gradeLimitPct,
+    presetGradeLimitPct: gradeLimitPct,
     minRequiredGradePct: recommended.diagnostic.minRequiredGradePct,
     blockingWarnings: [...recommended.diagnostic.blockingWarnings],
-    headline: buildUnroutableHeadline(presetConfig, recommended.diagnostic.minRequiredGradePct),
+    headline: buildUnroutableHeadline(
+      preset,
+      gradeLimitPct,
+      recommended.diagnostic.minRequiredGradePct,
+    ),
     shortestIssues,
     shortestHighlights,
   };
@@ -427,20 +433,27 @@ export function compareWalkRoutes(
   recommended: WalkRouteResult,
   shortest: WalkRouteResult,
   preset: MobilityPresetId,
+  gradeLimitPct?: number,
 ): RouteComparison | null {
   if (shortest.status !== "OK") {
     return null;
   }
 
+  const effectiveGradeLimitPct = resolveGradeLimitPct(gradeLimitPct);
+
   if (recommended.status === "UNROUTABLE_UNDER_PRESET") {
-    return buildUnroutableReferenceComparison(recommended, shortest, preset);
+    return buildUnroutableReferenceComparison(
+      recommended,
+      shortest,
+      preset,
+      effectiveGradeLimitPct,
+    );
   }
 
   if (recommended.status !== "OK") {
     return null;
   }
 
-  const presetConfig = PRESETS[preset];
   const isSameRoute = hasSameSegmentOrder(recommended.segments, shortest.segments);
 
   if (isSameRoute) {
@@ -454,7 +467,7 @@ export function compareWalkRoutes(
         totalClimbM: 0,
         totalDescentM: 0,
       },
-      headline: buildSameRouteHeadline(presetConfig),
+      headline: buildSameRouteHeadline(preset, effectiveGradeLimitPct),
       avoidedReasons: [],
       shortestHighlights: [],
     };
@@ -474,11 +487,11 @@ export function compareWalkRoutes(
   const divergedRecommended = recommended.segments.filter((s) => !shortestEdgeIds.has(s.edgeId));
 
   const overGradeSegments = divergedShortest.filter(
-    (s) => Math.abs(s.gradePct) > presetConfig.gradeLimitPct,
+    (s) => Math.abs(s.gradePct) > effectiveGradeLimitPct,
   );
   const divergedStairs = divergedShortest.filter((s) => s.flags.stairsSuspected);
   const divergedDownhills = divergedShortest.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) !== null,
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) !== null,
   );
   const divergedNoSw = divergedShortest.filter((s) =>
     isNoSidewalkHazard(s.sidewalk, s.flags.laneway),
@@ -489,22 +502,22 @@ export function compareWalkRoutes(
   const emitStairs = shortestStairsCount > recStairsCount && divergedStairs.length > 0;
 
   const divergedCriticalDownhills = divergedDownhills.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "critical",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "critical",
   );
   const divergedWarnDownhills = divergedDownhills.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "warn",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "warn",
   );
   const shortCritDownhills = shortest.segments.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "critical",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "critical",
   );
   const recCritDownhills = recommended.segments.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "critical",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "critical",
   );
   const shortWarnDownhills = shortest.segments.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "warn",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "warn",
   );
   const recWarnDownhills = recommended.segments.filter(
-    (s) => classifyDownhillSeverity(s.gradePct, presetConfig.gradeLimitPct) === "warn",
+    (s) => classifyDownhillSeverity(s.gradePct, effectiveGradeLimitPct) === "warn",
   );
   const shortMaxCritAbs = maxSegmentAbsGrade(shortCritDownhills);
   const recMaxCritAbs = maxSegmentAbsGrade(recCritDownhills);
@@ -565,7 +578,9 @@ export function compareWalkRoutes(
 
   const avoidedReasons: RouteComparisonReason[] = [];
   if (overGradeSegments.length > 0) {
-    avoidedReasons.push(buildOverGradeLimitReason(overGradeSegments, presetConfig));
+    avoidedReasons.push(
+      buildOverGradeLimitReason(overGradeSegments, preset, effectiveGradeLimitPct),
+    );
   }
   if (emitStairs) {
     avoidedReasons.push(
@@ -639,13 +654,13 @@ export function compareWalkRoutes(
 
   const shortestHighlights = buildShortestHighlights(divergedShortest, (seg) => {
     const issueCodes: RouteComparisonReasonCode[] = [];
-    if (overGradeSegments.length > 0 && Math.abs(seg.gradePct) > presetConfig.gradeLimitPct) {
+    if (overGradeSegments.length > 0 && Math.abs(seg.gradePct) > effectiveGradeLimitPct) {
       issueCodes.push("OVER_GRADE_LIMIT");
     }
     if (emitStairs && seg.flags.stairsSuspected) {
       issueCodes.push("STAIR_SUSPECTED");
     }
-    const segDownhillSev = classifyDownhillSeverity(seg.gradePct, presetConfig.gradeLimitPct);
+    const segDownhillSev = classifyDownhillSeverity(seg.gradePct, effectiveGradeLimitPct);
     if (
       (downhillSeverity === "critical" && segDownhillSev !== null) ||
       (downhillSeverity === "warn" && segDownhillSev === "warn")
@@ -692,6 +707,6 @@ export async function routeWalkWithComparison(
   return {
     recommended,
     shortest,
-    comparison: compareWalkRoutes(recommended, shortest, req.preset),
+    comparison: compareWalkRoutes(recommended, shortest, req.preset, req.gradeLimitPct),
   };
 }

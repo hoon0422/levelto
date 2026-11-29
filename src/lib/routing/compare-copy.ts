@@ -1,5 +1,5 @@
-import type { MobilityPresetConfig } from "./presets";
 import type {
+  MobilityPresetId,
   RouteComparisonDeltas,
   RouteComparisonReason,
   RouteComparisonReasonCode,
@@ -54,15 +54,16 @@ export function formatReasonClause(avoidedReasons: RouteComparisonReason[]): str
   return ` to ${phrases[0]} and ${phrases[1]} (${phrases.length - 2} more factors)`;
 }
 
-export function buildSameRouteHeadline(presetConfig: MobilityPresetConfig): string {
-  return `Shortest Route is already accessible for the ${presetConfig.id} Mobility Preset (${presetConfig.gradeLimitPct}% Grade Limit).`;
+export function buildSameRouteHeadline(preset: MobilityPresetId, gradeLimitPct: number): string {
+  return `Shortest Route is already accessible for the ${preset} Mobility Preset (${gradeLimitPct}% Grade Limit).`;
 }
 
 export function buildUnroutableHeadline(
-  presetConfig: MobilityPresetConfig,
+  preset: MobilityPresetId,
+  gradeLimitPct: number,
   minRequiredGradePct: number,
 ): string {
-  return `No Recommended Route is available within the ${presetConfig.id} Mobility Preset Grade Limit (${presetConfig.gradeLimitPct}%; Minimum Required Grade is ${minRequiredGradePct.toFixed(1)}%); Shortest Route is shown for reference only.`;
+  return `No Recommended Route is available within the ${preset} Mobility Preset Grade Limit (${gradeLimitPct}%; Minimum Required Grade is ${minRequiredGradePct.toFixed(1)}%); Shortest Route is shown for reference only.`;
 }
 
 export function buildComparableHeadline(
@@ -109,13 +110,14 @@ export function buildComparableHeadline(
 }
 
 export function formatOverGradeLimitSummary(
-  presetConfig: MobilityPresetConfig,
+  preset: MobilityPresetId,
+  gradeLimitPct: number,
   streetNames: string[],
   maxAbsGradePct: number,
   segmentCount: number,
 ): string {
   const segLabel = segmentCount === 1 ? "segment" : "segments";
-  return `Shortest Route exceeds the ${presetConfig.gradeLimitPct}% ${presetConfig.id} Grade Limit on ${formatStreetNames(streetNames)} (up to ${maxAbsGradePct.toFixed(1)}% Grade across ${segmentCount} ${segLabel}).`;
+  return `Shortest Route exceeds the ${gradeLimitPct}% ${preset} Grade Limit on ${formatStreetNames(streetNames)} (up to ${maxAbsGradePct.toFixed(1)}% Grade across ${segmentCount} ${segLabel}).`;
 }
 
 export function formatStairSuspectedSummary(

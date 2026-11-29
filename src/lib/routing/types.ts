@@ -80,9 +80,14 @@ export interface WalkRouteRequest {
   preset: MobilityPresetId;
   mode?: "recommended" | "shortest";
   snapRadiusM?: number;
+  /**
+   * Optional user-lowered inaccessible slope threshold (%). Defaults to 10%.
+   * Values above 10% are clamped to 10%; negative values are clamped to 0%.
+   */
+  gradeLimitPct?: number;
 }
 
-export type SlopeTier = "flat" | "moderate" | "steep";
+export type SlopeTier = "flat" | "gentle" | "steep" | "very_steep" | "inaccessible";
 
 export interface WalkRouteSegment {
   edgeId: string;
@@ -116,6 +121,8 @@ export interface WalkStep {
   durationSec: number;
   maxGradePct: number;
   location: LatLng;
+  /** Which way to turn to enter a crosswalk step; unset when it continues straight. */
+  turn?: "left" | "right";
 }
 
 export type WalkWarningCode =

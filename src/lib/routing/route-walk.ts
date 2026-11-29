@@ -11,15 +11,15 @@ import {
 } from "./graph";
 import { MinHeap } from "./heap";
 import {
+  classifySlopeTier,
   computeRecommendedEdgeCost,
   getSpeedMs,
   PRESETS,
-  type MobilityPresetConfig,
+  resolveGradeLimitPct,
 } from "./presets";
 import { buildRouteSteps } from "./steps";
 import type {
   LatLng,
-  SlopeTier,
   TileSource,
   WalkRouteRequest,
   WalkRouteResult,
@@ -50,13 +50,6 @@ interface SearchContext {
   startNodeId: string;
   goalNodeId: string;
   maxEllipseDistM: number;
-}
-
-function classifySlopeTier(gradePct: number): SlopeTier {
-  const absGrade = Math.abs(gradePct);
-  if (absGrade <= 5) return "flat";
-  if (absGrade <= 8.33) return "moderate";
-  return "steep";
 }
 
 function reconstructPath(
@@ -158,7 +151,7 @@ function compareMinimax(
 
 async function findMinimaxDiagnostic(
   ctx: SearchContext,
-  preset: MobilityPresetConfig,
+  gradeLimitPct: number,
 ): Promise<{ minRequiredGradePct: number; blockingWarnings: string[] } | null> {
   if (ctx.startNodeId === ctx.goalNodeId) {
     return null;
@@ -181,10 +174,10 @@ async function findMinimaxDiagnostic(
       const blockingWarnings: string[] = [];
       for (const edge of path) {
         const absGrade = Math.abs(edge.gradePct);
-        if (absGrade > preset.gradeLimitPct) {
+        if (absGrade > gradeLimitPct) {
           const street = edge.name || "unnamed segment";
           blockingWarnings.push(
-            `Grade ${absGrade.toFixed(1)}% on ${street} exceeds ${preset.id} limit (${preset.gradeLimitPct}%)`,
+            `Grade ${absGrade.toFixed(1)}% on ${street} exceeds grade limit (${gradeLimitPct}%)`,
           );
         }
       }
@@ -214,7 +207,7 @@ async function findMinimaxDiagnostic(
   return null;
 }
 
-function buildRouteSegments(path: DirectedEdge[]): WalkRouteSegment[] {
+function buildRouteSegments(path: DirectedEdge[], gradeLimitPct: number): WalkRouteSegment[] {
   return path.map((edge) => ({
     edgeId: edge.edgeId,
     streetName: edge.name,
@@ -222,7 +215,7 @@ function buildRouteSegments(path: DirectedEdge[]): WalkRouteSegment[] {
     lengthM: edge.len,
     gradePct: edge.gradePct,
     maxGradePct: edge.maxG,
-    slopeTier: classifySlopeTier(edge.gradePct),
+    slopeTier: classifySlopeTier(edge.gradePct, gradeLimitPct),
     sidewalk: edge.sw,
     flags: {
       stairsSuspected: edge.stairs,
@@ -266,6 +259,7 @@ export async function routeWalk(
 
   const mode = req.mode ?? "recommended";
   const preset = PRESETS[req.preset];
+  const gradeLimitPct = resolveGradeLimitPct(req.gradeLimitPct);
   const { startNodeId, goalNodeId } = applySnapSplits(graph, originSnap, destSnap);
   const ctx: SearchContext = {
     graph,
@@ -279,12 +273,14 @@ export async function routeWalk(
 
   const path = await findPathWithAStar(
     ctx,
-    mode === "shortest" ? (edge) => edge.len : (edge) => computeRecommendedEdgeCost(edge, preset),
+    mode === "shortest"
+      ? (edge) => edge.len
+      : (edge) => computeRecommendedEdgeCost(edge, preset, gradeLimitPct),
     mode === "shortest" ? 1 : preset.vmaxMs,
   );
   if (!path) {
     if (mode === "recommended") {
-      const diagnostic = await findMinimaxDiagnostic(ctx, preset);
+      const diagnostic = await findMinimaxDiagnostic(ctx, gradeLimitPct);
       if (diagnostic) {
         return {
           status: "UNROUTABLE_UNDER_PRESET",
@@ -296,7 +292,7 @@ export async function routeWalk(
     return { status: "DISCONNECTED" };
   }
 
-  const segments = buildRouteSegments(path);
+  const segments = buildRouteSegments(path, gradeLimitPct);
   let distanceM = 0;
   let durationSec = 0;
   let maxAbsGradePct = 0;
@@ -331,7 +327,7 @@ export async function routeWalk(
     },
     segments,
     elevationProfile: buildElevationProfile(path, graph.nodes, startNodeId, originSnap.point),
-    steps: buildRouteSteps(path, preset.id, originSnap.point, destSnap.point),
-    warnings: buildRouteWarnings({ path, mode, preset, originSnap, destSnap }),
+    steps: buildRouteSteps(path, preset.id, originSnap.point, destSnap.point, gradeLimitPct),
+    warnings: buildRouteWarnings({ path, mode, gradeLimitPct, originSnap, destSnap }),
   };
 }

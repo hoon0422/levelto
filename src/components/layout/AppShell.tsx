@@ -1,45 +1,88 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { AdvancedMarker, AdvancedMarkerAnchorPoint } from "@vis.gl/react-google-maps";
-import { ArrowLeft } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
 import { usePlaceDetails } from "@/components/places/usePlaceDetails";
-import { MapShell } from "@/components/map/MapShell";
+import { MapShell, type MapFocus } from "@/components/map/MapShell";
+import { useGeolocation } from "@/components/location/useGeolocation";
+import { useSettledOrigin } from "@/components/location/useSettledOrigin";
 import { PinKey } from "@/components/map/PinKey";
-import { RouteLayer } from "@/components/map/RouteLayer";
 import { SearchPanel } from "@/components/places/SearchPanel";
 import { HomePanel } from "@/components/places/HomePanel";
-import { Pin, PlaceMarkers } from "@/components/places/PlaceMarkers";
+import { PlaceMarkers } from "@/components/places/PlaceMarkers";
 import { ResultsBar } from "@/components/places/ResultsBar";
-import { RouteDetail } from "@/components/routing/RouteDetail";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 import { PlaceList, type SelectedPlace } from "@/components/places/PlaceList";
 import { useNearby } from "@/components/places/useNearby";
-import { useNearbyWalks, useWalkRoute } from "@/hooks/useWalkRouting";
+import { RouteMapLayer } from "@/components/map/RouteMapLayer";
+import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
+import { RouteLegend } from "@/components/routing/RouteLegend";
+import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
+import {
+  useWalkRoutes,
+  type RouteId,
+  type WalkRoutesState,
+} from "@/components/routing/useWalkRoutes";
+import {
+  BLOOR_YONGE,
+  BLOOR_YONGE_LABEL,
+  MY_LOCATION_LABEL,
+  failureMessage,
+} from "@/lib/location/geolocation";
+import { buildEndpoints, swapEndpoints, type RouteEndpoint } from "@/lib/routing-client/endpoints";
+import { presetLimitPct } from "@/lib/routing-client/presetOptions";
+import { stepRows } from "@/lib/routing-client/routeView";
+import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
 
-const BLOOR_YONGE: LatLng = { lat: 43.6709, lng: -79.3857 };
+/** Directions screens: P5/P6 choose a route (`detail` false), P7/P8 show its steps (`step` set). */
+type Directions = {
+  routeId: RouteId;
+  detail: boolean;
+  optionsOpen: boolean;
+  step: number | null;
+};
+
+/** Phone sheet heights. Full stops under the floating search bar. */
+const SHEET_HEIGHT: Record<SheetMode, string> = {
+  collapsed: "max-md:max-h-[55dvh]",
+  half: "max-md:max-h-[55dvh]",
+  full: "max-md:max-h-[calc(100dvh-68px)]",
+};
 
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
-  const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
-  const [preset, setPreset] = useState<MobilityPresetId>("manual");
+  // The user's position once the browser shares it (memory only). Without it the map and Explore nearby
+  // anchor at Bloor St & Yonge St. The route start is separate: it begins as the position, or blank.
+  const [located, setLocated] = useState<RouteEndpoint | null>(null);
+  const [start, setStart] = useState<RouteEndpoint | null>(null);
+  const [pickedDest, setPickedDest] = useState<RouteEndpoint | null>(null);
+  const [focus, setFocus] = useState<MapFocus | null>(null);
+  const [notice, setNotice] = useState(true);
+  const geo = useGeolocation((location) => {
+    setLocated({ name: MY_LOCATION_LABEL, address: null, location });
+    setFocus({ location });
+  });
+  const origin: LatLng = located?.location ?? BLOOR_YONGE;
+  // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
+  const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
+  const preset: MobilityPresetId = "manual"; // Wheelchair only for now
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
+  const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
   const [ranked, setRanked] = useState<SelectedPlace[]>([]);
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
-  const [routePlace, setRoutePlace] = useState<SelectedPlace | null>(null);
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
   const [queryCategory, setQueryCategory] = useState<PlaceCategory | null>(null);
-  const nearby = useNearby(origin, category ?? queryCategory);
+  const nearby = useNearby(searchOrigin, category ?? queryCategory);
+  // Real walking times for the list and the place page, from the tile router.
   const nearbyWalks = useNearbyWalks(
-    origin,
+    searchOrigin,
     nearby?.status === "ready" ? nearby.places : null,
     preset,
   );
-  const routeState = useWalkRoute(origin, routePlace?.location ?? null, preset);
   // Card above the pin can be closed to see more of the map; a new selection opens it again.
   const [closedId, setClosedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -50,7 +93,38 @@ export function AppShell() {
     if (id) hoverTimer.current = setTimeout(() => setHoverId(id), 250);
     else setHoverId(null);
   };
+  const [directions, setDirections] = useState<Directions | null>(null);
   const details = usePlaceDetails(selected?.id ?? null);
+  // Directions need a chosen place; the panel opens only from a place card, so this is always set then.
+  const destination = pickedDest?.location ?? selected?.location ?? origin;
+  const address = details?.status === "ready" ? details.place.fullAddress || null : null;
+  const endpoints = useMemo(
+    () =>
+      buildEndpoints(
+        start ?? { name: "", address: null, location: origin },
+        pickedDest,
+        { name: selected?.name ?? "", location: destination },
+        address,
+      ),
+    [start, pickedDest, selected?.name, destination, address, origin],
+  );
+  const routed = useWalkRoutes(
+    directions !== null && selected !== null && start !== null,
+    start?.location ?? origin,
+    destination,
+    preset,
+  );
+  const walk: WalkRoutesState = start ? routed : { status: "no_start" };
+  const patchDirections = (p: Partial<Directions>) =>
+    setDirections((d) => (d ? { ...d, ...p } : d));
+  const readyRoutes = walk.status === "ready" ? walk.routes : [];
+  // Falls back to the first route if the chosen one is not in the answer.
+  const current = directions
+    ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
+    : undefined;
+  const limitPct = presetLimitPct(preset);
+  const rows = current ? stepRows(current.result) : [];
+  const activeRow = directions?.step != null ? rows[directions.step] : undefined;
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -58,163 +132,261 @@ export function AppShell() {
       ? nearby.places.find((p) => p.id === hoverId)
       : undefined;
   // Cards and pins pick from the ranked list; search rows pass the whole place.
-  const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
-  const openDirections = (place: SelectedPlace) => {
-    setSelected(place);
-    setRoutePlace(place);
+  const startDirections = () => {
+    setPickedDest(null);
+    setStart(located);
+    setDirections({ routeId: "recommended", detail: false, optionsOpen: false, step: null });
   };
-  const openDirectionsById = (id: string) => {
-    const target = ranked.find((p) => p.id === id);
-    if (target) openDirections(target);
+  // Phone sheet height. A new screen opens at half height again, so the mode belongs to one screen.
+  const view = directions
+    ? directions.detail
+      ? "detail"
+      : "choice"
+    : selected
+      ? "place"
+      : category
+        ? "results"
+        : searching
+          ? "search"
+          : "home";
+  // Place details open full height: they are long, and the card on the map is hidden behind them anyway.
+  const sheetMode = sheet.view === view ? sheet.mode : view === "place" ? "full" : "half";
+  // Phone place details (PM4): the photo fills the top and the sheet starts under it; half height is the
+  // peek (PM4a) with the pin visible above.
+  const heroUrl = details?.status === "ready" && details.place.photo ? details.photoUrl : null;
+  const placeHero = view === "place" && sheetMode === "full" && Boolean(heroUrl);
+  // A place sheet has a fixed height, so it does not grow when the photo or the details arrive and the map does not move twice.
+  const sheetHeight =
+    view === "place" && sheetMode === "full"
+      ? "max-md:h-[calc(100dvh-238px)]"
+      : view === "place" && sheetMode === "half"
+        ? "max-md:h-[40dvh]"
+        : SHEET_HEIGHT[sheetMode];
+  // Two ways in on a phone (Figma PM3): a pin on the map opens the low "peek" sheet (PM4a) and the
+  // pin stays in view; a list card or a search result opens the full place page (PM4).
+  const selectPlace = (p: SelectedPlace | null, mode: SheetMode) => {
+    setSelected(p);
+    if (p) setSheet({ view: "place", mode });
   };
+  const rankedById = (id: string) => ranked.find((p) => p.id === id) ?? null;
+  const selectFromList = (id: string) => selectPlace(rankedById(id), "full");
+  const selectFromPin = (id: string) => selectPlace(rankedById(id), "half");
 
   return (
-    <div className="flex h-dvh flex-col-reverse md:flex-row">
-      <section
-        aria-label="Results"
-        className="panel-scroll min-h-0 flex-[2] overflow-y-auto bg-white md:w-[400px] md:flex-none"
+    <div className="flex h-dvh flex-col-reverse bg-[#e9ecef] md:flex-row">
+      {placeHero && heroUrl && (
+        <>
+          <div className="fixed inset-x-0 top-0 z-[15] h-[264px] bg-[#f2f4f7] md:hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={heroUrl} alt="" className="size-full object-cover" />
+            {details?.status === "ready" && details.place.photo?.author && (
+              <span className="absolute bottom-8 left-2 rounded bg-black/60 px-1.5 text-[11px] leading-4 text-white">
+                Photo: {details.place.photo.author}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={() => setSelected(null)}
+            className="fixed top-3 left-4 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full bg-white shadow-[0_2px_8px_rgba(15,23,41,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/arrow-left.svg" alt="" width={22} height={22} />
+          </button>
+        </>
+      )}
+      {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
+      <div
+        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
       >
-        {routePlace ? (
-          routeState?.status === "ready" ? (
-            <div className="p-4">
-              <RouteDetail
-                place={routePlace}
-                result={routeState.result}
+        <SheetHandle
+          mode={sheetMode}
+          canFull={view !== "home"}
+          onChange={(mode) => setSheet({ view, mode })}
+          controls="results-panel"
+        />
+        <section
+          id="results-panel"
+          aria-label="Results"
+          className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
+        >
+          {directions ? (
+            directions.detail && current ? (
+              <RouteStepsPanel
+                endpoints={endpoints}
+                route={current.result}
                 preset={preset}
-                onPresetChange={setPreset}
-                onBack={() => setRoutePlace(null)}
+                limitPct={limitPct}
+                activeStep={directions.step}
+                onSelectStep={(step) => patchDirections({ step })}
+                onBack={() => patchDirections({ detail: false, step: null })}
               />
-            </div>
-          ) : (
-            <div className="p-4">
-              <button
-                type="button"
-                onClick={() => setRoutePlace(null)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--border)] px-4 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
-              >
-                <ArrowLeft aria-hidden="true" size={18} />
-                Back to places
-              </button>
-              {routeState?.status === "error" ? (
-                <p
-                  role="alert"
-                  className="mt-4 rounded-lg border-2 border-[var(--border)] p-4 text-sm"
-                >
-                  Could not calculate route: {routeState.message}
-                </p>
-              ) : (
-                <p role="status" aria-live="polite" className="mt-4 text-sm">
-                  Calculating accessible route to {routePlace.name}...
-                </p>
-              )}
-            </div>
-          )
-        ) : selected ? (
-          <PlaceDetailsPanel
-            origin={origin}
-            selected={selected}
-            details={details}
-            walk={nearbyWalks?.[selected.id] ?? null}
-            onBack={() => {
-              setRoutePlace(null);
-              setSelected(null);
-            }}
-            onClose={() => {
-              setRoutePlace(null);
-              setSelected(null);
-              setCategory(null);
-            }}
-            onOpenSearch={() => {
-              setRoutePlace(null);
-              setSelected(null);
-              setCategory(null);
-              setSearching(true);
-            }}
-            onDirections={() => openDirections(selected)}
-          />
-        ) : category ? (
-          <>
-            <ResultsBar
-              category={category}
-              onBack={() => {
-                setRoutePlace(null);
+            ) : (
+              <RouteChoicePanel
+                endpoints={endpoints}
+                state={walk}
+                selectedId={current?.id ?? null}
+                preset={preset}
+                optionsOpen={directions.optionsOpen}
+                onSelect={(routeId) => patchDirections({ routeId })}
+                onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
+                onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
+                onStartChange={setStart}
+                onDestinationChange={setPickedDest}
+                onSwap={() => {
+                  if (!start) return;
+                  const swapped = swapEndpoints(endpoints);
+                  setStart(swapped.origin);
+                  setPickedDest(swapped.destination);
+                }}
+                onClose={() => setDirections(null)}
+              />
+            )
+          ) : selected ? (
+            <PlaceDetailsPanel
+              phoneFull={placeHero}
+              origin={searchOrigin}
+              selected={selected}
+              details={details}
+              walk={nearbyWalks?.[selected.id] ?? null}
+              onBack={() => setSelected(null)}
+              onClose={() => {
+                setSelected(null);
                 setCategory(null);
               }}
               onOpenSearch={() => {
-                setRoutePlace(null);
+                setSelected(null);
                 setCategory(null);
                 setSearching(true);
               }}
+              onDirections={startDirections}
             />
-            <PlaceList
-              origin={origin}
-              state={nearby}
-              walksById={nearbyWalks}
-              selectedId={selectedId}
-              onSelect={selectById}
-              onDirections={openDirectionsById}
-              onRanked={setRanked}
-            />
-          </>
-        ) : searching ? (
-          <SearchPanel
-            origin={origin}
-            nearby={nearby}
-            onCategoryQuery={setQueryCategory}
-            onClose={() => setSearching(false)}
-            onSelectPlace={(p) => {
-              setSearching(false);
-              setRoutePlace(null);
-              setSelected(p);
-            }}
-            onSelectCategory={(c) => {
-              setSearching(false);
-              setRoutePlace(null);
-              setCategory(c);
-            }}
-          />
-        ) : (
-          <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
-        )}
-      </section>
-      <div className="relative min-h-0 flex-[3] md:flex-1">
-        <MapShell center={origin}>
-          {routePlace ? (
+          ) : category ? (
             <>
-              <RouteLayer result={routeState?.status === "ready" ? routeState.result : null} />
-              <AdvancedMarker
-                position={routePlace.location}
-                title={routePlace.name}
-                anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
-                zIndex={5}
-              >
-                <Pin n="" entrance={routePlace.entrance} selected />
-              </AdvancedMarker>
+              <ResultsBar
+                category={category}
+                onBack={() => {
+                  setCategory(null);
+                }}
+                onOpenSearch={() => {
+                  setCategory(null);
+                  setSearching(true);
+                }}
+              />
+              <PlaceList
+                origin={searchOrigin}
+                state={nearby}
+                selectedId={selectedId}
+                onSelect={selectFromList}
+                walksById={nearbyWalks}
+                onDirections={(id) => {
+                  const target = rankedById(id);
+                  if (target) {
+                    selectPlace(target, "full");
+                    startDirections();
+                  }
+                }}
+                onRanked={setRanked}
+              />
             </>
+          ) : searching ? (
+            <SearchPanel
+              origin={searchOrigin}
+              nearby={nearby}
+              onCategoryQuery={setQueryCategory}
+              onClose={() => setSearching(false)}
+              onSelectPlace={(p) => {
+                setSearching(false);
+                selectPlace(p, "full");
+              }}
+              onSelectCategory={(c) => {
+                setSearching(false);
+                setCategory(c);
+              }}
+            />
           ) : (
-            <>
-              {category && (
-                <PlaceMarkers
-                  places={ranked}
-                  selectedId={selectedId}
-                  onSelect={selectById}
-                  onHover={onHover}
-                />
-              )}
-              {hoverPlace && <PlaceHoverCard place={hoverPlace} />}
-              {selected && (
-                <PlaceTooltip
-                  selected={selected}
-                  details={details?.status === "ready" && closedId !== selected.id ? details : null}
-                  onClose={() => setClosedId(selected.id)}
-                  onDirections={() => openDirections(selected)}
-                  inList={Boolean(category) && ranked.some((p) => p.id === selected.id)}
-                />
-              )}
-            </>
+            <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
+          )}
+        </section>
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <MapShell
+          center={origin}
+          showCurrentLocation={!directions && located !== null}
+          focus={focus}
+          locating={geo.state.status === "asking"}
+          onLocate={() => {
+            setNotice(true);
+            geo.request();
+          }}
+        >
+          {directions && current && (
+            <RouteMapLayer
+              routes={readyRoutes}
+              selectedId={current.id}
+              mode={directions.detail ? (activeRow ? "step" : "detail") : "choice"}
+              activeStep={
+                activeRow && directions.step !== null
+                  ? {
+                      index: directions.step,
+                      segmentIds: activeRow.segments.map((s) => s.edgeId),
+                      label: `Step ${directions.step + 1} · ${Math.round(activeRow.step.distanceM)} m${activeRow.step.maxGradePct ? ` · up to ${Number(activeRow.step.maxGradePct.toFixed(1))}%` : ""}`,
+                    }
+                  : null
+              }
+              limitPct={limitPct}
+              onSelect={(routeId) => patchDirections({ routeId })}
+              endpoints={endpoints}
+            />
+          )}
+          {!directions && category && (
+            <PlaceMarkers
+              places={ranked}
+              selectedId={selectedId}
+              onSelect={selectFromPin}
+              onHover={onHover}
+            />
+          )}
+          {!directions && hoverPlace && <PlaceHoverCard place={hoverPlace} />}
+          {!directions && selected && (
+            <PlaceTooltip
+              selected={selected}
+              details={details?.status === "ready" && closedId !== selected.id ? details : null}
+              onClose={() => setClosedId(selected.id)}
+              onDirections={startDirections}
+              inList={Boolean(category) && ranked.some((p) => p.id === selected.id)}
+            />
           )}
         </MapShell>
-        {!routePlace && (category || selected) && <PinKey />}
+        {notice && geo.state.status === "failed" && (
+          <div
+            role="alert"
+            className="absolute right-6 bottom-[183px] z-10 flex max-w-[280px] items-start gap-2 rounded-lg bg-white p-3 text-sm leading-5 text-[#101828] shadow-[0_2px_8px_rgba(15,23,41,0.18)]"
+          >
+            <p>
+              {failureMessage(geo.state.reason)}
+              {!located && ` Showing places near ${BLOOR_YONGE_LABEL}.`}
+            </p>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setNotice(false)}
+              className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-[#475467] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+            >
+              ×
+            </button>
+          </div>
+        )}
+        {directions && current && (
+          <RouteLegend showYourRoute={!directions.detail} limitPct={limitPct} />
+        )}
+        {!directions && (category || selected) && (
+          // Not in the phone design (PM3): the legend would cover a third of the map. Cards list the same facts as text.
+          <div className="max-md:hidden">
+            <PinKey />
+          </div>
+        )}
       </div>
     </div>
   );

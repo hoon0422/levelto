@@ -129,9 +129,22 @@ export function SearchPanel({
   }
 
   return (
-    <div className="flex flex-col" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <div className="p-2.5">
-        <div className="flex h-11 items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--primary)]">
+    // Phone (Figma PM2): the search takes the whole screen, with a round field and a back arrow.
+    <div
+      className="flex flex-col max-md:fixed max-md:inset-0 max-md:z-40 max-md:overflow-y-auto max-md:bg-white"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+    >
+      <div className="p-2.5 max-md:px-4 max-md:pt-3 max-md:pb-0">
+        <div className="flex h-11 items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--primary)] max-md:gap-2.5 max-md:rounded-[22px] max-md:border-0 max-md:bg-[#f2f4f7] max-md:px-4 max-md:shadow-none">
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={onClose}
+            className="block size-6 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/arrow-left.svg" alt="" width={24} height={24} />
+          </button>
           <input
             ref={inputRef}
             autoFocus
@@ -144,9 +157,9 @@ export function SearchPanel({
             placeholder="Search a place or address"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-base leading-6 text-[#667085] outline-none placeholder:text-[#667085]"
+            className="min-w-0 flex-1 bg-transparent text-base leading-6 text-[#667085] outline-none placeholder:text-[#667085] max-md:text-[#101828]"
           />
-          <div className="flex items-center gap-5">
+          <div className="flex items-center gap-5 max-md:gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/figma/search-lg.svg" alt="" width={20} height={20} />
             {value && (
@@ -177,7 +190,7 @@ export function SearchPanel({
       {(categoryRow || rows.length > 0) && (
         <ul
           id="search-suggestions"
-          className="overflow-hidden rounded-[10px] border border-[#eaecf0] bg-white [&>li+li]:border-t [&>li+li]:border-[#eaecf0]"
+          className="overflow-hidden rounded-[10px] border border-[#eaecf0] bg-white max-md:mt-3 [&>li+li]:border-t [&>li+li]:border-[#eaecf0]"
         >
           {categoryRow && (
             <li>

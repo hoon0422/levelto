@@ -18,34 +18,54 @@ export const SLOPE_STYLES: Record<
 > = {
   flat: {
     label: "Flat",
-    description: "Gentle slope",
+    description: "0–2% slope",
     color: "#0f52ba",
     weight: 5,
     dash: null,
     svgDash: undefined,
   },
-  moderate: {
-    label: "Moderate",
-    description: "Noticeable slope",
-    color: "#b45309",
+  gentle: {
+    label: "Gentle",
+    description: "2–5% slope",
+    color: "#15803d",
     weight: 5,
-    dash: { scale: 8, repeatPx: 24 },
-    svgDash: "16 8",
+    dash: { scale: 10, repeatPx: 26 },
+    svgDash: "20 6",
   },
   steep: {
     label: "Steep",
-    description: "Hard slope, check the % label",
+    description: "5–8% slope",
+    color: "#b45309",
+    weight: 5,
+    dash: { scale: 6, repeatPx: 18 },
+    svgDash: "12 6",
+  },
+  very_steep: {
+    label: "Very steep",
+    description: "8–10% slope, check the % label",
     color: "#b91c1c",
     weight: 6,
-    dash: { scale: 2.5, repeatPx: 10 },
-    svgDash: "5 5",
+    dash: { scale: 3, repeatPx: 11 },
+    svgDash: "6 5",
+  },
+  inaccessible: {
+    label: "Inaccessible",
+    description: "Over slope limit (10%+)",
+    color: "#101828",
+    weight: 6,
+    dash: { scale: 1.5, repeatPx: 7 },
+    svgDash: "3 4",
   },
 };
 
-/** Text for the map label of a segment, or null when it needs none (steep grade and/or suspected stairs). */
+/** Text for the map label of a segment, or null when it needs none (steep/very steep/inaccessible grade and/or suspected stairs). */
 export function segmentLabel(seg: WalkRouteSegment): string | null {
   const parts: string[] = [];
-  if (seg.slopeTier === "steep") parts.push(`${Math.round(Math.abs(seg.gradePct))}%`);
+  if (seg.slopeTier === "inaccessible") {
+    parts.push(`${Math.round(Math.abs(seg.gradePct))}% Inaccessible`);
+  } else if (seg.slopeTier === "steep" || seg.slopeTier === "very_steep") {
+    parts.push(`${Math.round(Math.abs(seg.gradePct))}%`);
+  }
   if (seg.flags.stairsSuspected) parts.push("Stairs?");
   return parts.length ? parts.join(" ") : null;
 }

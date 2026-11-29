@@ -166,7 +166,7 @@ describe("routeWalkWithComparison", () => {
       reason: "SLOPE_LIMIT_EXCEEDED",
       diagnostic: {
         minRequiredGradePct: 12,
-        blockingWarnings: ["Grade 12.0% on Test St exceeds manual limit (8.33%)"],
+        blockingWarnings: ["Grade 12.0% on Test St exceeds grade limit (10%)"],
       },
     };
     expect(compareWalkRoutes(unroutableStub, { status: "DISCONNECTED" }, "manual")).toBeNull();
@@ -215,13 +215,13 @@ describe("routeWalkWithComparison", () => {
     expect(unroutable.shortest.status).toBe("OK");
     expect(unroutable.comparison).not.toBeNull();
     if (unroutable.comparison && unroutable.comparison.status === "unroutable_reference") {
-      expect(unroutable.comparison.presetGradeLimitPct).toBe(8.33);
+      expect(unroutable.comparison.presetGradeLimitPct).toBe(10);
       expect(unroutable.comparison.minRequiredGradePct).toBe(12);
       expect(unroutable.comparison.blockingWarnings).toEqual([
-        "Grade 12.0% on Cliff St exceeds manual limit (8.33%)",
+        "Grade 12.0% on Cliff St exceeds grade limit (10%)",
       ]);
       expect(unroutable.comparison.headline).toMatch(/No Recommended Route/i);
-      expect(unroutable.comparison.headline).toMatch(/8\.33%/);
+      expect(unroutable.comparison.headline).toMatch(/10%/);
       expect(unroutable.comparison.headline).toMatch(/12(\.0)?%/);
       expect(unroutable.comparison.headline).toMatch(/reference only/i);
       expect(unroutable.comparison.shortestIssues).toHaveLength(1);
@@ -327,7 +327,7 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("computes accurate metric deltas including negative durationSec when a longer flat detour is faster", async () => {
-    // n1 (z=100) -> ridge (z=110) -> n2 (z=105): 200 m shortest, +10% (0.25 m/s => 400s) then -5% (1.05 m/s => 95.238s)
+    // n1 (z=100) -> ridge (z=110) -> n2 (z=105): 200 m shortest, +10% (0.3 m/s => 333.333s) then -5% (1.05 m/s => 95.238s)
     // Detour n1 -> flat_mid (z=102.5) -> n2: 250 m @ +2% (1.0 m/s => 250s), climb 5m, descent 0m
     const tile: GraphTile = {
       tileId: "r0_c0",
@@ -412,7 +412,7 @@ describe("routeWalkWithComparison", () => {
     if (res.comparison?.status === "comparable") {
       expect(res.comparison.isSameRoute).toBe(false);
       expect(res.comparison.deltas.distanceM).toBeCloseTo(50, 5);
-      expect(res.comparison.deltas.durationSec).toBeCloseTo(250 - (400 + 100 / 1.05), 3);
+      expect(res.comparison.deltas.durationSec).toBeCloseTo(250 - (100 / 0.3 + 100 / 1.05), 3);
       expect(res.comparison.deltas.durationSec).toBeLessThan(0);
       expect(res.comparison.deltas.maxAbsGradePct).toBeCloseTo(-8, 5);
       expect(res.comparison.deltas.totalClimbM).toBeCloseTo(-5, 5);
@@ -422,17 +422,17 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("reports OVER_GRADE_LIMIT reason and diverged shortestHighlights with steepest location and deduplicated street names", async () => {
-    // Shared approach n0 -> n1 (flat, 0%), then Shortest takes n1 -> s1 (9% on "Steep St") -> s2 (11% on "Hill Ave") -> s3 (9.5% on "steep st ") -> n2 (10% unnamed "")
+    // Shared approach n0 -> n1 (flat, 0%), then Shortest takes n1 -> s1 (11% on "Steep St") -> s2 (13% on "Hill Ave") -> s3 (11.5% on "steep st ") -> n2 (12% unnamed "")
     // Recommended detours n1 -> f1 -> n2 at 2% grade.
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
         n0: { lat: 43.65, lng: -79.395, z: 100 },
         n1: { lat: 43.6505, lng: -79.395, z: 100 },
-        s1: { lat: 43.6508, lng: -79.395, z: 104.5 },
-        s2: { lat: 43.6512, lng: -79.395, z: 111.1 },
-        s3: { lat: 43.6516, lng: -79.395, z: 115.85 },
-        n2: { lat: 43.652, lng: -79.395, z: 120.85 },
+        s1: { lat: 43.6508, lng: -79.395, z: 105.5 },
+        s2: { lat: 43.6512, lng: -79.395, z: 113.3 },
+        s3: { lat: 43.6516, lng: -79.395, z: 119.05 },
+        n2: { lat: 43.652, lng: -79.395, z: 125.05 },
         f1: { lat: 43.65125, lng: -79.391, z: 110 },
       },
       edges: [
@@ -454,9 +454,9 @@ describe("routeWalkWithComparison", () => {
           v: "s1",
           len: 50,
           name: " Steep St ",
-          gFwd: 9,
-          maxG: 9,
-          climbFwd: 4.5,
+          gFwd: 11,
+          maxG: 11,
+          climbFwd: 5.5,
           pts: [
             [43.6505, -79.395],
             [43.6508, -79.395],
@@ -468,9 +468,9 @@ describe("routeWalkWithComparison", () => {
           v: "s2",
           len: 60,
           name: "Hill Ave",
-          gFwd: 11,
-          maxG: 11,
-          climbFwd: 6.6,
+          gFwd: 13,
+          maxG: 13,
+          climbFwd: 7.8,
           pts: [
             [43.6508, -79.395],
             [43.6512, -79.395],
@@ -482,9 +482,9 @@ describe("routeWalkWithComparison", () => {
           v: "s3",
           len: 50,
           name: "steep st",
-          gFwd: 9.5,
-          maxG: 9.5,
-          climbFwd: 4.75,
+          gFwd: 11.5,
+          maxG: 11.5,
+          climbFwd: 5.75,
           pts: [
             [43.6512, -79.395],
             [43.6516, -79.395],
@@ -496,9 +496,9 @@ describe("routeWalkWithComparison", () => {
           v: "n2",
           len: 50,
           name: "",
-          gFwd: 10,
-          maxG: 10,
-          climbFwd: 5,
+          gFwd: 12,
+          maxG: 12,
+          climbFwd: 6,
           pts: [
             [43.6516, -79.395],
             [43.652, -79.395],
@@ -551,15 +551,15 @@ describe("routeWalkWithComparison", () => {
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
         segmentCount: 4,
-        maxAbsGradePct: 11,
+        maxAbsGradePct: 13,
         affectedDistanceM: 210,
         streetNames: ["Steep St", "Hill Ave"],
       });
       // Midpoint of steepest segment e_steep_2 ([43.6508, -79.395] -> [43.6512, -79.395])
       expect(reason.location.lat).toBeCloseTo(43.651, 5);
       expect(reason.location.lng).toBeCloseTo(-79.395, 5);
-      expect(reason.summary).toMatch(/8\.33%|Grade Limit/i);
-      expect(reason.summary).toMatch(/11(\.0)?%/);
+      expect(reason.summary).toMatch(/10%|Grade Limit/i);
+      expect(reason.summary).toMatch(/13(\.0)?%/);
       expect(reason.summary).toMatch(/Steep St/);
       expect(reason.summary).toMatch(/Hill Ave/);
 
@@ -573,7 +573,7 @@ describe("routeWalkWithComparison", () => {
       expect(res.comparison.shortestHighlights[1]).toMatchObject({
         edgeId: "e_steep_2",
         streetName: "Hill Ave",
-        gradePct: 11,
+        gradePct: 13,
         lengthM: 60,
         issueCodes: ["OVER_GRADE_LIMIT"],
         points: [
@@ -586,13 +586,13 @@ describe("routeWalkWithComparison", () => {
     }
   });
 
-  it("evaluates OVER_GRADE_LIMIT against the active Mobility Preset (power 12.5%, mobility_aid 6.0%) and ignores Peak Grade (ADR-0001)", async () => {
+  it("evaluates OVER_GRADE_LIMIT against the unified 10% default Grade Limit or lowered gradeLimitPct and ignores Peak Grade (ADR-0001)", async () => {
     // Direct path n1 -> n2: 100 m @ 7% uphill, maxG = 15%
     // Detour n1 -> mid -> n2: 300 m @ 2% uphill, maxG = 15%
-    // Wait: for power (12.5% limit): 7% direct has cost (100/0.9)*(1 + 1.2*(0.7)^1.4) ≈ 192s < 300m flat cost (300/1.35)*(1+...) ≈ 245s => power takes direct (isSameRoute: true)
-    // For manual (8.33% limit): 7% direct has cost (100/0.45)*(1 + 2.2*(0.7)^1.4) ≈ 519s > 300m detour @ 2% cost (300/1.0)*(1 + 2.2*(0.2)^1.4) ≈ 369s!
-    //   So under manual, routes DIFFER (detour vs 7% direct), and 7% has maxG=15% > 8.33% while |gradePct|=7 <= 8.33 => MUST NOT emit OVER_GRADE_LIMIT!
-    // For mobility_aid (6.0% limit): 7% exceeds 6.0%, so it detours and MUST emit OVER_GRADE_LIMIT with maxAbsGradePct: 7!
+    // For power (default 10% limit): 7% direct has cost (100/0.9)*(1 + 1.2*(0.7)^1.4) ≈ 192s < 300m flat cost (300/1.35)*(1+...) ≈ 250s => power takes direct (isSameRoute: true)
+    // For manual (default 10% limit): 7% direct has cost (100/0.45)*(1 + 2.2*(0.7)^1.4) ≈ 519s > 300m detour @ 2% cost (300/1.0)*(1 + 2.2*(0.2)^1.4) ≈ 369s!
+    //   So under manual, routes DIFFER (detour vs 7% direct), and 7% has maxG=15% > 10% while |gradePct|=7 <= 10% => MUST NOT emit OVER_GRADE_LIMIT!
+    // For mobility_aid with lowered gradeLimitPct: 6.0%: 7% exceeds 6.0%, so it detours and MUST emit OVER_GRADE_LIMIT with maxAbsGradePct: 7!
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -669,7 +669,7 @@ describe("routeWalkWithComparison", () => {
     expect(manualRes.comparison?.status).toBe("comparable");
     if (manualRes.comparison?.status === "comparable") {
       expect(manualRes.comparison.isSameRoute).toBe(false);
-      // Peak Grade 15% > 8.33% must NOT trigger OVER_GRADE_LIMIT when average Grade is 7% <= 8.33%
+      // Peak Grade 15% > 10% must NOT trigger OVER_GRADE_LIMIT when average Grade is 7% <= 10%
       expect(manualRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["GENTLER_SLOPE"]);
       expect(manualRes.comparison.shortestHighlights).toEqual([]);
     }
@@ -678,6 +678,7 @@ describe("routeWalkWithComparison", () => {
       origin,
       destination,
       preset: "mobility_aid",
+      gradeLimitPct: 6,
     });
     expect(mobilityAidRes.comparison?.status).toBe("comparable");
     if (mobilityAidRes.comparison?.status === "comparable") {
@@ -699,11 +700,12 @@ describe("routeWalkWithComparison", () => {
       });
     }
 
-    // Reverse direction (downhill -7% under mobility_aid) preserves signed gradePct on highlight and absolute maxAbsGradePct on reason
+    // Reverse direction (downhill -7% under lowered 6% grade limit) preserves signed gradePct on highlight and absolute maxAbsGradePct on reason
     const downhillAidRes = await routeWalkWithComparison(source, {
       origin: destination,
       destination: origin,
       preset: "mobility_aid",
+      gradeLimitPct: 6,
     });
     expect(downhillAidRes.comparison?.status).toBe("comparable");
     if (downhillAidRes.comparison?.status === "comparable") {
@@ -820,14 +822,14 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("does NOT attribute STAIR_SUSPECTED when both routes cross the same unavoidable Stairs or equal counts", async () => {
-    // Sub-case A: Shared unavoidable stairs n0 -> n1, then Shortest takes 10% hill while Recommended detours
+    // Sub-case A: Shared unavoidable stairs n0 -> n1, then Shortest takes 11% hill while Recommended detours
     const sharedTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
         n0: { lat: 43.65, lng: -79.395, z: 100 },
         n1: { lat: 43.6505, lng: -79.395, z: 100 },
-        n2: { lat: 43.6512, lng: -79.395, z: 108 },
-        d1: { lat: 43.65085, lng: -79.3935, z: 104 },
+        n2: { lat: 43.6512, lng: -79.395, z: 108.8 },
+        d1: { lat: 43.65085, lng: -79.3935, z: 104.4 },
       },
       edges: [
         makeEdge({
@@ -848,9 +850,9 @@ describe("routeWalkWithComparison", () => {
           v: "n2",
           len: 80,
           name: "Steep Hill St",
-          gFwd: 10,
-          maxG: 10,
-          climbFwd: 8,
+          gFwd: 11,
+          maxG: 11,
+          climbFwd: 8.8,
           pts: [
             [43.6505, -79.395],
             [43.6512, -79.395],
@@ -908,8 +910,8 @@ describe("routeWalkWithComparison", () => {
       tileId: "r0_c0",
       nodes: {
         n1: { lat: 43.651, lng: -79.395, z: 100 },
-        n2: { lat: 43.652, lng: -79.395, z: 110 },
-        d1: { lat: 43.6515, lng: -79.3935, z: 105 },
+        n2: { lat: 43.652, lng: -79.395, z: 111 },
+        d1: { lat: 43.6515, lng: -79.3935, z: 105.5 },
       },
       edges: [
         makeEdge({
@@ -918,9 +920,9 @@ describe("routeWalkWithComparison", () => {
           v: "n2",
           len: 100,
           name: "Steep Stairs",
-          gFwd: 10,
-          maxG: 10,
-          climbFwd: 10,
+          gFwd: 11,
+          maxG: 11,
+          climbFwd: 11,
           stairs: true,
           pts: [
             [43.651, -79.395],
@@ -1067,13 +1069,13 @@ describe("routeWalkWithComparison", () => {
       });
     }
 
-    // 2) critical (-7.5% under manual, > 0.8*8.33=6.664% while <= 8.33% Grade Limit)
+    // 2) critical (-8.5% under manual default 10%, > 0.8*10=8.0% while <= 10% Grade Limit)
     const critTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
-        n1: { lat: 43.652, lng: -79.395, z: 107.5 },
+        n1: { lat: 43.652, lng: -79.395, z: 108.5 },
         n2: { lat: 43.651, lng: -79.395, z: 100 },
-        d1: { lat: 43.6515, lng: -79.3935, z: 103.75 },
+        d1: { lat: 43.6515, lng: -79.3935, z: 104.25 },
       },
       edges: [
         makeEdge({
@@ -1082,9 +1084,9 @@ describe("routeWalkWithComparison", () => {
           v: "n2",
           len: 100,
           name: "Plunge Rd",
-          gFwd: -7.5,
-          maxG: 7.5,
-          climbRev: 7.5,
+          gFwd: -8.5,
+          maxG: 8.5,
+          climbRev: 8.5,
           pts: [
             [43.652, -79.395],
             [43.651, -79.395],
@@ -1137,12 +1139,12 @@ describe("routeWalkWithComparison", () => {
         code: "STEEP_DOWNHILL",
         severity: "critical",
         segmentCount: 1,
-        maxAbsGradePct: 7.5,
+        maxAbsGradePct: 8.5,
         streetNames: ["Plunge Rd"],
       });
     }
 
-    // 3) mobility_aid critical threshold is 0.8 * 6.0 = 4.8%, so -4.9% is critical
+    // 3) lowered 6.0% gradeLimitPct critical threshold is 0.8 * 6.0 = 4.8%, so -4.9% is critical
     const aidCritTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -1202,6 +1204,7 @@ describe("routeWalkWithComparison", () => {
         origin: { lat: 43.652, lng: -79.395 },
         destination: { lat: 43.651, lng: -79.395 },
         preset: "mobility_aid",
+        gradeLimitPct: 6,
       },
     );
 
@@ -1222,15 +1225,15 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("excludes critical downhill segments and grades when STEEP_DOWNHILL downgrades to warn due to equal critical exposure", async () => {
-    // Shortest: n1 -> s1 (50m @ -8.0% critical) -> n2 (50m @ -6.0% warn) = 100m
-    // Recommended: n1 -> d1 (60m @ -8.0% critical) -> n2 (60m @ -2.0%) = 120m
+    // Shortest: n1 -> s1 (50m @ -8.5% critical) -> n2 (50m @ -6.0% warn) = 100m
+    // Recommended: n1 -> d1 (60m @ -8.5% critical) -> n2 (60m @ -2.0%) = 120m
     const downgradeTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
-        n1: { lat: 43.652, lng: -79.395, z: 107 },
+        n1: { lat: 43.652, lng: -79.395, z: 107.25 },
         s1: { lat: 43.6515, lng: -79.395, z: 103 },
         n2: { lat: 43.651, lng: -79.395, z: 100 },
-        d1: { lat: 43.6514, lng: -79.3944, z: 101.2 },
+        d1: { lat: 43.6514, lng: -79.3944, z: 102.15 },
       },
       edges: [
         makeEdge({
@@ -1239,9 +1242,9 @@ describe("routeWalkWithComparison", () => {
           v: "s1",
           len: 50,
           name: "Crit Dip Rd",
-          gFwd: -8,
-          maxG: 8,
-          climbRev: 4,
+          gFwd: -8.5,
+          maxG: 8.5,
+          climbRev: 4.25,
           pts: [
             [43.652, -79.395],
             [43.6515, -79.395],
@@ -1267,9 +1270,9 @@ describe("routeWalkWithComparison", () => {
           v: "d1",
           len: 60,
           name: "Rec Dip Rd",
-          gFwd: -8,
-          maxG: 8,
-          climbRev: 4.8,
+          gFwd: -8.5,
+          maxG: 8.5,
+          climbRev: 5.1,
           pts: [
             [43.652, -79.395],
             [43.6514, -79.3944],
@@ -1566,14 +1569,14 @@ describe("routeWalkWithComparison", () => {
 
   it("orders multi-hazard avoidedReasons by severity and domain priority and populates multi-issue shortestHighlights", async () => {
     // Shared approach n0 -> n1, then Shortest takes:
-    //  - n1 -> m1: -10% downhill, no sidewalk (non-laneway), suspected stairs (carries ALL 4 issues)
+    //  - n1 -> m1: -11% downhill, no sidewalk (non-laneway), suspected stairs (carries ALL 4 issues)
     //  - m1 -> n2: flat, no sidewalk (non-laneway) (carries NO_SIDEWALK)
     // Recommended detours n1 -> d1 -> n2 at -2% with sidewalk="both".
     const multiTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
-        n0: { lat: 43.653, lng: -79.395, z: 110 },
-        n1: { lat: 43.652, lng: -79.395, z: 110 },
+        n0: { lat: 43.653, lng: -79.395, z: 112.21 },
+        n1: { lat: 43.652, lng: -79.395, z: 112.21 },
         m1: { lat: 43.651, lng: -79.395, z: 100 },
         n2: { lat: 43.65, lng: -79.395, z: 100 },
         d1: { lat: 43.651, lng: -79.3935, z: 105 },
@@ -1597,9 +1600,9 @@ describe("routeWalkWithComparison", () => {
           v: "m1",
           len: 111,
           name: "Hazard Hill",
-          gFwd: -10,
-          maxG: 10,
-          climbRev: 11.1,
+          gFwd: -11,
+          maxG: 11,
+          climbRev: 12.21,
           sw: "none",
           laneway: false,
           stairs: true,
@@ -1708,7 +1711,7 @@ describe("routeWalkWithComparison", () => {
           lengthM: 100,
           gradePct: -6,
           maxGradePct: 6,
-          slopeTier: "moderate",
+          slopeTier: "steep",
           sidewalk: "none",
           flags: {
             stairsSuspected: false,
@@ -1735,7 +1738,7 @@ describe("routeWalkWithComparison", () => {
           lengthM: 100,
           gradePct: -6,
           maxGradePct: 6,
-          slopeTier: "moderate",
+          slopeTier: "steep",
           sidewalk: "none",
           flags: {
             stairsSuspected: false,
@@ -1851,23 +1854,24 @@ describe("routeWalkWithComparison", () => {
     const origin = { lat: 43.65, lng: -79.395 };
     const destination = { lat: 43.6526, lng: -79.395 };
 
-    // Under manual (8.33% Grade Limit): unroutable_reference with all 4 blocking issues
+    // Under manual with lowered 8% Grade Limit: unroutable_reference with all 4 blocking issues
     const manualRes = await routeWalkWithComparison(source, {
       origin,
       destination,
       preset: "manual",
+      gradeLimitPct: 8,
     });
 
     expect(manualRes.recommended.status).toBe("UNROUTABLE_UNDER_PRESET");
     expect(manualRes.shortest.status).toBe("OK");
     expect(manualRes.comparison?.status).toBe("unroutable_reference");
     if (manualRes.comparison?.status === "unroutable_reference") {
-      expect(manualRes.comparison.presetGradeLimitPct).toBe(8.33);
+      expect(manualRes.comparison.presetGradeLimitPct).toBe(8);
       expect(manualRes.comparison.minRequiredGradePct).toBe(10);
       expect(manualRes.comparison.blockingWarnings).toHaveLength(2);
       expect(manualRes.comparison.headline).toMatch(/No Recommended Route/i);
       expect(manualRes.comparison.headline).toMatch(/manual/i);
-      expect(manualRes.comparison.headline).toMatch(/8\.33%/);
+      expect(manualRes.comparison.headline).toMatch(/8%/);
       expect(manualRes.comparison.headline).toMatch(/10(\.0)?%/);
       expect(manualRes.comparison.headline).toMatch(/reference only/i);
 
@@ -1937,7 +1941,7 @@ describe("routeWalkWithComparison", () => {
       ]);
     }
 
-    // Under power (12.5% Grade Limit): same corridor IS routable -> comparable
+    // Under power (default 10% Grade Limit): same corridor IS routable -> comparable
     const powerRes = await routeWalkWithComparison(source, {
       origin,
       destination,
@@ -2000,7 +2004,7 @@ describe("routeWalkWithComparison", () => {
     expect(res.shortest.status).toBe("OK");
     expect(res.comparison?.status).toBe("unroutable_reference");
     if (res.comparison?.status === "unroutable_reference") {
-      expect(res.comparison.presetGradeLimitPct).toBe(12.5);
+      expect(res.comparison.presetGradeLimitPct).toBe(10);
       expect(res.comparison.minRequiredGradePct).toBe(14);
       expect(res.comparison.shortestIssues.map((i) => [i.code, i.severity])).toEqual([
         ["OVER_GRADE_LIMIT", "critical"],
@@ -2019,7 +2023,7 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("reports GENTLER_SLOPE when Recommended detours for a lower Grade or saved uphill climb without a Grade Limit violation", async () => {
-    // Case A: 7.5% uphill within manual 8.33% Grade Limit vs 1.5% detour saving 3m climb
+    // Case A: 7.5% uphill within 10% Grade Limit vs 1.5% detour saving 3m climb
     const slopeTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -2716,7 +2720,7 @@ describe("routeWalkWithComparison", () => {
   });
 
   it("enforces full 8-category priority order and synthesizes multi-reason headlines with distance/time trade-offs", async () => {
-    // Under mobility_aid (6.0% limit, 4.8% critical downhill):
+    // Under mobility_aid with lowered 6.0% grade limit (0.8 * 6.0 = 4.8% critical downhill):
     // Shortest: n1 -> m1 (100m @ -5.5%, stairs, trail, no sidewalk) -> n2 (20m crosswalk, no APS)
     // Detour:   n1 -> d1 -> n2 (174.5m @ -2%, paved, sidewalk=both) -> longer distance with ~same travel time!
     const multiAllTile: GraphTile = {
@@ -2796,6 +2800,7 @@ describe("routeWalkWithComparison", () => {
       origin: { lat: 43.652, lng: -79.395 },
       destination: { lat: 43.6509, lng: -79.395 },
       preset: "mobility_aid",
+      gradeLimitPct: 6,
     });
 
     expect(res.comparison?.status).toBe("comparable");
@@ -2963,6 +2968,87 @@ describe("routeWalkWithComparison", () => {
       if (comp?.status === "comparable") {
         expect(comp.headline).toBe(c.expected);
       }
+    }
+  });
+
+  it("clamps gradeLimitPct in compareWalkRoutes and evaluates optional 4th gradeLimitPct argument", () => {
+    const makeSegmentRoute = (edgeId: string, gradePct: number): WalkRouteResult => ({
+      status: "OK",
+      summary: {
+        distanceM: 100,
+        durationSec: 100,
+        maxAbsGradePct: Math.abs(gradePct),
+        totalClimbM: gradePct > 0 ? gradePct : 0,
+        totalDescentM: gradePct < 0 ? Math.abs(gradePct) : 0,
+        snapOriginM: 0,
+        snapDestM: 0,
+        apsCrossingCount: 0,
+      },
+      segments: [
+        {
+          edgeId,
+          streetName: "King St",
+          points: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+          lengthM: 100,
+          gradePct,
+          maxGradePct: Math.abs(gradePct),
+          slopeTier: "steep",
+          sidewalk: "both",
+          flags: {
+            stairsSuspected: false,
+            apsSignal: false,
+            unpavedPossible: false,
+          },
+        },
+      ],
+      elevationProfile: [],
+      steps: [],
+      warnings: [],
+    });
+
+    const unroutableStub: WalkRouteResult = {
+      status: "UNROUTABLE_UNDER_PRESET",
+      reason: "SLOPE_LIMIT_EXCEEDED",
+      diagnostic: {
+        minRequiredGradePct: 12,
+        blockingWarnings: ["Grade 12.0% on King St exceeds grade limit (10%)"],
+      },
+    };
+
+    const clampedHigh = compareWalkRoutes(
+      unroutableStub,
+      makeSegmentRoute("e_12", 12),
+      "manual",
+      15,
+    );
+    expect(clampedHigh).toMatchObject({
+      status: "unroutable_reference",
+      presetGradeLimitPct: 10,
+    });
+
+    const clampedLow = compareWalkRoutes(unroutableStub, makeSegmentRoute("e_12", 1), "manual", -3);
+    expect(clampedLow).toMatchObject({
+      status: "unroutable_reference",
+      presetGradeLimitPct: 0,
+    });
+
+    const rec7 = makeSegmentRoute("e_rec_2", 2);
+    const short7 = makeSegmentRoute("e_short_7", 7);
+
+    const underDefault10 = compareWalkRoutes(rec7, short7, "manual");
+    expect(underDefault10?.status).toBe("comparable");
+    if (underDefault10?.status === "comparable") {
+      expect(underDefault10.avoidedReasons.map((r) => r.code)).toEqual(["GENTLER_SLOPE"]);
+    }
+
+    const underLowered6 = compareWalkRoutes(rec7, short7, "manual", 6);
+    expect(underLowered6?.status).toBe("comparable");
+    if (underLowered6?.status === "comparable") {
+      expect(underLowered6.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
+      expect(underLowered6.avoidedReasons[0].summary).toMatch(/6%/);
     }
   });
 });
