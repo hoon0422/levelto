@@ -1,8 +1,9 @@
 import { haversineM } from "@/lib/routing/geo";
 import type { LatLng } from "@/lib/routing/types";
 
-/** Downtown Toronto: only where the map looks until a real start exists. Never a search origin. */
-export const TORONTO_CENTER: LatLng = { lat: 43.6532, lng: -79.3832 };
+/** Bloor St & Yonge St: the anchor for the map and Explore nearby while the user's position is unknown. */
+export const BLOOR_YONGE: LatLng = { lat: 43.6709, lng: -79.3857 };
+export const BLOOR_YONGE_LABEL = "Bloor St & Yonge St";
 
 /** Nearby search and results follow the start once it has moved this far (the nearby API has a daily quota). */
 export const REFETCH_DISTANCE_M = 200;

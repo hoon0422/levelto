@@ -9,6 +9,7 @@ export type RouteId = "recommended" | "shortest";
 export type NotOkResult = Exclude<WalkRouteResult, { status: "OK" }>;
 export type WalkRoutesState =
   | { status: "loading" }
+  | { status: "no_start" }
   | { status: "ready"; routes: { id: RouteId; result: OkRoute }[] }
   | { status: "blocked"; result: NotOkResult }
   | { status: "same_place" }

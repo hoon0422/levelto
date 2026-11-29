@@ -10,6 +10,11 @@ export function routeMessage(
   switch (state.status) {
     case "loading":
       return { title: "Finding routes." };
+    case "no_start":
+      return {
+        title: "Choose a start point.",
+        hint: "Search for a place or address in the Start field above.",
+      };
     case "error":
       return { title: "Could not get routes. Try again." };
     case "same_place":

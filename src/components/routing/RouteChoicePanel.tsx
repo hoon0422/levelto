@@ -161,6 +161,7 @@ function Fields({
             <EndpointField
               id="route-start"
               label="Start"
+              placeholder="Choose start point"
               endpoint={origin}
               bias={origin.location}
               onPick={onStartChange}

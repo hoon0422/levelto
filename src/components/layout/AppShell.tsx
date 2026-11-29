@@ -6,7 +6,6 @@ import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
 import { usePlaceDetails } from "@/components/places/usePlaceDetails";
 import { MapShell, type MapFocus } from "@/components/map/MapShell";
-import { StartPrompt, NO_PLACE } from "@/components/location/StartPrompt";
 import { useGeolocation } from "@/components/location/useGeolocation";
 import { useSettledOrigin } from "@/components/location/useSettledOrigin";
 import { PinKey } from "@/components/map/PinKey";
@@ -21,8 +20,17 @@ import { RouteMapLayer } from "@/components/map/RouteMapLayer";
 import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
 import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
-import { useWalkRoutes, type RouteId } from "@/components/routing/useWalkRoutes";
-import { MY_LOCATION_LABEL, TORONTO_CENTER, failureMessage } from "@/lib/location/geolocation";
+import {
+  useWalkRoutes,
+  type RouteId,
+  type WalkRoutesState,
+} from "@/components/routing/useWalkRoutes";
+import {
+  BLOOR_YONGE,
+  BLOOR_YONGE_LABEL,
+  MY_LOCATION_LABEL,
+  failureMessage,
+} from "@/lib/location/geolocation";
 import { buildEndpoints, swapEndpoints, type RouteEndpoint } from "@/lib/routing-client/endpoints";
 import { presetLimitPct } from "@/lib/routing-client/presetOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
@@ -46,22 +54,20 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
 
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
-  // The trip start: the browser position or a place the user picked. Null until one exists; it lives in
-  // memory only. The destination is a place picked in the route fields, else the selected place.
+  // The user's position once the browser shares it (memory only). Without it the map and Explore nearby
+  // anchor at Bloor St & Yonge St. The route start is separate: it begins as the position, or blank.
+  const [located, setLocated] = useState<RouteEndpoint | null>(null);
   const [start, setStart] = useState<RouteEndpoint | null>(null);
   const [pickedDest, setPickedDest] = useState<RouteEndpoint | null>(null);
   const [focus, setFocus] = useState<MapFocus | null>(null);
-  const [notice, setNotice] = useState(false);
-  const startAt = (e: RouteEndpoint) => {
-    setStart(e);
-    setFocus({ location: e.location });
-  };
-  const geo = useGeolocation((location) =>
-    startAt({ name: MY_LOCATION_LABEL, address: null, location }),
-  );
-  const origin: LatLng = start?.location ?? TORONTO_CENTER;
-  // Nearby search and its list follow the start once it has moved more than ~200 m (API quota).
-  const searchOrigin: LatLng = useSettledOrigin(start?.location ?? null) ?? TORONTO_CENTER;
+  const [notice, setNotice] = useState(true);
+  const geo = useGeolocation((location) => {
+    setLocated({ name: MY_LOCATION_LABEL, address: null, location });
+    setFocus({ location });
+  });
+  const origin: LatLng = located?.location ?? BLOOR_YONGE;
+  // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
+  const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
   const [preset, setPreset] = useState<MobilityPresetId>("manual"); // Wheelchair, Powered, Cane on the route screen
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
@@ -70,7 +76,7 @@ export function AppShell() {
   const [selected, setSelected] = useState<SelectedPlace | null>(null);
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
   const [queryCategory, setQueryCategory] = useState<PlaceCategory | null>(null);
-  const nearby = useNearby(searchOrigin, start ? (category ?? queryCategory) : null);
+  const nearby = useNearby(searchOrigin, category ?? queryCategory);
   // Real walking times for the list and the place page, from the tile router.
   const nearbyWalks = useNearbyWalks(
     searchOrigin,
@@ -95,14 +101,20 @@ export function AppShell() {
   const endpoints = useMemo(
     () =>
       buildEndpoints(
-        start ?? NO_PLACE,
+        start ?? { name: "", address: null, location: origin },
         pickedDest,
         { name: selected?.name ?? "", location: destination },
         address,
       ),
-    [start, pickedDest, selected?.name, destination, address],
+    [start, pickedDest, selected?.name, destination, address, origin],
   );
-  const walk = useWalkRoutes(directions !== null && selected !== null, origin, destination, preset);
+  const routed = useWalkRoutes(
+    directions !== null && selected !== null && start !== null,
+    start?.location ?? origin,
+    destination,
+    preset,
+  );
+  const walk: WalkRoutesState = start ? routed : { status: "no_start" };
   const patchDirections = (p: Partial<Directions>) =>
     setDirections((d) => (d ? { ...d, ...p } : d));
   const readyRoutes = walk.status === "ready" ? walk.routes : [];
@@ -122,6 +134,7 @@ export function AppShell() {
   // Cards and pins pick from the ranked list; search rows pass the whole place.
   const startDirections = () => {
     setPickedDest(null);
+    setStart(located);
     setDirections({ routeId: "recommended", detail: false, optionsOpen: false, step: null });
   };
   // Phone sheet height. A new screen opens at half height again, so the mode belongs to one screen.
@@ -223,6 +236,7 @@ export function AppShell() {
                 onStartChange={setStart}
                 onDestinationChange={setPickedDest}
                 onSwap={() => {
+                  if (!start) return;
                   const swapped = swapEndpoints(endpoints);
                   setStart(swapped.origin);
                   setPickedDest(swapped.destination);
@@ -292,8 +306,6 @@ export function AppShell() {
                 setCategory(c);
               }}
             />
-          ) : !start ? (
-            <StartPrompt geo={geo.state} onPick={startAt} />
           ) : (
             <HomePanel onSelectCategory={setCategory} onOpenSearch={() => setSearching(true)} />
           )}
@@ -302,7 +314,7 @@ export function AppShell() {
       <div className="relative min-h-0 flex-1">
         <MapShell
           center={origin}
-          showCurrentLocation={!directions && start !== null}
+          showCurrentLocation={!directions && located !== null}
           focus={focus}
           locating={geo.state.status === "asking"}
           onLocate={() => {
@@ -353,7 +365,10 @@ export function AppShell() {
             role="alert"
             className="absolute right-6 bottom-[183px] z-10 flex max-w-[280px] items-start gap-2 rounded-lg bg-white p-3 text-sm leading-5 text-[#101828] shadow-[0_2px_8px_rgba(15,23,41,0.18)]"
           >
-            <p>{failureMessage(geo.state.reason)}</p>
+            <p>
+              {failureMessage(geo.state.reason)}
+              {!located && ` Showing places near ${BLOOR_YONGE_LABEL}.`}
+            </p>
             <button
               type="button"
               aria-label="Dismiss"

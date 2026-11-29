@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BLOOR_YONGE,
   REFETCH_DISTANCE_M,
   failureFromCode,
   failureMessage,
@@ -37,6 +38,13 @@ describe("geoReducer", () => {
     expect(geoReducer({ status: "failed", reason: "timeout" }, { type: "request" })).toEqual({
       status: "asking",
     });
+  });
+});
+
+describe("BLOOR_YONGE", () => {
+  it("is the fallback anchor in Toronto", () => {
+    expect(BLOOR_YONGE.lat).toBeCloseTo(43.67, 2);
+    expect(BLOOR_YONGE.lng).toBeCloseTo(-79.386, 2);
   });
 });
 
