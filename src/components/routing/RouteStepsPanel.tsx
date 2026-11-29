@@ -118,17 +118,21 @@ export function RouteStepsPanel({
   const current = nav && progress ? Math.min(progress.stepIndex, rows.length - 1) : -1;
   const arrived = nav?.status === "arrived";
   const currentRef = useRef<HTMLLIElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (current < 0) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    currentRef.current?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
-  }, [current]);
+    const behavior = calm ? "auto" : "smooth";
+    // On arrival the message matters more than the last step.
+    if (arrived) navRef.current?.scrollIntoView({ block: "start", behavior });
+    else currentRef.current?.scrollIntoView({ block: "nearest", behavior });
+  }, [current, arrived]);
 
-  // What a screen reader hears when it changes: arrival, rerouting, or the step now being walked.
+  // What a screen reader hears when it changes: arrival, a rerouting notice, or the step now being walked.
   const spoken = arrived
     ? "You have arrived"
-    : nav?.notice === "rerouting"
-      ? "Rerouting"
+    : nav?.notice
+      ? NOTICE_TEXT[nav.notice]
       : nav && current >= 0 && nav.status === "active"
         ? `Step ${current + 1} of ${rows.length}: ${rows[current].step.instruction}`
         : "";
@@ -188,62 +192,6 @@ export function RouteStepsPanel({
             </button>
           </div>
         </div>
-        <section aria-label="Navigation" className="flex flex-col gap-3">
-          {nav ? (
-            <>
-              {arrived ? (
-                <p className="text-xl leading-7 font-semibold text-[#101828]">You have arrived</p>
-              ) : nav.status === "locating" ? (
-                <p className="text-sm leading-6 font-medium text-[#475467]">
-                  Finding your location…
-                </p>
-              ) : (
-                progress && (
-                  <p className="text-base leading-6 font-semibold text-[#101828]">
-                    {formatDistance(progress.remainingM)} left · {timeLeft(progress.remainingSec)}
-                  </p>
-                )
-              )}
-              {nav.notice && (
-                <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
-                  {NOTICE_TEXT[nav.notice]}
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={nav.stop}
-                className={`${navButton} border border-[#344054] bg-white text-[#344054]`}
-              >
-                {arrived ? (
-                  "Done"
-                ) : (
-                  <>
-                    <Square size={16} aria-hidden /> Stop navigation
-                  </>
-                )}
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              onClick={navigation.start}
-              className={`${navButton} bg-[#206ade] text-white`}
-            >
-              <NavigationIcon size={18} aria-hidden /> Start navigation
-            </button>
-          )}
-          {navigation.error && (
-            <p
-              role="alert"
-              className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]"
-            >
-              {navigation.error}
-            </p>
-          )}
-          <p aria-live="polite" className="sr-only">
-            {spoken}
-          </p>
-        </section>
         <section
           aria-label="Elevation along the route"
           className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-[#eaecf0] bg-white p-[13px]"
@@ -258,6 +206,65 @@ export function RouteStepsPanel({
           <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
         </section>
       </div>
+
+      <section
+        aria-label="Navigation"
+        ref={navRef}
+        className={`flex flex-col gap-3 border-b border-[#e3e3e3] bg-white px-4 py-3 ${nav ? "sticky top-0 z-10" : ""}`}
+      >
+        {nav ? (
+          <>
+            {arrived ? (
+              <p className="text-xl leading-7 font-semibold text-[#101828]">You have arrived</p>
+            ) : nav.status === "locating" ? (
+              <p className="text-sm leading-6 font-medium text-[#475467]">Finding your location…</p>
+            ) : (
+              progress && (
+                <p className="text-base leading-6 font-semibold text-[#101828]">
+                  {formatDistance(progress.remainingM)} left · {timeLeft(progress.remainingSec)}
+                </p>
+              )
+            )}
+            {nav.notice && (
+              <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
+                {NOTICE_TEXT[nav.notice]}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={nav.stop}
+              className={`${navButton} border border-[#344054] bg-white text-[#344054]`}
+            >
+              {arrived ? (
+                "Done"
+              ) : (
+                <>
+                  <Square size={16} aria-hidden /> Stop navigation
+                </>
+              )}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={navigation.start}
+            className={`${navButton} bg-[#206ade] text-white`}
+          >
+            <NavigationIcon size={18} aria-hidden /> Start navigation
+          </button>
+        )}
+        {navigation.error && (
+          <p
+            role="alert"
+            className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]"
+          >
+            {navigation.error}
+          </p>
+        )}
+        <p aria-live="polite" className="sr-only">
+          {spoken}
+        </p>
+      </section>
 
       <div className="flex flex-col gap-5 px-4 pt-2.5 pb-4">
         <div className="flex flex-col leading-6">
@@ -297,7 +304,7 @@ export function RouteStepsPanel({
                 <li
                   ref={state === "current" ? currentRef : undefined}
                   aria-current={state === "current" ? "step" : undefined}
-                  className="relative"
+                  className="relative scroll-mt-28"
                 >
                   {active && (
                     <>
@@ -335,7 +342,7 @@ export function RouteStepsPanel({
                         </p>
                       )}
                       <p
-                        className={`text-sm leading-6 font-medium ${state === "passed" ? "text-[#5e5e5e] line-through decoration-1" : "text-[#222]"}`}
+                        className={`text-sm leading-6 font-medium ${state === "passed" ? "text-[#5e5e5e]" : "text-[#222]"}`}
                       >
                         {row.step.instruction}
                       </p>

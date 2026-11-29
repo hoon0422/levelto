@@ -229,11 +229,10 @@ export function useNavigation(
     );
   }, [clearWatch, reroute]);
 
-  return {
-    ...state,
-    start,
-    stop,
-    recenter: () => setState((s) => ({ ...s, following: true })),
-    userPanned: () => setState((s) => (s.following ? { ...s, following: false } : s)),
-  };
+  const recenter = useCallback(() => setState((s) => ({ ...s, following: true })), []);
+  const userPanned = useCallback(
+    () => setState((s) => (s.following ? { ...s, following: false } : s)),
+    [],
+  );
+  return { ...state, start, stop, recenter, userPanned };
 }
