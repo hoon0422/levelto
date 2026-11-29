@@ -657,8 +657,878 @@ describe("routeWalkWithComparison", () => {
       expect(downhillAidRes.comparison.shortestHighlights[0]).toMatchObject({
         edgeId: "e_7pct_peak15",
         gradePct: -7,
-        issueCodes: ["OVER_GRADE_LIMIT"],
+        issueCodes: ["OVER_GRADE_LIMIT", "STEEP_DOWNHILL"],
       });
+    }
+  });
+
+  it("reports STAIR_SUSPECTED with suspected/unverified phrasing and highlights when Recommended avoids suspected Stairs", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        m1: { lat: 43.6514, lng: -79.395, z: 100 },
+        n2: { lat: 43.6518, lng: -79.395, z: 100 },
+        d1: { lat: 43.6514, lng: -79.3935, z: 100 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_stairs_1",
+          u: "n1",
+          v: "m1",
+          len: 50,
+          name: "King Stairs",
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6514, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_stairs_2",
+          u: "m1",
+          v: "n2",
+          len: 50,
+          name: "Queen Steps",
+          stairs: true,
+          pts: [
+            [43.6514, -79.395],
+            [43.6518, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 125,
+          name: "Accessible Loop",
+          pts: [
+            [43.651, -79.395],
+            [43.6514, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 125,
+          name: "Accessible Loop",
+          pts: [
+            [43.6514, -79.3935],
+            [43.6518, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const res = await routeWalkWithComparison(source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6518, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(res.comparison).not.toBeNull();
+    if (res.comparison) {
+      expect(res.comparison.isSameRoute).toBe(false);
+      expect(res.comparison.avoidedReasons).toHaveLength(1);
+      const reason = res.comparison.avoidedReasons[0];
+      expect(reason).toMatchObject({
+        code: "STAIR_SUSPECTED",
+        severity: "critical",
+        segmentCount: 2,
+        streetNames: ["King Stairs", "Queen Steps"],
+      });
+      expect(reason.location.lat).toBeCloseTo(43.6512, 5);
+      expect(reason.location.lng).toBeCloseTo(-79.395, 5);
+      expect(reason.summary).toMatch(/suspected/i);
+      expect(reason.summary).toMatch(/unverified/i);
+      expect(reason.summary).toMatch(/Stairs/);
+      expect(reason.summary).toMatch(/King Stairs/);
+      expect(reason.summary).toMatch(/Queen Steps/);
+      expect(res.comparison.headline).toMatch(/suspected Stairs/i);
+
+      expect(res.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual([
+        "e_stairs_1",
+        "e_stairs_2",
+      ]);
+      expect(res.comparison.shortestHighlights[0]).toMatchObject({
+        edgeId: "e_stairs_1",
+        issueCodes: ["STAIR_SUSPECTED"],
+      });
+      expect(res.comparison.shortestHighlights[0].midpoint.lat).toBeCloseTo(43.6512, 5);
+      expect(res.comparison.shortestHighlights[0].midpoint.lng).toBeCloseTo(-79.395, 5);
+    }
+  });
+
+  it("does NOT attribute STAIR_SUSPECTED when both routes cross the same unavoidable Stairs or equal counts", async () => {
+    // Sub-case A: Shared unavoidable stairs n0 -> n1, then Shortest takes 10% hill while Recommended detours
+    const sharedTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n0: { lat: 43.65, lng: -79.395, z: 100 },
+        n1: { lat: 43.6505, lng: -79.395, z: 100 },
+        n2: { lat: 43.6512, lng: -79.395, z: 108 },
+        d1: { lat: 43.65085, lng: -79.3935, z: 104 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_shared_stairs",
+          u: "n0",
+          v: "n1",
+          len: 55,
+          name: "Shared Stairs Ave",
+          stairs: true,
+          pts: [
+            [43.65, -79.395],
+            [43.6505, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_steep",
+          u: "n1",
+          v: "n2",
+          len: 80,
+          name: "Steep Hill St",
+          gFwd: 10,
+          maxG: 10,
+          climbFwd: 8,
+          pts: [
+            [43.6505, -79.395],
+            [43.6512, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 200,
+          name: "Gentle Way",
+          gFwd: 2,
+          maxG: 2,
+          climbFwd: 4,
+          pts: [
+            [43.6505, -79.395],
+            [43.65085, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 200,
+          name: "Gentle Way",
+          gFwd: 2,
+          maxG: 2,
+          climbFwd: 4,
+          pts: [
+            [43.65085, -79.3935],
+            [43.6512, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const sharedRes = await routeWalkWithComparison(
+      createFixtureSource({ r0_c0: sharedTile }).source,
+      {
+        origin: { lat: 43.65, lng: -79.395 },
+        destination: { lat: 43.6512, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(sharedRes.comparison).not.toBeNull();
+    if (sharedRes.comparison) {
+      expect(sharedRes.comparison.isSameRoute).toBe(false);
+      expect(sharedRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
+      expect(sharedRes.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual(["e_steep"]);
+    }
+
+    // Sub-case B: Equal stairs count on diverged routes (both routes cross 1 stairs segment)
+    const equalCountTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        n2: { lat: 43.652, lng: -79.395, z: 110 },
+        d1: { lat: 43.6515, lng: -79.3935, z: 105 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_short_stairs_steep",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          name: "Steep Stairs",
+          gFwd: 10,
+          maxG: 10,
+          climbFwd: 10,
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_rec_stairs_flat",
+          u: "n1",
+          v: "d1",
+          len: 125,
+          name: "Flat Stairs",
+          gFwd: 4,
+          maxG: 4,
+          climbFwd: 5,
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6515, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_rec_ramp",
+          u: "d1",
+          v: "n2",
+          len: 125,
+          name: "Flat Ramp",
+          gFwd: 4,
+          maxG: 4,
+          climbFwd: 5,
+          pts: [
+            [43.6515, -79.3935],
+            [43.652, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const equalRes = await routeWalkWithComparison(
+      createFixtureSource({ r0_c0: equalCountTile }).source,
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.652, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(equalRes.comparison).not.toBeNull();
+    if (equalRes.comparison) {
+      expect(equalRes.comparison.isSameRoute).toBe(false);
+      expect(equalRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
+    }
+  });
+
+  it("reports STEEP_DOWNHILL at warn and critical severities with sharpest downhill Grade and location", async () => {
+    // 1) warn (-6.0% under manual, where -5% is warn and 0.8*8.33=6.664% is critical)
+    const warnTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.652, lng: -79.395, z: 106 },
+        n2: { lat: 43.651, lng: -79.395, z: 100 },
+        d1: { lat: 43.6515, lng: -79.3935, z: 103 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_down_warn",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          name: "Braking Hill",
+          gFwd: -6,
+          maxG: 6,
+          climbRev: 6,
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 100,
+          name: "Switchback Ave",
+          gFwd: -3,
+          maxG: 3,
+          climbRev: 3,
+          pts: [
+            [43.652, -79.395],
+            [43.6515, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 100,
+          name: "Switchback Ave",
+          gFwd: -3,
+          maxG: 3,
+          climbRev: 3,
+          pts: [
+            [43.6515, -79.3935],
+            [43.651, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const warnRes = await routeWalkWithComparison(createFixtureSource({ r0_c0: warnTile }).source, {
+      origin: { lat: 43.652, lng: -79.395 },
+      destination: { lat: 43.651, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(warnRes.comparison).not.toBeNull();
+    if (warnRes.comparison) {
+      expect(warnRes.comparison.isSameRoute).toBe(false);
+      expect(warnRes.comparison.avoidedReasons).toHaveLength(1);
+      const reason = warnRes.comparison.avoidedReasons[0];
+      expect(reason).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "warn",
+        segmentCount: 1,
+        peakGradePct: 6,
+        streetNames: ["Braking Hill"],
+      });
+      expect(reason.location.lat).toBeCloseTo(43.6515, 5);
+      expect(reason.location.lng).toBeCloseTo(-79.395, 5);
+      expect(reason.summary).toMatch(/downhill/i);
+      expect(reason.summary).toMatch(/6(\.0)?%/);
+      expect(warnRes.comparison.headline).toMatch(/downhill/i);
+      expect(warnRes.comparison.shortestHighlights).toHaveLength(1);
+      expect(warnRes.comparison.shortestHighlights[0]).toMatchObject({
+        edgeId: "e_down_warn",
+        gradePct: -6,
+        issueCodes: ["STEEP_DOWNHILL"],
+      });
+    }
+
+    // 2) critical (-7.5% under manual, > 0.8*8.33=6.664% while <= 8.33% Grade Limit)
+    const critTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.652, lng: -79.395, z: 107.5 },
+        n2: { lat: 43.651, lng: -79.395, z: 100 },
+        d1: { lat: 43.6515, lng: -79.3935, z: 103.75 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_down_crit",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          name: "Plunge Rd",
+          gFwd: -7.5,
+          maxG: 7.5,
+          climbRev: 7.5,
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 125,
+          name: "Easy Ramp",
+          gFwd: -3,
+          maxG: 3,
+          climbRev: 3.75,
+          pts: [
+            [43.652, -79.395],
+            [43.6515, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 125,
+          name: "Easy Ramp",
+          gFwd: -3,
+          maxG: 3,
+          climbRev: 3.75,
+          pts: [
+            [43.6515, -79.3935],
+            [43.651, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const critRes = await routeWalkWithComparison(createFixtureSource({ r0_c0: critTile }).source, {
+      origin: { lat: 43.652, lng: -79.395 },
+      destination: { lat: 43.651, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(critRes.comparison).not.toBeNull();
+    if (critRes.comparison) {
+      expect(critRes.comparison.avoidedReasons).toHaveLength(1);
+      expect(critRes.comparison.avoidedReasons[0]).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "critical",
+        segmentCount: 1,
+        peakGradePct: 7.5,
+        streetNames: ["Plunge Rd"],
+      });
+    }
+
+    // 3) mobility_aid critical threshold is 0.8 * 6.0 = 4.8%, so -4.9% is critical
+    const aidCritTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.652, lng: -79.395, z: 105.44 },
+        n2: { lat: 43.651, lng: -79.395, z: 100 },
+        d1: { lat: 43.6515, lng: -79.3949, z: 102.72 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_aid_crit_down",
+          u: "n1",
+          v: "n2",
+          len: 111,
+          name: "Aid Drop St",
+          gFwd: -4.9,
+          maxG: 4.9,
+          climbRev: 5.44,
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 60,
+          name: "Smooth Ramp",
+          gFwd: -2,
+          maxG: 2,
+          climbRev: 2.72,
+          pts: [
+            [43.652, -79.395],
+            [43.6515, -79.3949],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 60,
+          name: "Smooth Ramp",
+          gFwd: -2,
+          maxG: 2,
+          climbRev: 2.72,
+          pts: [
+            [43.6515, -79.3949],
+            [43.651, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const aidCritRes = await routeWalkWithComparison(
+      createFixtureSource({ r0_c0: aidCritTile }).source,
+      {
+        origin: { lat: 43.652, lng: -79.395 },
+        destination: { lat: 43.651, lng: -79.395 },
+        preset: "mobility_aid",
+      },
+    );
+
+    expect(aidCritRes.comparison).not.toBeNull();
+    if (aidCritRes.comparison) {
+      expect(aidCritRes.comparison.avoidedReasons).toHaveLength(1);
+      expect(aidCritRes.comparison.avoidedReasons[0]).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "critical",
+        segmentCount: 1,
+        peakGradePct: 4.9,
+        streetNames: ["Aid Drop St"],
+      });
+    }
+  });
+
+  it("reports NO_SIDEWALK with segment count and meters while excluding laneways and exposing flags.laneway", async () => {
+    // 1) Non-laneway sidewalk="none" segments avoided by Recommended
+    const noSwTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        m1: { lat: 43.6515, lng: -79.395, z: 100 },
+        n2: { lat: 43.6524, lng: -79.395, z: 100 },
+        d1: { lat: 43.6517, lng: -79.3945, z: 100 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_nosw_1",
+          u: "n1",
+          v: "m1",
+          len: 60,
+          name: "Industrial Rd",
+          sw: "none",
+          laneway: false,
+          pts: [
+            [43.651, -79.395],
+            [43.6515, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_nosw_2",
+          u: "m1",
+          v: "n2",
+          len: 110,
+          name: "Factory Way",
+          sw: "none",
+          laneway: false,
+          pts: [
+            [43.6515, -79.395],
+            [43.6524, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_sw_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 100,
+          name: "Sidewalk Blvd",
+          sw: "both",
+          pts: [
+            [43.651, -79.395],
+            [43.6517, -79.3945],
+          ],
+        }),
+        makeEdge({
+          id: "e_sw_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 100,
+          name: "Sidewalk Blvd",
+          sw: "both",
+          pts: [
+            [43.6517, -79.3945],
+            [43.6524, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const noSwRes = await routeWalkWithComparison(createFixtureSource({ r0_c0: noSwTile }).source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6524, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(noSwRes.shortest.status).toBe("OK");
+    if (noSwRes.shortest.status === "OK") {
+      expect(noSwRes.shortest.segments[0].flags.laneway).toBe(false);
+    }
+    expect(noSwRes.comparison).not.toBeNull();
+    if (noSwRes.comparison) {
+      expect(noSwRes.comparison.isSameRoute).toBe(false);
+      expect(noSwRes.comparison.avoidedReasons).toHaveLength(1);
+      const reason = noSwRes.comparison.avoidedReasons[0];
+      expect(reason).toMatchObject({
+        code: "NO_SIDEWALK",
+        severity: "warn",
+        segmentCount: 2,
+        affectedDistanceM: 170,
+        streetNames: ["Industrial Rd", "Factory Way"],
+      });
+      // Longest segment is e_nosw_2 ([43.6515, -79.395] -> [43.6524, -79.395])
+      expect(reason.location.lat).toBeCloseTo(43.65195, 5);
+      expect(reason.location.lng).toBeCloseTo(-79.395, 5);
+      expect(reason.summary).toMatch(/sidewalk/i);
+      expect(reason.summary).toMatch(/170\s*m/);
+      expect(noSwRes.comparison.headline).toMatch(/sidewalk/i);
+      expect(noSwRes.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual([
+        "e_nosw_1",
+        "e_nosw_2",
+      ]);
+      expect(noSwRes.comparison.shortestHighlights[1]).toMatchObject({
+        edgeId: "e_nosw_2",
+        issueCodes: ["NO_SIDEWALK"],
+      });
+    }
+
+    // 2) Laneway with sidewalk="none" must NOT trigger NO_SIDEWALK
+    const lanewayTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 100 },
+        n2: { lat: 43.652, lng: -79.395, z: 100 },
+        d1: { lat: 43.6515, lng: -79.3949, z: 100 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_laneway",
+          u: "n1",
+          v: "n2",
+          len: 111,
+          name: "Service Lane",
+          sw: "none",
+          laneway: true,
+          pts: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_1",
+          u: "n1",
+          v: "d1",
+          len: 60,
+          name: "Main St",
+          sw: "both",
+          pts: [
+            [43.651, -79.395],
+            [43.6515, -79.3949],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour_2",
+          u: "d1",
+          v: "n2",
+          len: 60,
+          name: "Main St",
+          sw: "both",
+          pts: [
+            [43.6515, -79.3949],
+            [43.652, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const lanewayRes = await routeWalkWithComparison(
+      createFixtureSource({ r0_c0: lanewayTile }).source,
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.652, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(lanewayRes.shortest.status).toBe("OK");
+    if (lanewayRes.shortest.status === "OK") {
+      expect(lanewayRes.shortest.segments[0].flags.laneway).toBe(true);
+    }
+    expect(lanewayRes.comparison).not.toBeNull();
+    if (lanewayRes.comparison) {
+      expect(lanewayRes.comparison.isSameRoute).toBe(false);
+      expect(lanewayRes.comparison.avoidedReasons.some((r) => r.code === "NO_SIDEWALK")).toBe(
+        false,
+      );
+      expect(
+        lanewayRes.comparison.shortestHighlights.some((h) => h.issueCodes.includes("NO_SIDEWALK")),
+      ).toBe(false);
+    }
+  });
+
+  it("orders multi-hazard avoidedReasons by severity and domain priority and populates multi-issue shortestHighlights", async () => {
+    // Shared approach n0 -> n1, then Shortest takes:
+    //  - n1 -> m1: -10% downhill, no sidewalk (non-laneway), suspected stairs (carries ALL 4 issues)
+    //  - m1 -> n2: flat, no sidewalk (non-laneway) (carries NO_SIDEWALK)
+    // Recommended detours n1 -> d1 -> n2 at -2% with sidewalk="both".
+    const multiTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n0: { lat: 43.653, lng: -79.395, z: 110 },
+        n1: { lat: 43.652, lng: -79.395, z: 110 },
+        m1: { lat: 43.651, lng: -79.395, z: 100 },
+        n2: { lat: 43.65, lng: -79.395, z: 100 },
+        d1: { lat: 43.651, lng: -79.3935, z: 105 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_shared_top",
+          u: "n0",
+          v: "n1",
+          len: 111,
+          name: "Shared Top St",
+          sw: "both",
+          pts: [
+            [43.653, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_all_hazards",
+          u: "n1",
+          v: "m1",
+          len: 111,
+          name: "Hazard Hill",
+          gFwd: -10,
+          maxG: 10,
+          climbRev: 11.1,
+          sw: "none",
+          laneway: false,
+          stairs: true,
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_tail_nosw",
+          u: "m1",
+          v: "n2",
+          len: 111,
+          name: "Tail Lane",
+          gFwd: 0,
+          sw: "none",
+          laneway: false,
+          pts: [
+            [43.651, -79.395],
+            [43.65, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_safe_1",
+          u: "n1",
+          v: "d1",
+          len: 250,
+          name: "Safe Bypass",
+          gFwd: -2,
+          maxG: 2,
+          climbRev: 5,
+          sw: "both",
+          pts: [
+            [43.652, -79.395],
+            [43.651, -79.3935],
+          ],
+        }),
+        makeEdge({
+          id: "e_safe_2",
+          u: "d1",
+          v: "n2",
+          len: 250,
+          name: "Safe Bypass",
+          gFwd: -2,
+          maxG: 2,
+          climbRev: 5,
+          sw: "both",
+          pts: [
+            [43.651, -79.3935],
+            [43.65, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const res = await routeWalkWithComparison(createFixtureSource({ r0_c0: multiTile }).source, {
+      origin: { lat: 43.653, lng: -79.395 },
+      destination: { lat: 43.65, lng: -79.395 },
+      preset: "manual",
+    });
+
+    expect(res.comparison).not.toBeNull();
+    if (res.comparison) {
+      expect(res.comparison.avoidedReasons.map((r) => [r.code, r.severity])).toEqual([
+        ["OVER_GRADE_LIMIT", "critical"],
+        ["STAIR_SUSPECTED", "critical"],
+        ["STEEP_DOWNHILL", "critical"],
+        ["NO_SIDEWALK", "warn"],
+      ]);
+      expect(res.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual([
+        "e_all_hazards",
+        "e_tail_nosw",
+      ]);
+      expect(res.comparison.shortestHighlights[0].issueCodes).toEqual([
+        "OVER_GRADE_LIMIT",
+        "STAIR_SUSPECTED",
+        "STEEP_DOWNHILL",
+        "NO_SIDEWALK",
+      ]);
+      expect(res.comparison.shortestHighlights[1].issueCodes).toEqual(["NO_SIDEWALK"]);
+    }
+  });
+
+  it("compareWalkRoutes treats omitted flags.laneway as false and withholds equal-severity downhill/sidewalk reasons", () => {
+    const baseSummary = {
+      distanceM: 100,
+      durationSec: 100,
+      maxAbsGradePct: 6,
+      totalClimbM: 0,
+      totalDescentM: 6,
+      snapOriginM: 0,
+      snapDestM: 0,
+      apsCrossingCount: 0,
+    };
+    const rec: WalkRouteResult = {
+      status: "OK",
+      summary: baseSummary,
+      segments: [
+        {
+          edgeId: "rec_1",
+          streetName: "Rec St",
+          points: [
+            [43.652, -79.395],
+            [43.651, -79.395],
+          ],
+          lengthM: 100,
+          gradePct: -6,
+          maxGradePct: 6,
+          slopeTier: "moderate",
+          sidewalk: "none",
+          flags: {
+            stairsSuspected: false,
+            apsSignal: false,
+            unpavedPossible: false,
+          },
+        },
+      ],
+      elevationProfile: [],
+      steps: [],
+      warnings: [],
+    };
+    const shortestEqual: WalkRouteResult = {
+      status: "OK",
+      summary: baseSummary,
+      segments: [
+        {
+          edgeId: "short_1",
+          streetName: "Short St",
+          points: [
+            [43.652, -79.394],
+            [43.651, -79.394],
+          ],
+          lengthM: 100,
+          gradePct: -6,
+          maxGradePct: 6,
+          slopeTier: "moderate",
+          sidewalk: "none",
+          flags: {
+            stairsSuspected: false,
+            apsSignal: false,
+            unpavedPossible: false,
+          },
+        },
+      ],
+      elevationProfile: [],
+      steps: [],
+      warnings: [],
+    };
+
+    const equalComp = compareWalkRoutes(rec, shortestEqual, "manual");
+    expect(equalComp).not.toBeNull();
+    if (equalComp) {
+      expect(equalComp.isSameRoute).toBe(false);
+      // Equal -6% downhill and equal 100m no-sidewalk -> neither STEEP_DOWNHILL nor NO_SIDEWALK attributed
+      expect(equalComp.avoidedReasons).toEqual([]);
+    }
+
+    // When rec has sidewalk="both", omitted flags.laneway on shortest still triggers NO_SIDEWALK
+    const recWithSidewalk: WalkRouteResult = {
+      ...rec,
+      segments: [{ ...rec.segments[0], sidewalk: "both" }],
+    };
+    const swComp = compareWalkRoutes(recWithSidewalk, shortestEqual, "manual");
+    expect(swComp).not.toBeNull();
+    if (swComp) {
+      expect(swComp.avoidedReasons.map((r) => r.code)).toEqual(["NO_SIDEWALK"]);
     }
   });
 });
