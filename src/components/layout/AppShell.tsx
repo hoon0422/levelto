@@ -246,7 +246,6 @@ export function AppShell() {
                 selectedId={current?.id ?? null}
                 preset={preset}
                 optionsOpen={directions.optionsOpen}
-                onSelect={(routeId) => patchDirections({ routeId })}
                 onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
                 onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
                 onStartChange={setStart}

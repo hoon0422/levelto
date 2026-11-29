@@ -51,8 +51,12 @@ export function LegTitle({ from, to }: { from: string; to: string }) {
   );
 }
 
-/** Time and distance of each leg of a multi-stop route, as text. */
-function LegList({ route, placeNames }: { route: OkRoute; placeNames: string[] }) {
+/**
+ * One small card per leg of a multi-stop route: its number, "from → to" (two lines at most, the full
+ * name is in the tooltip and read out), and its own time and distance. More than LEGS_SHOWN legs are
+ * folded behind a "Show legs" button, which sits above the card's click area and does not open it.
+ */
+function LegList({ id, route, placeNames }: { id: string; route: OkRoute; placeNames: string[] }) {
   const [open, setOpen] = useState(false);
   const legs = legSummaries(route, placeNames);
   if (legs.length === 0) return null;
@@ -63,29 +67,35 @@ function LegList({ route, placeNames }: { route: OkRoute; placeNames: string[] }
         <button
           type="button"
           aria-expanded={open}
-          aria-controls="route-legs"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen(!open);
-          }}
-          className={`self-start ${link}`}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className={`pointer-events-auto self-start ${link}`}
         >
           {open ? "Hide legs" : "Show legs"}
         </button>
       )}
-      <ul
-        id="route-legs"
-        aria-label="Legs"
-        hidden={folded && !open}
-        className="flex flex-col gap-1.5 text-sm leading-5 font-medium text-[#655f5f]"
-      >
+      <ul id={id} aria-label="Legs" hidden={folded && !open} className="flex flex-col gap-2">
         {legs.map((leg, i) => (
-          <li key={i} className="flex items-start justify-between gap-3">
-            <span className="min-w-px flex-1 break-words">
+          <li
+            key={i}
+            className="flex items-start gap-2.5 rounded-lg border border-[#e3e3e3] bg-white p-2.5"
+          >
+            <span
+              aria-hidden
+              className="flex size-5 shrink-0 items-center justify-center rounded-full border border-[#1b58b9] text-xs leading-none font-bold text-[#1b58b9]"
+            >
+              {i + 1}
+            </span>
+            <span className="sr-only">Leg {i + 1}: </span>
+            <span
+              title={`${leg.from} to ${leg.to}`}
+              className="line-clamp-2 min-w-px flex-1 text-sm leading-5 font-medium break-words text-[#222]"
+            >
               <LegTitle from={leg.from} to={leg.to} />
             </span>
-            <span className="shrink-0 whitespace-nowrap">
-              {leg.time} · {Math.round(leg.distanceM)} m
+            <span className="shrink-0 text-right text-sm leading-5 font-medium whitespace-nowrap text-[#655f5f]">
+              <span className="block font-semibold text-[#222]">{leg.time}</span>
+              <span className="block">{Math.round(leg.distanceM)} m</span>
             </span>
           </li>
         ))}
@@ -499,7 +509,6 @@ export function RouteChoicePanel({
   selectedId,
   preset,
   optionsOpen,
-  onSelect,
   onDetails,
   onToggleOptions,
   onStartChange,
@@ -515,7 +524,6 @@ export function RouteChoicePanel({
   selectedId: RouteId | null;
   preset: MobilityPresetId;
   optionsOpen: boolean;
-  onSelect: (id: RouteId) => void;
   onDetails: (id: RouteId) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
@@ -587,56 +595,32 @@ export function RouteChoicePanel({
       {state.status !== "ready" && (
         <RouteMessage state={state} limitPct={limit} placeNames={placeNames} />
       )}
-      <div role="radiogroup" aria-label="Routes">
+      <ul aria-label="Routes">
         {routes.map(({ id, result }) => {
           const selected = id === selectedId;
           const stairs = stairCount(result);
+          const via = viaName(result);
+          const legCount = result.legs?.length ?? 0;
           return (
-            <div key={id} className="border-b border-[#e3e3e3]">
+            <li key={id} className="border-b border-[#e3e3e3]">
+              {/* The whole card opens the route's details through one button laid over it; the content
+                  above lets clicks through, except the "Show legs" button, which has its own. */}
               <div
-                role="radio"
-                aria-checked={selected}
-                tabIndex={selected ? 0 : -1}
-                onClick={() => onSelect(id)}
-                onKeyDown={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    e.preventDefault();
-                    onSelect(id);
-                  }
-                }}
-                className={`flex cursor-pointer gap-4 border-l-[6px] pt-2.5 pr-[25px] pb-4 pl-4 ${selected ? "border-[#206ade]" : "border-white"} ${focus}`}
+                className={`relative border-l-[6px] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb] ${selected ? "border-[#206ade]" : "border-white"}`}
               >
-                {/* self-start: as a flex item the image would stretch to the card height and squash the circle */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/figma/r-route-radio.svg"
-                  alt=""
-                  width={24}
-                  height={24}
-                  className="shrink-0 self-start"
+                <button
+                  type="button"
+                  aria-current={selected ? "true" : undefined}
+                  aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                  onClick={() => onDetails(id)}
+                  className={`absolute inset-0 cursor-pointer ${focus}`}
                 />
-                <div className="flex min-w-px flex-1 flex-col gap-2.5">
-                  <div className="flex items-start justify-between">
-                    <div className="flex flex-col gap-2.5">
-                      <p className="text-base leading-6 font-semibold whitespace-nowrap text-[#222]">
-                        {viaName(result)}
-                      </p>
-                      <div className="flex flex-col gap-2 text-sm leading-5 font-medium text-[#655f5f]">
-                        <p className={trim}>Steepness {averageSteepnessPct(result).toFixed(1)}%</p>
-                        <p className={trim}>{sidewalkLabel(result)}</p>
-                        <p className={`${trim} ${stairs ? "text-[#757575]" : "font-bold"}`}>
-                          {stairs ? (
-                            <>
-                              <span className="font-bold">{stairs} </span>possible stair
-                              {stairs > 1 ? "s" : ""}
-                            </>
-                          ) : (
-                            "No stairs"
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex w-[168px] flex-col items-end justify-center text-sm leading-6">
+                <div className="pointer-events-none relative flex flex-col gap-2.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="min-w-px flex-1 text-base leading-6 font-semibold text-[#222]">
+                      {via}
+                    </p>
+                    <div className="flex shrink-0 flex-col items-end text-sm leading-6">
                       <p
                         className="flex items-center gap-1 font-semibold text-[#222]"
                         aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
@@ -645,7 +629,7 @@ export function RouteChoicePanel({
                         <img
                           src="/figma/wheelchair.png"
                           alt=""
-                          className="pointer-events-none h-[19.089px] w-[15.365px] object-cover"
+                          className="h-[19.089px] w-[15.365px] object-cover"
                         />
                         {rangeLabel(result.summary.durationSec)}
                       </p>
@@ -654,25 +638,34 @@ export function RouteChoicePanel({
                       </p>
                     </div>
                   </div>
-                  <LegList route={result} placeNames={placeNames} />
-                  {selected && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDetails(id);
-                      }}
-                      className={`self-start ${link}`}
-                    >
-                      Details<span className="sr-only"> for {viaName(result)}</span>
-                    </button>
-                  )}
+                  <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
+                    <li>Steepness {averageSteepnessPct(result).toFixed(1)}%</li>
+                    <li>{sidewalkLabel(result)}</li>
+                    <li className={stairs ? "text-[#757575]" : "font-bold"}>
+                      {stairs ? (
+                        <>
+                          <span className="font-bold">{stairs} </span>possible stair
+                          {stairs > 1 ? "s" : ""}
+                        </>
+                      ) : (
+                        "No stairs"
+                      )}
+                    </li>
+                  </ul>
+                  <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
+                  {/* Looks like a link; the overlay button is what opens the details. */}
+                  <span
+                    aria-hidden
+                    className="self-start text-sm leading-6 font-bold text-[#206ade]"
+                  >
+                    Details
+                  </span>
                 </div>
               </div>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </div>
   );
 }
