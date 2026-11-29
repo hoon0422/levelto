@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildEndpoints, swapEndpoints } from "./endpoints";
+import {
+  blankEndpoint,
+  buildEndpoints,
+  isBlank,
+  stopRows,
+  swapEndpoints,
+  withStops,
+} from "./endpoints";
 
 const DEFAULT_ORIGIN = {
   name: "Your location",
@@ -31,11 +38,34 @@ describe("swapEndpoints", () => {
   it("exchanges start and destination, and swapping twice restores the trip", () => {
     const trip = {
       origin: DEFAULT_ORIGIN,
+      via: [],
       destination: { name: "Daon Cafe", address: "1 A St", location: { lat: 43.67, lng: -79.39 } },
     };
     const swapped = swapEndpoints(trip);
     expect(swapped.origin).toBe(trip.destination);
     expect(swapped.destination).toBe(trip.origin);
     expect(swapEndpoints(swapped)).toEqual(trip);
+  });
+});
+
+describe("stops", () => {
+  const at = (name: string) => ({ name, address: null, location: { lat: 43.67, lng: -79.39 } });
+  it("makes the last row the destination and the rows before it the stops", () => {
+    const trip = withStops(DEFAULT_ORIGIN, [at("A"), at("B"), at("C")]);
+    expect(trip.via.map((e) => e.name)).toEqual(["A", "B"]);
+    expect(trip.destination.name).toBe("C");
+    expect(stopRows(trip).map((e) => e.name)).toEqual(["A", "B", "C"]);
+  });
+  it("reverses the whole order when swapping, and swapping twice restores it", () => {
+    const trip = withStops(DEFAULT_ORIGIN, [at("A"), at("B"), at("C")]);
+    const swapped = swapEndpoints(trip);
+    expect(swapped.origin).toBe(trip.destination);
+    expect(swapped.via.map((e) => e.name)).toEqual(["B", "A"]);
+    expect(swapped.destination).toBe(trip.origin);
+    expect(swapEndpoints(swapped)).toEqual(trip);
+  });
+  it("tells an empty row from a chosen place", () => {
+    expect(isBlank(blankEndpoint(DEFAULT_ORIGIN.location))).toBe(true);
+    expect(isBlank(at("A"))).toBe(false);
   });
 });
