@@ -2293,18 +2293,12 @@ describe("routeWalk — Elevation profile and English Steps", () => {
 
     expect(res.status).toBe("OK");
     if (res.status === "OK") {
-      expect(res.steps.map((s) => s.maneuver)).toEqual([
-        "depart",
-        "straight",
-        "right",
-        "left",
-        "arrive",
-      ]);
-      expect(res.steps[0].instruction).toMatch(/^Depart on St A for 100 m/);
-      expect(res.steps[1].instruction).toMatch(/^Continue on St B for 100 m/);
-      expect(res.steps[2].instruction).toMatch(/^Turn right onto St C for 100 m/);
-      expect(res.steps[3].instruction).toMatch(/^Turn left onto St D for 100 m/);
-      expect(res.steps[4].distanceM).toBe(0);
+      expect(res.steps.map((s) => s.maneuver)).toEqual(["depart", "right", "left", "arrive"]);
+      // St B bends only 20 deg, so it is merged into the depart step.
+      expect(res.steps[0].instruction).toMatch(/^Depart on St A for 200 m/);
+      expect(res.steps[1].instruction).toMatch(/^Turn right onto St C for 100 m/);
+      expect(res.steps[2].instruction).toMatch(/^Turn left onto St D for 100 m/);
+      expect(res.steps[3].distanceM).toBe(0);
     }
   });
 

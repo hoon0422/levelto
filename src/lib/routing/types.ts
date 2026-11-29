@@ -115,6 +115,8 @@ export interface WalkStep {
   durationSec: number;
   maxGradePct: number;
   location: LatLng;
+  /** Which way to turn to enter a crosswalk step; unset when it continues straight. */
+  turn?: "left" | "right";
 }
 
 export type WalkWarningCode =

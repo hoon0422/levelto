@@ -34,6 +34,10 @@ const MANEUVER_ICON: Record<WalkStep["maneuver"], string> = {
   arrive: "/figma/r-arrow-up.svg",
 };
 
+/** A crosswalk entered with a turn shows that turn's arrow. */
+const stepIcon = (step: WalkStep) =>
+  MANEUVER_ICON[step.maneuver === "crosswalk" && step.turn ? step.turn : step.maneuver];
+
 /** P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it. */
 export function RouteStepsPanel({
   endpoints,
@@ -162,7 +166,7 @@ export function RouteStepsPanel({
                   onClick={() => onSelectStep(active ? null : i)}
                   className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
                 >
-                  {img(MANEUVER_ICON[row.step.maneuver], 20, 20, "mt-0.5 self-start")}
+                  {img(stepIcon(row.step), 20, 20, "mt-0.5 self-start")}
                   <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
                     <p className="text-sm leading-6 font-medium text-[#222]">
                       {row.step.instruction}
