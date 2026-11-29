@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
+import { Check, Navigation as NavigationIcon, Square } from "lucide-react";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import {
   gradeText,
@@ -14,8 +15,10 @@ import {
 } from "@/lib/routing-client/routeView";
 import { presetBy } from "@/lib/routing-client/presetOptions";
 import type { MobilityPresetId, WalkStep } from "@/lib/routing/types";
+import { formatDistance } from "./format";
 import { ElevationChart } from "./ElevationChart";
 import { LegTitle } from "./RouteChoicePanel";
+import type { Navigation } from "./useNavigation";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -41,7 +44,45 @@ const MANEUVER_ICON: Record<WalkStep["maneuver"], string> = {
 const stepIcon = (step: WalkStep) =>
   MANEUVER_ICON[step.maneuver === "crosswalk" && step.turn ? step.turn : step.maneuver];
 
-/** P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it. */
+/** A step row: a button that selects the step, or a plain block while navigation follows the user. */
+function Row({
+  as: Tag,
+  pressed,
+  onClick,
+  className,
+  children,
+}: {
+  as: "button" | "div";
+  pressed: boolean;
+  onClick: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return Tag === "button" ? (
+    <button type="button" aria-pressed={pressed} onClick={onClick} className={className}>
+      {children}
+    </button>
+  ) : (
+    <div className={className}>{children}</div>
+  );
+}
+
+/** "about 12 min" for the time left; never below a minute. */
+const timeLeft = (sec: number) => `about ${Math.max(1, Math.round(sec / 60))} min`;
+
+const NOTICE_TEXT: Record<NonNullable<Navigation["notice"]>, string> = {
+  rerouting: "Rerouting",
+  reroute_failed: "Could not find a new route from here. Keeping your original route.",
+  reroute_no_coverage:
+    "You are outside the area this app has walking data for, so it cannot reroute. Keeping your original route.",
+};
+
+const navButton = `flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-base font-semibold ${focus}`;
+
+/**
+ * P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it.
+ * While navigation is on, the steps follow the user instead: passed, current and upcoming.
+ */
 export function RouteStepsPanel({
   endpoints,
   route,
@@ -50,6 +91,7 @@ export function RouteStepsPanel({
   activeStep,
   onSelectStep,
   onBack,
+  navigation,
 }: {
   endpoints: RouteEndpoints;
   route: OkRoute;
@@ -58,6 +100,7 @@ export function RouteStepsPanel({
   activeStep: number | null;
   onSelectStep: (index: number | null) => void;
   onBack: () => void;
+  navigation: Navigation;
 }) {
   const note = steepestNote(route, limitPct);
   const rows = stepRows(route);
@@ -69,6 +112,26 @@ export function RouteStepsPanel({
     ...endpoints.via.map((e) => e.name),
     endpoints.destination.name,
   ]);
+
+  const nav = navigation.status === "idle" ? null : navigation;
+  const progress = nav?.progress ?? null;
+  const current = nav && progress ? Math.min(progress.stepIndex, rows.length - 1) : -1;
+  const arrived = nav?.status === "arrived";
+  const currentRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (current < 0) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    currentRef.current?.scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" });
+  }, [current]);
+
+  // What a screen reader hears when it changes: arrival, rerouting, or the step now being walked.
+  const spoken = arrived
+    ? "You have arrived"
+    : nav?.notice === "rerouting"
+      ? "Rerouting"
+      : nav && current >= 0 && nav.status === "active"
+        ? `Step ${current + 1} of ${rows.length}: ${rows[current].step.instruction}`
+        : "";
 
   return (
     <div>
@@ -125,6 +188,62 @@ export function RouteStepsPanel({
             </button>
           </div>
         </div>
+        <section aria-label="Navigation" className="flex flex-col gap-3">
+          {nav ? (
+            <>
+              {arrived ? (
+                <p className="text-xl leading-7 font-semibold text-[#101828]">You have arrived</p>
+              ) : nav.status === "locating" ? (
+                <p className="text-sm leading-6 font-medium text-[#475467]">
+                  Finding your location…
+                </p>
+              ) : (
+                progress && (
+                  <p className="text-base leading-6 font-semibold text-[#101828]">
+                    {formatDistance(progress.remainingM)} left · {timeLeft(progress.remainingSec)}
+                  </p>
+                )
+              )}
+              {nav.notice && (
+                <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
+                  {NOTICE_TEXT[nav.notice]}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={nav.stop}
+                className={`${navButton} border border-[#344054] bg-white text-[#344054]`}
+              >
+                {arrived ? (
+                  "Done"
+                ) : (
+                  <>
+                    <Square size={16} aria-hidden /> Stop navigation
+                  </>
+                )}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={navigation.start}
+              className={`${navButton} bg-[#206ade] text-white`}
+            >
+              <NavigationIcon size={18} aria-hidden /> Start navigation
+            </button>
+          )}
+          {navigation.error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]"
+            >
+              {navigation.error}
+            </p>
+          )}
+          <p aria-live="polite" className="sr-only">
+            {spoken}
+          </p>
+        </section>
         <section
           aria-label="Elevation along the route"
           className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-[#eaecf0] bg-white p-[13px]"
@@ -153,7 +272,16 @@ export function RouteStepsPanel({
         </div>
         <ol aria-label="Steps" className="flex flex-col gap-4">
           {rows.map((row, i) => {
-            const active = activeStep === i;
+            // While navigating, "active" is the step being walked; the map step view is off.
+            const state =
+              current < 0
+                ? null
+                : i < current || arrived
+                  ? "passed"
+                  : i === current
+                    ? "current"
+                    : "upcoming";
+            const active = nav ? state === "current" : activeStep === i;
             const leg = legs[row.leg];
             const startsLeg = leg && (i === 0 || rows[i - 1].leg !== row.leg);
             return (
@@ -166,7 +294,11 @@ export function RouteStepsPanel({
                     </h3>
                   </li>
                 )}
-                <li className="relative">
+                <li
+                  ref={state === "current" ? currentRef : undefined}
+                  aria-current={state === "current" ? "step" : undefined}
+                  className="relative"
+                >
                   {active && (
                     <>
                       <span
@@ -179,15 +311,32 @@ export function RouteStepsPanel({
                       />
                     </>
                   )}
-                  <button
-                    type="button"
-                    aria-pressed={active}
+                  <Row
+                    as={nav ? "div" : "button"}
+                    pressed={active}
                     onClick={() => onSelectStep(active ? null : i)}
-                    className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
+                    className={`relative flex w-full gap-4 py-0.5 pr-[9px] pl-4 text-left ${nav ? "" : `cursor-pointer ${focus}`}`}
                   >
                     {img(stepIcon(row.step), 20, 20, "mt-0.5 self-start")}
                     <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
-                      <p className="text-sm leading-6 font-medium text-[#222]">
+                      {state && state !== "upcoming" && (
+                        <p className="flex items-center gap-1 text-xs leading-[18px] font-semibold text-[#344054]">
+                          {state === "passed" ? (
+                            <>
+                              <Check size={14} aria-hidden /> Passed
+                            </>
+                          ) : (
+                            <>
+                              Now ·{" "}
+                              {Math.round(row.step.distanceM * (1 - (progress?.stepProgress ?? 0)))}{" "}
+                              m to go
+                            </>
+                          )}
+                        </p>
+                      )}
+                      <p
+                        className={`text-sm leading-6 font-medium ${state === "passed" ? "text-[#5e5e5e] line-through decoration-1" : "text-[#222]"}`}
+                      >
                         {row.step.instruction}
                       </p>
                       <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
@@ -216,7 +365,7 @@ export function RouteStepsPanel({
                         </p>
                       ))}
                     </div>
-                  </button>
+                  </Row>
                 </li>
               </Fragment>
             );
