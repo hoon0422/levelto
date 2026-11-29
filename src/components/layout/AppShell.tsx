@@ -34,7 +34,6 @@ type Directions = {
   step: number | null;
 };
 
-/** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 /** Phone sheet heights. Full stops under the floating search bar. */
 const SHEET_HEIGHT: Record<SheetMode, string> = {
   collapsed: "max-md:max-h-[55dvh]",
@@ -42,6 +41,7 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
   full: "max-md:max-h-[calc(100dvh-68px)]",
 };
 
+/** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
   const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
   const [category, setCategory] = useState<PlaceCategory | null>(null);
@@ -102,13 +102,44 @@ export function AppShell() {
           : "home";
   // Place details open full height: they are long, and the card on the map is hidden behind them anyway.
   const sheetMode = sheet.view === view ? sheet.mode : view === "place" ? "full" : "half";
+  // Phone place details (PM4): the photo fills the top and the sheet starts under it; half height is the
+  // peek (PM4a) with the pin visible above.
+  const heroUrl = details?.status === "ready" && details.place.photo ? details.photoUrl : null;
+  const placeHero = view === "place" && sheetMode === "full" && Boolean(heroUrl);
+  const sheetHeight = placeHero
+    ? "max-md:max-h-[calc(100dvh-238px)]"
+    : view === "place" && sheetMode === "half"
+      ? "max-md:max-h-[40dvh]"
+      : SHEET_HEIGHT[sheetMode];
   const selectById = (id: string) => setSelected(ranked.find((p) => p.id === id) ?? null);
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-[#e9ecef] md:flex-row">
+      {placeHero && heroUrl && (
+        <>
+          <div className="fixed inset-x-0 top-0 z-[15] h-[264px] bg-[#f2f4f7] md:hidden">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={heroUrl} alt="" className="size-full object-cover" />
+            {details?.status === "ready" && details.place.photo?.author && (
+              <span className="absolute bottom-8 left-2 rounded bg-black/60 px-1.5 text-[11px] leading-4 text-white">
+                Photo: {details.place.photo.author}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={() => setSelected(null)}
+            className="fixed top-3 left-4 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full bg-white shadow-[0_2px_8px_rgba(15,23,41,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/arrow-left.svg" alt="" width={22} height={22} />
+          </button>
+        </>
+      )}
       {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
       <div
-        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${SHEET_HEIGHT[sheetMode]} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
+        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
       >
         <SheetHandle
           mode={sheetMode}
@@ -151,6 +182,7 @@ export function AppShell() {
             )
           ) : selected ? (
             <PlaceDetailsPanel
+              phoneFull={placeHero}
               origin={origin}
               selected={selected}
               details={details}

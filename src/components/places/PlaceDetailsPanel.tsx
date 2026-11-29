@@ -59,6 +59,7 @@ const ACCESS_ROWS = [
 
 /** P4 Place selected (Figma 1:4046): photo, summary, contact rows and the accessibility list. */
 export function PlaceDetailsPanel({
+  phoneFull,
   origin,
   selected,
   details,
@@ -67,6 +68,8 @@ export function PlaceDetailsPanel({
   onOpenSearch,
   onDirections,
 }: {
+  /** Phone sheet shows the big photo and its own back button, so the name bar is not needed (PM4). */
+  phoneFull: boolean;
   origin: LatLng;
   selected: SelectedPlace;
   /** Null while loading. */
@@ -76,7 +79,7 @@ export function PlaceDetailsPanel({
   onOpenSearch: () => void;
   onDirections: () => void;
 }) {
-  const btn = `block size-5 shrink-0 ${focus}`;
+  const btn = `block size-5 shrink-0 max-md:size-[22px] max-md:[&>img]:size-[22px] ${focus}`;
   const place = details?.status === "ready" ? details.place : null;
   const walk = place ? rankNearby([place], origin, false)[0].p.walk : null;
   const range = walk ? durationRangeMin(walk.durationSec ?? 0) : null;
@@ -84,16 +87,26 @@ export function PlaceDetailsPanel({
 
   return (
     <div>
-      <div className="p-2.5">
-        <div className="flex items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)]">
+      {/* Phone (PM4a): the name bar floats over the map and stays when the sheet is collapsed. */}
+      <div
+        className={`p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-3 max-md:z-20 max-md:p-0 ${phoneFull ? "max-md:hidden" : ""}`}
+      >
+        <div className="flex items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] max-md:h-12 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-[0_2px_12px_0_rgba(15,23,41,0.14)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <button type="button" aria-label="Back" onClick={onBack} className={btn}>
               {img("/figma/arrow-left.svg", 20)}
             </button>
-            <p className="truncate text-base leading-6 text-[#222]">{selected.name}</p>
+            <p className="truncate text-base leading-6 text-[#222] max-md:font-medium max-md:text-[#101828]">
+              {selected.name}
+            </p>
           </div>
-          <div className="flex items-center gap-5 p-1.5">
-            <button type="button" aria-label="Search" onClick={onOpenSearch} className={btn}>
+          <div className="flex items-center gap-5 p-1.5 max-md:p-0">
+            <button
+              type="button"
+              aria-label="Search"
+              onClick={onOpenSearch}
+              className={`${btn} max-md:hidden`}
+            >
               {img("/figma/search-lg.svg", 20)}
             </button>
             <button type="button" aria-label="Close place" onClick={onClose} className={btn}>
@@ -112,9 +125,9 @@ export function PlaceDetailsPanel({
       </p>
 
       {place && (
-        <div className="mt-4">
+        <div className="mt-4 max-md:mt-0">
           {place.photo && details?.status === "ready" && details.photoUrl && (
-            <div className="relative h-[220.789px] w-full overflow-hidden bg-[#f2f4f7]">
+            <div className="relative h-[220.789px] w-full overflow-hidden bg-[#f2f4f7] max-md:hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={details.photoUrl} alt="" className="size-full object-cover" />
               {place.photo.author && (
