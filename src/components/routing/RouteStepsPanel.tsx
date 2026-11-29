@@ -1,0 +1,210 @@
+"use client";
+
+import { ROUTES_ARE_DEMO, type RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
+import {
+  gradeText,
+  rangeLabel,
+  steepestNote,
+  stepRows,
+  surfaceLabel,
+  viaName,
+  type OkRoute,
+} from "@/lib/routing-client/routeView";
+import type { WalkStep } from "@/lib/routing/types";
+import { DemoBadge } from "./DemoBadge";
+import { ElevationChart } from "./ElevationChart";
+
+const focus =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
+const trim = "[text-box:trim-both_cap_alphabetic]";
+
+const img = (src: string, w: number, h = w, cls = "") => (
+  // eslint-disable-next-line @next/next/no-img-element
+  <img src={src} alt="" width={w} height={h} className={`shrink-0 ${cls}`} />
+);
+
+const dot = img("/figma/r-ellipse92.svg", 2.5);
+
+const MANEUVER_ICON: Record<WalkStep["maneuver"], string> = {
+  depart: "/figma/r-arrow-up.svg",
+  straight: "/figma/r-arrow-up.svg",
+  crosswalk: "/figma/r-arrow-up.svg",
+  right: "/figma/r-corner-up-right.svg",
+  left: "/figma/r-corner-up-left.svg",
+  arrive: "/figma/r-arrow-up.svg",
+};
+
+/** P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it. */
+export function RouteStepsPanel({
+  endpoints,
+  route,
+  activeStep,
+  onSelectStep,
+  onBack,
+}: {
+  endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
+  route: OkRoute;
+  activeStep: number | null;
+  onSelectStep: (index: number | null) => void;
+  onBack: () => void;
+}) {
+  const note = steepestNote(route);
+  const rows = stepRows(route);
+  const climb = Math.round(route.summary.totalClimbM);
+  const descent = Math.round(route.summary.totalDescentM);
+  const title = viaName(route);
+
+  return (
+    <div>
+      <div className="flex items-center gap-4 px-4 pt-[25px] pb-2.5">
+        <button
+          type="button"
+          aria-label="Back to routes"
+          onClick={onBack}
+          className={`block ${focus}`}
+        >
+          {img("/figma/arrow-left.svg", 24)}
+        </button>
+        <h2 className="text-base leading-6 font-medium whitespace-nowrap text-[#222]">{title}</h2>
+      </div>
+
+      <div className="flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
+        <div className="flex items-start justify-between">
+          <div className="flex items-start gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/figma/wheelchair.png"
+              alt=""
+              className="pointer-events-none h-[25.435px] w-[20.472px] object-cover"
+            />
+            <div className="flex flex-col justify-center leading-6">
+              <p
+                className="text-xl font-semibold whitespace-nowrap text-[#222]"
+                aria-label={`About ${rangeLabel(route.summary.durationSec).replace("–", " to ")} by wheelchair, estimate`}
+              >
+                {rangeLabel(route.summary.durationSec)}
+              </p>
+              <p className="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+                {Math.round(route.summary.distanceM)} m{ROUTES_ARE_DEMO && <DemoBadge />}
+              </p>
+            </div>
+          </div>
+          {/* shortcut: share and print are not designed beyond the icons, so they do nothing yet. */}
+          <div className="flex items-center justify-end gap-5">
+            <button
+              type="button"
+              aria-label="Share route"
+              aria-disabled="true"
+              className={`block ${focus}`}
+            >
+              {img("/figma/r-share.svg", 20)}
+            </button>
+            <button
+              type="button"
+              aria-label="Print route"
+              aria-disabled="true"
+              className={`block ${focus}`}
+            >
+              {img("/figma/r-printer.svg", 20)}
+            </button>
+          </div>
+        </div>
+        <section
+          aria-label="Elevation along the route"
+          className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-[#eaecf0] bg-white p-[13px]"
+        >
+          <div className="flex items-start gap-2 text-xs leading-[18px]">
+            <p className="min-w-px flex-1 font-medium text-[#101828]">Elevation along the route</p>
+            <p className="whitespace-nowrap text-[#475467]">
+              Up {climb} m · down {descent} m
+            </p>
+          </div>
+          <ElevationChart route={route} />
+          <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
+        </section>
+      </div>
+
+      <div className="flex flex-col gap-5 px-4 pt-2.5 pb-4">
+        <div className="flex flex-col leading-6">
+          <p className="text-base font-semibold whitespace-nowrap text-[#222]">
+            {endpoints.origin.name}
+          </p>
+          {endpoints.origin.address && (
+            <p className="text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+              {endpoints.origin.address}
+            </p>
+          )}
+        </div>
+        <ol aria-label="Steps" className="flex flex-col gap-4">
+          {rows.map((row, i) => {
+            const active = activeStep === i;
+            return (
+              <li key={i} className="relative">
+                {active && (
+                  <>
+                    <span
+                      aria-hidden
+                      className="absolute top-[-8px] -right-4 bottom-[-8px] -left-4 bg-[rgba(27,88,185,0.08)]"
+                    />
+                    <span
+                      aria-hidden
+                      className="absolute top-[-8px] bottom-[-8px] -left-4 w-1 bg-[#206ade]"
+                    />
+                  </>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectStep(active ? null : i)}
+                  className={`relative flex w-full cursor-pointer gap-4 py-0.5 pr-[9px] pl-4 text-left ${focus}`}
+                >
+                  {img(MANEUVER_ICON[row.step.maneuver], 20)}
+                  <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
+                    <p className="text-sm leading-6 font-medium whitespace-nowrap text-[#222]">
+                      {row.step.instruction}
+                    </p>
+                    <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
+                      <span className={trim}>{Math.round(row.step.distanceM)} m</span>
+                      {dot}
+                      <span className={trim}>{surfaceLabel()}</span>
+                      {row.gradePct !== null && (
+                        <>
+                          {dot}
+                          <span aria-hidden className={row.gradePct < 0 ? "-scale-y-100" : ""}>
+                            {img("/figma/r-icon-up.svg", 9.5, 9.5, "-m-px")}
+                          </span>
+                          <span className={`${trim} font-bold text-[#606060]`}>
+                            {gradeText(row.gradePct)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    {row.notes.map((n) => (
+                      <p
+                        key={n}
+                        className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#5e5e5e]"
+                      >
+                        {img("/figma/r-alert-circle.svg", 14)}
+                        <span className={trim}>{n}</span>
+                      </p>
+                    ))}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="flex flex-col leading-6">
+          <p className="text-base font-semibold whitespace-nowrap text-[#222]">
+            {endpoints.destination.name}
+          </p>
+          {endpoints.destination.address && (
+            <p className="text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+              {endpoints.destination.address}
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -84,7 +84,7 @@ function Card({
   return (
     <div
       ref={cardRef}
-      className={`mb-[30px] flex w-[300px] cursor-default flex-col items-center drop-shadow-[0_4px_3px_rgba(16,24,40,0.03)] drop-shadow-[0_12px_8px_rgba(16,24,40,0.08)] ${onClose ? "pointer-events-auto" : "pointer-events-none"}`}
+      className={`mb-[30px] flex w-[300px] cursor-default flex-col items-center drop-shadow-[0_4px_3px_rgba(16,24,40,0.03)] drop-shadow-[0_12px_8px_rgba(16,24,40,0.08)] max-md:hidden ${onClose ? "pointer-events-auto" : "pointer-events-none"}`}
     >
       <div className="relative w-full overflow-hidden rounded-lg bg-white">
         {photoUrl && (
@@ -213,7 +213,12 @@ export function PlaceTooltip({
 }) {
   const map = useMap();
   useEffect(() => {
-    if (!inList) map?.panTo(selected.location);
+    // On a phone the pin goes to the middle of the map that stays above the sheet. The pan waits
+    // for the sheet to settle, so the map moves once, not while the sheet is still sliding.
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    if (inList && !phone) return;
+    const timer = setTimeout(() => map?.panTo(selected.location), phone ? 250 : 0);
+    return () => clearTimeout(timer);
   }, [map, selected, inList]);
 
   return (

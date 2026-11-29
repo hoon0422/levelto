@@ -15,7 +15,16 @@ import type { LatLng } from "@/lib/routing/types";
 const VIEW_OFFSET = { lat: 0.0038, lng: -0.00515 };
 
 /** Full-screen Google basemap, mounted once at the top level (Maps Platform Terms 3.2.3). */
-export function MapShell({ center, children }: { center: LatLng; children?: ReactNode }) {
+export function MapShell({
+  center,
+  children,
+  showCurrentLocation = true,
+}: {
+  center: LatLng;
+  children?: ReactNode;
+  /** The route screens draw their own start marker instead. */
+  showCurrentLocation?: boolean;
+}) {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY;
   const mapId = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID || "DEMO_MAP_ID";
 
@@ -37,14 +46,16 @@ export function MapShell({ center, children }: { center: LatLng; children?: Reac
         gestureHandling="greedy"
         style={{ width: "100%", height: "100%" }}
       >
-        <AdvancedMarker
-          position={center}
-          title="Your location"
-          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
-        >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/figma/marker-current-location.svg" alt="" width={44} height={44} />
-        </AdvancedMarker>
+        {showCurrentLocation && (
+          <AdvancedMarker
+            position={center}
+            title="Your location"
+            anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/figma/marker-current-location.svg" alt="" width={44} height={44} />
+          </AdvancedMarker>
+        )}
         {children}
       </Map>
       <ZoomControls />
