@@ -104,7 +104,7 @@ export function computeRecommendedEdgeCost(
   }
 
   if (edge.trail) {
-    cost *= 1.3;
+    cost *= 1.1;
   }
 
   if (edge.stairs) {

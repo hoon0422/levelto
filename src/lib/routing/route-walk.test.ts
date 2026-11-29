@@ -766,7 +766,7 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
     }
   });
 
-  it("applies laneway (1.2x replacing none 1.5x) and trail (1.3x) multipliers without inflating ETA, and populates slopeTier & flags", async () => {
+  it("applies laneway (1.2x replacing none 1.5x) and trail (1.1x) multipliers without inflating ETA, and populates slopeTier & flags", async () => {
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -815,12 +815,12 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
             [43.652, -79.395],
           ],
         }),
-        // Trail (1.3x): 100 m -> cost 130 s (> 126 s laneway, < 150 s no-sidewalk)
+        // Trail (1.1x): 116 m -> cost 127.6 s (> 126 s laneway, < 150 s no-sidewalk)
         makeEdge({
           id: "trail_1",
           u: "a",
           v: "mid_t",
-          len: 50,
+          len: 58,
           sw: "both",
           trail: true,
           pts: [
@@ -832,7 +832,7 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
           id: "trail_2",
           u: "mid_t",
           v: "b",
-          len: 50,
+          len: 58,
           sw: "both",
           trail: true,
           pts: [
@@ -918,6 +918,114 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
     if (tierRes.status === "OK") {
       expect(tierRes.segments.map((s) => s.slopeTier)).toEqual(["moderate", "steep"]);
       expect(tierRes.summary.maxAbsGradePct).toBe(10);
+    }
+  });
+
+  it("brackets the 1.1x trail multiplier between 105 m and 115 m sidewalks without inflating ETA", async () => {
+    const bracketTile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        p0: { lat: 43.654, lng: -79.395, z: 100 },
+        p1: { lat: 43.6548, lng: -79.395, z: 100 },
+        m1: { lat: 43.6544, lng: -79.3947, z: 100 },
+        q0: { lat: 43.658, lng: -79.395, z: 100 },
+        q1: { lat: 43.6588, lng: -79.395, z: 100 },
+        m2: { lat: 43.6584, lng: -79.3947, z: 100 },
+      },
+      edges: [
+        // Bracket 1: 100 m trail (cost 110 s at 1.1x) loses to 105 m normal sidewalk (cost 105 s)
+        makeEdge({
+          id: "trail_100",
+          u: "p0",
+          v: "p1",
+          len: 100,
+          sw: "both",
+          trail: true,
+          pts: [
+            [43.654, -79.395],
+            [43.6548, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "sw_105_a",
+          u: "p0",
+          v: "m1",
+          len: 52.5,
+          sw: "both",
+          pts: [
+            [43.654, -79.395],
+            [43.6544, -79.3947],
+          ],
+        }),
+        makeEdge({
+          id: "sw_105_b",
+          u: "m1",
+          v: "p1",
+          len: 52.5,
+          sw: "both",
+          pts: [
+            [43.6544, -79.3947],
+            [43.6548, -79.395],
+          ],
+        }),
+        // Bracket 2: 100 m trail (cost 110 s at 1.1x) beats 115 m normal sidewalk (cost 115 s)
+        makeEdge({
+          id: "trail_wins",
+          u: "q0",
+          v: "q1",
+          len: 100,
+          sw: "both",
+          trail: true,
+          pts: [
+            [43.658, -79.395],
+            [43.6588, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "sw_115_a",
+          u: "q0",
+          v: "m2",
+          len: 57.5,
+          sw: "both",
+          pts: [
+            [43.658, -79.395],
+            [43.6584, -79.3947],
+          ],
+        }),
+        makeEdge({
+          id: "sw_115_b",
+          u: "m2",
+          v: "q1",
+          len: 57.5,
+          sw: "both",
+          pts: [
+            [43.6584, -79.3947],
+            [43.6588, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: bracketTile });
+
+    const loseRes = await routeWalk(source, {
+      origin: { lat: 43.654, lng: -79.395 },
+      destination: { lat: 43.6548, lng: -79.395 },
+      preset: "manual",
+    });
+    expect(loseRes.status).toBe("OK");
+    if (loseRes.status === "OK") {
+      expect(loseRes.segments.map((s) => s.edgeId)).toEqual(["sw_105_a", "sw_105_b"]);
+    }
+
+    const winRes = await routeWalk(source, {
+      origin: { lat: 43.658, lng: -79.395 },
+      destination: { lat: 43.6588, lng: -79.395 },
+      preset: "manual",
+    });
+    expect(winRes.status).toBe("OK");
+    if (winRes.status === "OK") {
+      expect(winRes.segments.map((s) => s.edgeId)).toEqual(["trail_wins"]);
+      expect(winRes.summary.durationSec).toBeCloseTo(100, 5);
     }
   });
 
