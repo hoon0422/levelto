@@ -70,10 +70,9 @@ function seg(
     slopeTier: tier(gradePct),
     sidewalk: "both",
     flags: {
-      stepsSuspected: false,
-      roadRestriction: false,
-      userReported: false,
+      stairsSuspected: false,
       apsSignal: false,
+      unpavedPossible: false,
       ...flags,
     },
   };
@@ -154,9 +153,7 @@ function viaBay(): OkResult {
   const bay1 = seg("demo-bay-2", "Bay St", [bay(0), bay(WELLESLEY)], 90, 3.8);
   const bay2 = seg("demo-bay-3", "Bay St", [bay(WELLESLEY), bay(CHARLES)], 84, 6.8);
   const bay3 = seg("demo-bay-4", "Bay St", [bay(CHARLES), bay(1)], 46, 2.2);
-  const bloor = seg("demo-bay-5", "Bloor St W", [bay(1), yonge(1)], 100, -0.8, {
-    roadRestriction: true,
-  });
+  const bloor = seg("demo-bay-5", "Bloor St W", [bay(1), yonge(1)], 100, -0.8);
   const north = seg("demo-bay-6", "Yonge St", [yonge(1), yonge(LIBRARY)], 30, 1.5);
   return build(
     [college, bay1, bay2, bay3, bloor, north],
@@ -182,7 +179,7 @@ function viaBay(): OkResult {
 function viaYonge(): OkResult {
   const south = seg("demo-yonge-1", "Yonge St", [yonge(0), yonge(0.527)], 190, 1.8);
   const stairs = seg("demo-yonge-2", "Yonge St", [yonge(0.527), yonge(0.736)], 70, -1.0, {
-    stepsSuspected: true,
+    stairsSuspected: true,
   });
   const mid = seg("demo-yonge-3", "Yonge St", [yonge(0.736), yonge(1)], 95, 3.4);
   const north = seg("demo-yonge-4", "Yonge St", [yonge(1), yonge(LIBRARY)], 45, 1.5);
@@ -209,6 +206,9 @@ function viaYonge(): OkResult {
 }
 
 /** "recommended" avoids stairs (via Bay St), "shortest" is the straight line (via Yonge St). */
+/** The one demo edge with road work (the real routing spec has no such flag in v1). */
+export const DEMO_ROAD_WORK_EDGE_IDS: ReadonlySet<string> = new Set(["demo-bay-5"]);
+
 export function demoWalkRoute(mode: "recommended" | "shortest" | "diagnostic" = "recommended") {
   return mode === "shortest" ? viaYonge() : viaBay();
 }

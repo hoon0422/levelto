@@ -20,7 +20,7 @@ Types are in `src/lib/routing/types.ts` (not changed). The UI reads:
 
 - **Alternatives.** `useWalkRoutes` calls `getWalkRoute` twice: `mode: "recommended"` (avoids stairs, shown as the first route) and `mode: "shortest"`. The second is dropped when it is not `OK` or has the same distance. If the router returns real alternatives in one call, change that hook only.
 - **`summary`**: `distanceM`, `durationSec` (shown as a 0.85x to 1.3x range, spoken as "estimate"), `totalClimbM`, `totalDescentM`.
-- **`segments`** in route order, with a signed `gradePct` (positive is uphill), `lengthM`, `streetName`, `points`, `flags.stepsSuspected` (drawn dashed black and listed as "possible stair") and `flags.roadRestriction` (road work glyph and note). Segment colours come from `gradePct`.
+- **`segments`** in route order, with a signed `gradePct` (positive is uphill), `lengthM`, `streetName`, `points`, `flags.stairsSuspected` (drawn dashed black and listed as "possible stair") (road work has no flag in routing spec v1, so the demo marks one edge through `isRoadWork` in `getWalkRoute.ts` and real routes show none). Segment colours come from `gradePct`.
 - **`steps`** in order. `distanceM` of the steps must add up to the segments' `lengthM`, because a step owns the segments that fit inside its distance (`stepRows` in `routeView.ts`). A final `maneuver: "arrive"` step with `distanceM: 0` is shown as a note under the last turn (the demo uses "Destination will be on the right").
 - **`elevationProfile`**: one point per segment boundary is enough; it draws the elevation chart.
 - Non-`OK` results for the recommended route show "No route found with your limits." Nothing else is designed for them yet.

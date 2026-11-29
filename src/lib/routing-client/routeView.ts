@@ -1,3 +1,4 @@
+import { isRoadWork } from "./getWalkRoute";
 import { durationRangeMin } from "@/components/routing/format";
 import type { WalkRouteResult, WalkRouteSegment, WalkStep } from "@/lib/routing/types";
 
@@ -34,7 +35,7 @@ export function averageSteepnessPct(r: OkRoute): number {
   return r.segments.reduce((s, x) => s + Math.abs(x.gradePct) * x.lengthM, 0) / total;
 }
 
-export const stairCount = (r: OkRoute) => r.segments.filter((s) => s.flags.stepsSuspected).length;
+export const stairCount = (r: OkRoute) => r.segments.filter((s) => s.flags.stairsSuspected).length;
 
 /** shortcut: the route types carry no surface, so every segment reads "Concrete"; show the real value once the pipeline emits it. */
 export const surfaceLabel = () => "Concrete";
@@ -73,9 +74,8 @@ export function stepRows(r: OkRoute): StepRow[] {
       null,
     );
     const notes: string[] = [];
-    if (segments.some((s) => s.flags.roadRestriction))
-      notes.push("Road work · sidewalk may be narrower");
-    if (segments.some((s) => s.flags.stepsSuspected))
+    if (segments.some((s) => isRoadWork(s))) notes.push("Road work · sidewalk may be narrower");
+    if (segments.some((s) => s.flags.stairsSuspected))
       notes.push("Possible stair · you chose No stairs");
     rows.push({ step, gradePct: steepest?.gradePct ?? null, segments, notes });
   }

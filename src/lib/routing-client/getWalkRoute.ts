@@ -1,5 +1,5 @@
-import type { WalkRouteRequest, WalkRouteResult } from "@/lib/routing/types";
-import { DEMO_ENDPOINTS, demoWalkRoute } from "./demo/demoRoutes";
+import type { WalkRouteRequest, WalkRouteResult, WalkRouteSegment } from "@/lib/routing/types";
+import { DEMO_ENDPOINTS, DEMO_ROAD_WORK_EDGE_IDS, demoWalkRoute } from "./demo/demoRoutes";
 
 /**
  * The one place the route screens get routes from. Every screen calls only this, so wiring the real
@@ -12,6 +12,13 @@ import { DEMO_ENDPOINTS, demoWalkRoute } from "./demo/demoRoutes";
 export async function getWalkRoute(req: WalkRouteRequest): Promise<WalkRouteResult> {
   return demoWalkRoute(req.mode);
 }
+
+/**
+ * Road work on a stretch, for the glyph on the map and the note in the steps.
+ * shortcut: WalkRouteResult has no road-work flag in routing spec v1, so only the demo marks a stretch;
+ * real routes show none. Upgrade when the router returns one.
+ */
+export const isRoadWork = (seg: WalkRouteSegment) => DEMO_ROAD_WORK_EDGE_IDS.has(seg.edgeId);
 
 /** True while routes are demo data; the screens show a "Demo route" badge for as long as this is true. */
 export const ROUTES_ARE_DEMO = true;

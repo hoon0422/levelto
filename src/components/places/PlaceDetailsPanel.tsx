@@ -1,11 +1,10 @@
 "use client";
 
 import { durationRangeMin } from "@/components/routing/format";
-import type { LatLng } from "@/lib/routing/types";
-import type { Access } from "@/lib/scoring";
+import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
+import { estimateWalk, type Access } from "@/lib/scoring";
 import { Chip, type SelectedPlace } from "./PlaceList";
 import { Stars } from "./Stars";
-import { rankNearby } from "./useNearby";
 import type { DetailsState } from "./usePlaceDetails";
 
 /** "Open until 11pm" becomes ["Open", "Closes 11pm"], "Closed · Opens Mon 9am" ["Closed", "Opens Mon 9am"]. */
@@ -63,6 +62,7 @@ export function PlaceDetailsPanel({
   origin,
   selected,
   details,
+  walk,
   onBack,
   onClose,
   onOpenSearch,
@@ -74,15 +74,19 @@ export function PlaceDetailsPanel({
   selected: SelectedPlace;
   /** Null while loading. */
   details: DetailsState | null;
+  walk?: NearbyWalkSummary | null;
   onBack: () => void;
   onClose: () => void;
   onOpenSearch: () => void;
-  onDirections: () => void;
+  onDirections?: () => void;
 }) {
   const btn = `block size-5 shrink-0 max-md:size-[22px] max-md:[&>img]:size-[22px] ${focus}`;
   const place = details?.status === "ready" ? details.place : null;
-  const walk = place ? rankNearby([place], origin, false)[0].p.walk : null;
-  const range = walk ? durationRangeMin(walk.durationSec ?? 0) : null;
+  const resolvedWalk = walk ?? (place ? estimateWalk(origin, place.location) : null);
+  const range =
+    resolvedWalk?.status === "OK" && resolvedWalk.durationSec !== undefined
+      ? durationRangeMin(resolvedWalk.durationSec)
+      : null;
   const open = place?.openText ? splitOpenText(place.openText) : null;
 
   return (
@@ -162,7 +166,7 @@ export function PlaceDetailsPanel({
                   {range && (
                     <p
                       className="flex w-[168px] items-center justify-end gap-1 text-sm leading-6 font-medium text-[#222]"
-                      aria-label={`About ${range.lo} to ${range.hi} minutes by wheelchair, estimate`}
+                      aria-label={`About ${range.lo} to ${range.hi} minutes by wheelchair${walk?.status === "OK" ? "" : ", estimate"}`}
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -198,7 +202,7 @@ export function PlaceDetailsPanel({
                 <button
                   type="button"
                   onClick={onDirections}
-                  className={`${btnBase} min-w-[120px] border-[#206ade] bg-[#206ade] text-white`}
+                  className={`${btnBase} min-w-[120px] cursor-pointer border-[#206ade] bg-[#206ade] text-white hover:bg-[#1956ba]`}
                 >
                   {img("/figma/corner-up-right-white.svg", 20)}
                   Directions

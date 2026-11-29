@@ -46,7 +46,7 @@ export const SLOPE_STYLES: Record<
 export function segmentLabel(seg: WalkRouteSegment): string | null {
   const parts: string[] = [];
   if (seg.slopeTier === "steep") parts.push(`${Math.round(Math.abs(seg.gradePct))}%`);
-  if (seg.flags.stepsSuspected) parts.push("Stairs?");
+  if (seg.flags.stairsSuspected) parts.push("Stairs?");
   return parts.length ? parts.join(" ") : null;
 }
 

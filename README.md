@@ -8,8 +8,8 @@ Help wheelchair users and people with limited mobility navigate Toronto safely b
 
 ## Architecture Overview
 
-- **Pedestrian Graph & Tiling (`pipeline/` -> Supabase Storage `pedestrian-tiles`)**: Offline Python preprocessing joins Open Toronto's Pedestrian Network (87,105 edges) with NRCan HRDEM 1m DTM bare-earth elevation, filtered OSM `highway=steps`, and Traffic Signals (APS) into 2km x 2km static JSON tiles. Cross-border edges are duplicated cleanly across adjacent tiles and deduplicated on client load.
-- **Pure Client/Edge Routing (`src/lib/routing/`)**: Directional A*/Dijkstra computes mobility-preset-aware routes (`manual`, `power`, `mobility_aid`) using only local 3x3 tiles in browser memory — allowing instant zero-API re-ranking and re-routing when presets or barrier toggles change.
+- **Pedestrian Network & Tiling (`pipeline/` -> Supabase Storage `pedestrian-tiles`)**: Offline Python preprocessing joins Open Toronto's Pedestrian Network (87,105 edges) and Centreline with NRCan HRDEM 1m DTM bare-earth elevation, filtered outdoor OSM `highway=steps`, OSM `bridge=*` linear deck interpolation, and Traffic Signals (APS) into 2km x 2km (`lat 0.018° x lng 0.025°`) static JSON tiles. Each edge is stored once in its origin node `u`'s tile (`r{row}_c{col}`), while boundary nodes replicated across referencing tiles carry sorted `edgeTiles` lists so the client lazy-loads adjacent tiles cleanly on demand.
+- **Pure Client/Edge Routing (`src/lib/routing/`)**: Directional A*/minimax routing computes mobility-preset-aware routes (`manual`, `power`, `mobility_aid`) using preloaded and lazily fetched static Pedestrian Network tiles in memory (`edgeTiles` on demand, bounded by a 2000 m detour ellipse) — allowing instant zero-API re-ranking and re-routing when presets change.
 - **Hybrid TTC Transit Stitching (`POST /api/transit` + `src/lib/transit/`)**: Queries Google Routes API (`TRANSIT` mode, Essentials `X-Goog-FieldMask`), verifies boarding/alighting stops within 50m against Open Toronto TTC GTFS `stops.txt` (`wheelchair_boarding`), and replaces every `WALK` leg with local wheelchair A*.
 - **Live Barriers & Quota Protection (`supabase/` + `/api/*`)**: Planned Supabase PostgreSQL + PostGIS schema for crowdsourced barrier/ramp reports and server-side daily API quota guards (migrations to be added in `supabase/migrations/`).
 
@@ -76,6 +76,8 @@ npm run format:check && npm run typecheck && npm run lint && npm test && npm run
 ```bash
 uv sync --directory pipeline
 uv run --directory pipeline ruff check . && uv run --directory pipeline ruff format --check .
+uv run --directory pipeline pytest
+uv run --directory pipeline python -m levelto_pipeline
 ```
 
 ### 4. Finish Third-Party Setup (Browser Steps)
@@ -85,6 +87,13 @@ If provisioning from scratch, run the interactive wizard for Google Maps Studio 
 ```bash
 ./scripts/setup-third-party.sh
 ```
+
+## Known Limitations (v1)
+
+- **Crosswalk Street Naming**: Crosswalks (`CROSSWALK = 1`) match Toronto Centreline segments by parallel proximity (within 20 m and ±20°), so a crosswalk typically inherits the street it runs alongside rather than the street it crosses.
+- **Shallow-Angle Fork Names**: Paths or sidewalks diverging at shallow angles (`<= 20°`) near a roadway may match the adjacent street name from Centreline.
+- **Travel Speed Assumptions**: Preset travel speeds and cost weights used for ETA estimates in `src/lib/routing/` are domain assumptions not yet empirically calibrated with wheelchair users ([docs/walk-route/routing-spec.md](docs/walk-route/routing-spec.md)).
+- **1 m DTM Sub-Meter Blind Spots**: Isolated 2–3 step drops (< 0.6 m) or single curbs fall below the 1 m HRDEM LiDAR grid resolution and are supplemented by crowdsourced `User Report` entries rather than automated slope outlier detection.
 
 ## Compliance & Accessibility
 

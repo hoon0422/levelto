@@ -14,7 +14,7 @@ import {
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import type { RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
+import { isRoadWork, type RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
 import type { WalkRouteSegment } from "@/lib/routing/types";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
 import { segmentMidpoint } from "@/components/routing/slopeStyle";
@@ -141,14 +141,14 @@ export function RouteMapLayer({
 
   // Stairs are shown on every route, because they are why a route is "not passable" or not chosen.
   const stairs = routes.flatMap((r) =>
-    r.result.segments.filter((s) => s.flags.stepsSuspected).map((s) => ({ id: r.id, seg: s })),
+    r.result.segments.filter((s) => s.flags.stairsSuspected).map((s) => ({ id: r.id, seg: s })),
   );
   const stairsOnSelected = stairs.some((x) => x.id === selectedId);
   const steepest = steepestNote(selected);
   const steepSeg = selected.segments.find(
     (s) => Math.abs(s.gradePct) === Math.max(...selected.segments.map((x) => Math.abs(x.gradePct))),
   );
-  const roadWork = selected.segments.find((s) => s.flags.roadRestriction);
+  const roadWork = selected.segments.find((s) => isRoadWork(s));
   const stepMode = mode === "step" && activeStep;
 
   return (
@@ -185,7 +185,7 @@ export function RouteMapLayer({
         })}
 
       {selected.segments.map((s) => {
-        const blocked = s.flags.stepsSuspected && !stepMode;
+        const blocked = s.flags.stairsSuspected && !stepMode;
         const active = !stepMode || activeStep.segmentIds.includes(s.edgeId);
         const color = slopeColor(s.gradePct);
         return (
@@ -245,7 +245,7 @@ export function RouteMapLayer({
       {mode === "choice" &&
         (() => {
           // Label a stretch without stairs, so it does not sit on the stairs callout.
-          const plain = selected.segments.filter((x) => !x.flags.stepsSuspected);
+          const plain = selected.segments.filter((x) => !x.flags.stairsSuspected);
           const s = plain[Math.floor(plain.length / 4)] ?? selected.segments[0];
           return (
             <Callout position={segmentMidpoint(s.points)} place="right">

@@ -143,11 +143,11 @@ function Card({
             <div className="flex gap-2 pt-1">
               <button
                 type="button"
-                // Native handler, like the close button: the map marker stops React's click.
+                // Native handler: Google Maps AdvancedMarker swallows React synthetic click events.
                 ref={(el) => {
                   if (el) el.onclick = onDirections ?? null;
                 }}
-                className={`${btn} border-[#206ade] bg-[#206ade] text-white`}
+                className={`${btn} cursor-pointer border-[#206ade] bg-[#206ade] text-white hover:bg-[#1956ba]`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src="/figma/corner-up-right-white.svg" alt="" width={20} height={20} />
@@ -209,7 +209,7 @@ export function PlaceTooltip({
   /** The numbered pins already draw this place. */
   inList: boolean;
   onClose: () => void;
-  onDirections: () => void;
+  onDirections?: () => void;
 }) {
   const map = useMap();
   useEffect(() => {

@@ -29,10 +29,9 @@ const ok: WalkRouteResult = {
       slopeTier: "flat",
       sidewalk: "both",
       flags: {
-        stepsSuspected: false,
-        roadRestriction: false,
-        userReported: false,
+        stairsSuspected: false,
         apsSignal: false,
+        unpavedPossible: false,
       },
     },
     {
@@ -48,10 +47,9 @@ const ok: WalkRouteResult = {
       slopeTier: "moderate",
       sidewalk: "both",
       flags: {
-        stepsSuspected: false,
-        roadRestriction: true,
-        userReported: false,
+        stairsSuspected: false,
         apsSignal: false,
+        unpavedPossible: false,
       },
     },
     {
@@ -67,10 +65,9 @@ const ok: WalkRouteResult = {
       slopeTier: "steep",
       sidewalk: "one",
       flags: {
-        stepsSuspected: false,
-        roadRestriction: false,
-        userReported: false,
+        stairsSuspected: false,
         apsSignal: false,
+        unpavedPossible: false,
       },
     },
     {
@@ -86,10 +83,9 @@ const ok: WalkRouteResult = {
       slopeTier: "flat",
       sidewalk: "crosswalk",
       flags: {
-        stepsSuspected: false,
-        roadRestriction: false,
-        userReported: false,
+        stairsSuspected: false,
         apsSignal: true,
+        unpavedPossible: false,
       },
     },
     {
@@ -106,10 +102,9 @@ const ok: WalkRouteResult = {
       slopeTier: "flat",
       sidewalk: "both",
       flags: {
-        stepsSuspected: true,
-        roadRestriction: false,
-        userReported: false,
+        stairsSuspected: true,
         apsSignal: false,
+        unpavedPossible: false,
       },
     },
   ],

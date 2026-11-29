@@ -24,33 +24,40 @@ export interface TileIndex {
 export interface GraphNode {
   lat: number;
   lng: number;
-  /** Bare-earth elevation in meters (NRCan HRDEM 1m DTM). */
+  /** Bare-earth elevation in meters (NRCan HRDEM 1m DTM), with bridge interpolation. */
   z: number;
-  /** Accessible Pedestrian Signal present at crossing node. */
-  aps?: boolean;
-  /** Public street bench nearby. */
+  /** Public street bench nearby (reserved; unpopulated in v1). */
   bench?: boolean;
+  /** Sorted tile IDs holding incident edges when this boundary node spans >= 2 tiles. */
+  edgeTiles?: string[];
 }
 
 export type SidewalkType = "both" | "one" | "none" | "crosswalk";
 
 export interface GraphEdge {
+  /** Open Toronto OBJECTID, or "{OBJECTID}:{n}" when T-split (u -> v). Never persist in DB. */
   id: string;
   u: string;
   v: string;
-  /** Segment length in meters. */
+  /** Segment length in meters (MTM Zone 10, EPSG:2952). */
   len: number;
   name: string;
   sw: SidewalkType;
-  /** Average signed grade u -> v (%). Reverse v -> u is -gFwd. */
+  /** Average signed Grade u -> v (%). Reverse v -> u is -gFwd. */
   gFwd: number;
-  /** Peak sampled slope (%) along 5m sub-intervals. */
+  /** Peak Grade (%) across 5m sub-intervals (display/warning only; never hard-cut). */
   maxG: number;
   climbFwd: number;
   climbRev: number;
-  /** Filtered OSM highway=steps proximity flag. */
-  steps: boolean;
-  /** Simplified polyline coordinates [lat, lng][]. */
+  /** Filtered outdoor OSM highway=steps proximity flag. */
+  stairs: boolean;
+  /** Accessible Pedestrian Signal crossing flag (PX integer join, crosswalks only). */
+  aps: boolean;
+  /** True when Open Toronto ROAD_TYPE is Trail. */
+  trail: boolean;
+  /** True when Open Toronto ROAD_TYPE is Laneway. */
+  laneway: boolean;
+  /** Polyline coordinates [lat, lng][]. */
   pts: [number, number][];
 }
 
@@ -60,15 +67,18 @@ export interface GraphTile {
   edges: GraphEdge[];
 }
 
+export type FetchTileFn = (id: string) => Promise<GraphTile>;
+
+export interface TileSource {
+  index: TileIndex;
+  getTile(id: string): Promise<GraphTile | null>;
+}
+
 export interface WalkRouteRequest {
   origin: LatLng;
   destination: LatLng;
   preset: MobilityPresetId;
-  mode?: "recommended" | "shortest" | "diagnostic";
-  barriers?: {
-    blockedEdgeIds?: Set<string>;
-    penaltyEdgeSec?: Map<string, number>;
-  };
+  mode?: "recommended" | "shortest";
   snapRadiusM?: number;
 }
 
@@ -84,10 +94,9 @@ export interface WalkRouteSegment {
   slopeTier: SlopeTier;
   sidewalk: SidewalkType;
   flags: {
-    stepsSuspected: boolean;
-    roadRestriction: boolean;
-    userReported: boolean;
+    stairsSuspected: boolean;
     apsSignal: boolean;
+    unpavedPossible: boolean;
   };
 }
 
@@ -108,8 +117,16 @@ export interface WalkStep {
   location: LatLng;
 }
 
+export type WalkWarningCode =
+  | "STAIR_SUSPECTED"
+  | "STEEP_DOWNHILL"
+  | "NO_SIDEWALK"
+  | "SNAP_FAR"
+  | "PEAK_GRADE"
+  | "OVER_GRADE_LIMIT";
+
 export interface WalkWarning {
-  code: "STAIR_SUSPECTED" | "NO_SIDEWALK" | "STEEP_DOWNHILL" | "SNAP_FAR";
+  code: WalkWarningCode;
   severity: "info" | "warn" | "critical";
   message: string;
   location: LatLng;
@@ -135,8 +152,8 @@ export type WalkRouteResult =
     }
   | {
       status: "UNROUTABLE_UNDER_PRESET";
-      reason: "SLOPE_LIMIT_EXCEEDED" | "BARRIER_DISCONNECTED";
-      diagnostic?: {
+      reason: "SLOPE_LIMIT_EXCEEDED";
+      diagnostic: {
         minRequiredGradePct: number;
         blockingWarnings: string[];
       };
@@ -144,10 +161,13 @@ export type WalkRouteResult =
   | {
       status: "OUT_OF_COVERAGE";
       nearestNodeDistM: number | null;
+    }
+  | {
+      status: "DISCONNECTED";
     };
 
 export interface NearbyWalkSummary {
-  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE";
+  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE" | "DISCONNECTED";
   distanceM?: number;
   durationSec?: number;
   maxAbsGradePct?: number;

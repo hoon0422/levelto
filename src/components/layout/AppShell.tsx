@@ -22,7 +22,8 @@ import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
 import { useWalkRoutes, type RouteId } from "@/components/routing/useWalkRoutes";
 import { ROUTES_ARE_DEMO, routeEndpoints } from "@/lib/routing-client/getWalkRoute";
 import { stepRows } from "@/lib/routing-client/routeView";
-import type { LatLng } from "@/lib/routing/types";
+import { useNearbyWalks } from "@/hooks/useWalkRouting";
+import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
 
 const BLOOR_YONGE: LatLng = { lat: 43.6709, lng: -79.3857 };
 
@@ -44,6 +45,7 @@ const SHEET_HEIGHT: Record<SheetMode, string> = {
 /** App state and layout: results panel first in DOM (keyboard/screen reader), map shown on top on mobile. */
 export function AppShell() {
   const [origin] = useState<LatLng>(BLOOR_YONGE); // origin picker comes later
+  const [preset] = useState<MobilityPresetId>("manual"); // preset picker comes with the route options
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
@@ -52,6 +54,12 @@ export function AppShell() {
   // Category typed in the search field; the nearby search is shared by the suggestions and the results.
   const [queryCategory, setQueryCategory] = useState<PlaceCategory | null>(null);
   const nearby = useNearby(origin, category ?? queryCategory);
+  // Real walking times for the list and the place page, from the tile router.
+  const nearbyWalks = useNearbyWalks(
+    origin,
+    nearby?.status === "ready" ? nearby.places : null,
+    preset,
+  );
   // Card above the pin can be closed to see more of the map; a new selection opens it again.
   const [closedId, setClosedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
@@ -196,6 +204,7 @@ export function AppShell() {
               origin={origin}
               selected={selected}
               details={details}
+              walk={nearbyWalks?.[selected.id] ?? null}
               onBack={() => setSelected(null)}
               onClose={() => {
                 setSelected(null);
@@ -225,6 +234,14 @@ export function AppShell() {
                 state={nearby}
                 selectedId={selectedId}
                 onSelect={selectFromList}
+                walksById={nearbyWalks}
+                onDirections={(id) => {
+                  const target = rankedById(id);
+                  if (target) {
+                    selectPlace(target, "full");
+                    startDirections();
+                  }
+                }}
                 onRanked={setRanked}
               />
             </>
