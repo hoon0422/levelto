@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
 import type { LatLng } from "@/lib/routing/types";
 import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
-import { PRESET_OPTIONS, presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
+import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
   rangeLabel,
@@ -202,51 +202,6 @@ function Fields({
   );
 }
 
-function Presets({
-  preset,
-  onChange,
-}: {
-  preset: MobilityPresetId;
-  onChange: (id: MobilityPresetId) => void;
-}) {
-  return (
-    <ul aria-label="Mobility preset" className="flex items-start">
-      {PRESET_OPTIONS.map(({ id, label }) => {
-        const active = id === preset;
-        return (
-          <li key={id} className="flex min-w-px flex-1 rounded-lg">
-            <button
-              type="button"
-              aria-pressed={active}
-              onClick={() => onChange(id)}
-              className={`flex w-full cursor-pointer flex-col items-center gap-1.5 rounded-lg px-2 ${focus}`}
-            >
-              <span
-                className={`relative size-10 rounded-[20px] ${active ? "bg-[#206ade]" : ""}`}
-                aria-hidden
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={active ? "/figma/r-preset-active.svg" : "/figma/r-preset-idle.svg"}
-                  alt=""
-                  width={20}
-                  height={20}
-                  className="absolute top-2.5 left-2.5"
-                />
-              </span>
-              <span
-                className={`w-full text-center text-xs text-[#101828] ${active ? "leading-[14px] font-semibold" : "leading-5 font-medium"}`}
-              >
-                {label}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
 function Checkbox({
   label,
   checked,
@@ -342,7 +297,7 @@ function Slider({
  * P6 Route options. shortcut: the choices are kept on screen only; routes ignore them until the
  * request type carries limits and preferences (WalkRouteRequest has only a preset).
  */
-function OptionsBlock({ limitPct, onClose }: { limitPct: number; onClose: () => void }) {
+function OptionsBlock({ limitPct }: { limitPct: number }) {
   const [avoid, setAvoid] = useState({ stairs: false, roadWork: false, curbs: false });
   const [prefer, setPrefer] = useState("shortest");
   const [up, setUp] = useState<number>(limitPct);
@@ -356,14 +311,6 @@ function OptionsBlock({ limitPct, onClose }: { limitPct: number; onClose: () => 
         <p className={trim}>Maximum downhill steepness: {pct(down)}</p>
         <p className={trim}>Sidewalks only</p>
         <p className={trim}>Avoid stairs</p>
-      </div>
-      <div className="flex items-start justify-between">
-        <h3 className="min-w-px flex-1 text-base leading-6 font-semibold text-[#101828]">
-          Route options
-        </h3>
-        <button type="button" onClick={onClose} className={link}>
-          Close
-        </button>
       </div>
       <div className="flex gap-4">
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
@@ -421,7 +368,6 @@ export function RouteChoicePanel({
   state,
   selectedId,
   preset,
-  onPresetChange,
   optionsOpen,
   onSelect,
   onDetails,
@@ -436,7 +382,6 @@ export function RouteChoicePanel({
   state: WalkRoutesState;
   selectedId: RouteId | null;
   preset: MobilityPresetId;
-  onPresetChange: (id: MobilityPresetId) => void;
   optionsOpen: boolean;
   onSelect: (id: RouteId) => void;
   onDetails: (id: RouteId) => void;
@@ -474,29 +419,28 @@ export function RouteChoicePanel({
       />
 
       <div className="flex flex-col gap-4 border-b-8 border-[#f5f5f5] px-4 pt-4 pb-4">
-        <Presets preset={preset} onChange={onPresetChange} />
+        <div className="flex items-start justify-between">
+          <h3 className="min-w-px flex-1 text-base leading-6 font-semibold text-[#101828]">
+            Route options
+          </h3>
+          <button
+            type="button"
+            onClick={onToggleOptions}
+            aria-expanded={optionsOpen}
+            className={link}
+          >
+            {optionsOpen ? "Close" : "Options"}
+          </button>
+        </div>
         {optionsOpen ? (
-          // keyed by preset so the slider start values follow the chosen preset
-          <OptionsBlock key={preset} limitPct={limit} onClose={onToggleOptions} />
+          <OptionsBlock limitPct={limit} />
         ) : (
-          <>
-            <div className="flex flex-col gap-2.5 rounded bg-[#f5f5f5] p-4 text-sm leading-5 text-[#655f5f]">
-              <p className={trim}>Up to {limit}% uphill</p>
-              <p className={trim}>Up to {limit}% downhill</p>
-              <p className={trim}>Sidewalks only</p>
-              <p className={trim}>No stairs</p>
-            </div>
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={onToggleOptions}
-                aria-expanded={false}
-                className={link}
-              >
-                Options
-              </button>
-            </div>
-          </>
+          <div className="flex flex-col gap-2.5 rounded bg-[#f5f5f5] p-4 text-sm leading-5 text-[#655f5f]">
+            <p className={trim}>Up to {limit}% uphill</p>
+            <p className={trim}>Up to {limit}% downhill</p>
+            <p className={trim}>Sidewalks only</p>
+            <p className={trim}>No stairs</p>
+          </div>
         )}
       </div>
 

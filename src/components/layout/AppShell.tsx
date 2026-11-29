@@ -68,7 +68,7 @@ export function AppShell() {
   const origin: LatLng = located?.location ?? BLOOR_YONGE;
   // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
   const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
-  const [preset, setPreset] = useState<MobilityPresetId>("manual"); // Wheelchair, Powered, Cane on the route screen
+  const preset: MobilityPresetId = "manual"; // Wheelchair only for now
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
@@ -228,7 +228,6 @@ export function AppShell() {
                 state={walk}
                 selectedId={current?.id ?? null}
                 preset={preset}
-                onPresetChange={setPreset}
                 optionsOpen={directions.optionsOpen}
                 onSelect={(routeId) => patchDirections({ routeId })}
                 onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
