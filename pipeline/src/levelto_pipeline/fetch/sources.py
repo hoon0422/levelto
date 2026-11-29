@@ -338,6 +338,30 @@ def fetch_all_sources(
     )
 
 
+def load_cached_source_paths(bboxes: Sequence[BBox], *, raw_dir: Path) -> RawSourcePaths:
+    """Resolve existing local cache files under raw_dir without making any HTTP requests."""
+    ot_dir = raw_dir / "open_toronto"
+    meta_path = ot_dir / "metadata.json"
+    if not meta_path.is_file():
+        raise FileNotFoundError(f"Open Toronto cache metadata missing: {meta_path}")
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    ped = ot_dir / meta["files"]["pedestrian_network"]
+    cl = ot_dir / meta["files"]["centreline"]
+    sig = ot_dir / meta["files"]["traffic_signals"]
+    _, query_hash = _build_overpass_query(bboxes)
+    osm_json = raw_dir / "osm" / f"overpass_{query_hash}.json"
+    for p in (ped, cl, sig, osm_json):
+        if not p.is_file():
+            raise FileNotFoundError(f"Cached raw file missing for --skip-fetch: {p}")
+    return RawSourcePaths(
+        pedestrian_network=ped,
+        centreline=cl,
+        traffic_signals=sig,
+        osm_json=osm_json,
+        source_updated=str(meta["source_updated"]),
+    )
+
+
 def _iter_line_coords(geom: BaseGeometry | None) -> Iterator[tuple[Coord, ...]]:
     if geom is None or geom.is_empty:
         return

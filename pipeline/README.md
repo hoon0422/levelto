@@ -1,6 +1,6 @@
 # LevelTO Geospatial Pipeline
 
-Offline Python preprocessing pipeline managed with `uv`. Builds static 2km x 2km pedestrian graph JSON tiles, TTC GTFS stop index, and municipal washroom datasets into `../public/data/`.
+Offline Python preprocessing pipeline managed with `uv`. Builds static 2km x 2km (`0.018° x 0.025°`) pedestrian graph JSON tiles, `index.json`, and a 6-category read-only Sanity Check report from Open Toronto, OSM Overpass, and NRCan HRDEM 1m DTM COG sources.
 
 ## Setup
 
@@ -8,10 +8,25 @@ Offline Python preprocessing pipeline managed with `uv`. Builds static 2km x 2km
 uv sync --directory pipeline
 ```
 
+## Build Pilot Tiles (Bloor-Yonge + High Park)
+
+```bash
+uv run --directory pipeline python -m levelto_pipeline
+```
+
+Options:
+
+- `--bbox min_lat,min_lng,max_lat,max_lng` (repeatable; defaults to Bloor-Yonge `43.6709, -79.3857` and High Park `43.6537, -79.4667` at ~2km radius)
+- `--overrides path/to/overrides.json` (optional declarative spatial + bearing overrides with open-license `source`)
+- `--report-out pipeline/raw/sanity-report.json` (default output sits outside `public/data/tiles/` so `upload_tiles.py` uploads tiles only)
+- `--force-refresh` / `--skip-fetch` / `--dtm-uri <uri>`
+
 ## Checks
 
 ```bash
 uv run --directory pipeline ruff check .
+uv run --directory pipeline ruff format --check .
+uv run --directory pipeline pytest
 uv run --directory pipeline python -c "import geopandas, rasterio, shapely, pyproj, requests, levelto_pipeline; print('PIPELINE_OK')"
 ```
 
@@ -23,11 +38,11 @@ Tiles are not committed. After building into `../public/data/tiles/`, upload the
 uv run --directory pipeline python scripts/upload_tiles.py
 ```
 
-## Planned Datasets (`raw/` is gitignored)
+## Datasets (`raw/` is gitignored)
 
-- Open Toronto Pedestrian Network (87,105 edges)
-- NRCan HRDEM 1m DTM (bare-earth elevation sampling at 5m intervals)
-- OpenStreetMap filtered `highway=steps` (excluding indoor/subway stairs)
-- Open Toronto Traffic Signals Tabular (APS / LPI crossings)
+- Open Toronto Pedestrian Network (87,105 edges) & Toronto Centreline
+- NRCan HRDEM `hrdem-mosaic-1m` DTM COG (partial windowed reads in `EPSG:3979`)
+- OpenStreetMap Overpass `highway=steps` (indoor/underground filtered) & `bridge=*` (with mirror failover and `raw/osm/` cache)
+- Open Toronto Traffic Signals Tabular (APS `PX` integer join)
 - Open Toronto TTC Routes and Schedules GTFS (`stops.txt` `wheelchair_boarding`)
 - Open Toronto Park Washroom Facilities + CREM Public Washrooms
