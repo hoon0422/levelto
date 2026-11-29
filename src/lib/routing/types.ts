@@ -202,7 +202,15 @@ export type WalkRouteComparisonRequest = Omit<WalkRouteRequest, "mode">;
 export type RouteComparisonReasonSeverity = "critical" | "warn" | "info";
 
 export type RouteComparisonReasonCode =
-  "OVER_GRADE_LIMIT" | "STAIR_SUSPECTED" | "STEEP_DOWNHILL" | "NO_SIDEWALK";
+  | "OVER_GRADE_LIMIT"
+  | "STAIR_SUSPECTED"
+  | "STEEP_DOWNHILL"
+  | "NO_SIDEWALK"
+  | "GENTLER_SLOPE"
+  | "UNPAVED_TRAIL"
+  | "NON_APS_CROSSING"
+  | "LANEWAY_AVOIDED"
+  | "SMOOTHER_ROUTE";
 
 export interface RouteComparisonReason {
   code: RouteComparisonReasonCode;
