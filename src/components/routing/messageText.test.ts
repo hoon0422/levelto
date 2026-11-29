@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { routeMessage } from "./messageText";
+
+describe("routeMessage", () => {
+  it("explains a slope limit failure with the grade that would be needed", () => {
+    const m = routeMessage(
+      {
+        status: "blocked",
+        result: {
+          status: "UNROUTABLE_UNDER_PRESET",
+          reason: "SLOPE_LIMIT_EXCEEDED",
+          diagnostic: {
+            minRequiredGradePct: 7.3,
+            blockingWarnings: ["Grade 7.3% on Avenue Rd exceeds mobility_aid limit (6%)"],
+          },
+        },
+      },
+      6,
+    );
+    expect(m.title).toBe("No route within your limits.");
+    expect(m.detail).toBe(
+      "The gentlest way there still has a slope of 7.3%, steeper than your 6% limit.",
+    );
+    expect(m.detail).not.toContain("mobility_aid");
+    expect(m.hint).toBe("Try another mobility preset above.");
+  });
+  it("treats a trip outside the tiles as a normal answer, not an error", () => {
+    const m = routeMessage(
+      { status: "blocked", result: { status: "OUT_OF_COVERAGE", nearestNodeDistM: 4200 } },
+      8.33,
+    );
+    expect(m.title).toBe("Walking routes are not available here yet.");
+    expect(m.detail).toMatch(/part of Toronto/);
+  });
+  it("says two places are not connected", () => {
+    expect(
+      routeMessage({ status: "blocked", result: { status: "DISCONNECTED" } }, 8.33).title,
+    ).toBe("We could not connect these two places on the walking network.");
+  });
+  it("has words for loading, failure and the same place", () => {
+    expect(routeMessage({ status: "loading" }, 8.33).title).toBe("Finding routes.");
+    expect(routeMessage({ status: "error" }, 8.33).title).toBe("Could not get routes. Try again.");
+    expect(routeMessage({ status: "same_place" }, 8.33).title).toBe(
+      "Start and destination are the same place.",
+    );
+  });
+});

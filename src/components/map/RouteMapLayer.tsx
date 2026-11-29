@@ -14,7 +14,7 @@ import {
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import { isRoadWork, type RouteEndpoint } from "@/lib/routing-client/getWalkRoute";
+import type { RouteEndpoint } from "@/lib/routing-client/endpoints";
 import type { WalkRouteSegment } from "@/lib/routing/types";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
 import { segmentMidpoint } from "@/components/routing/slopeStyle";
@@ -32,6 +32,18 @@ const BLOCKED_ICON = {
   strokeWeight: 5,
   scale: 2.04,
 };
+
+/** "#rrggbb" mixed with white (share 0 to 1 of the original colour kept). */
+function fadeToWhite(hex: string, keep = 0.35): string {
+  const ch = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return `#${ch
+    .map((c) =>
+      Math.round(255 - (255 - c) * keep)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
 
 const box = "border-[1.5px] border-[#101828] bg-white px-2.5 py-1.5 rounded-lg shadow-none";
 const text = "text-[13px] leading-[18px] font-semibold whitespace-nowrap text-[#101828]";
@@ -73,23 +85,12 @@ function Callout({
 const hazardBox =
   "flex size-[30px] items-center justify-center rounded-lg border-2 border-[#101828] bg-white";
 
-function Hazard({
-  position,
-  kind,
-}: {
-  position: google.maps.LatLngLiteral;
-  kind: "stairs" | "roadwork";
-}) {
+function Hazard({ position }: { position: google.maps.LatLngLiteral }) {
   return (
     <AdvancedMarker position={position} anchorPoint={AdvancedMarkerAnchorPoint.CENTER} zIndex={4}>
       <div className={`${hazardBox} pointer-events-none`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={kind === "stairs" ? "/figma/r-stairs-glyph.svg" : "/figma/r-p7-roadwork.svg"}
-          alt=""
-          width={15.15}
-          height={kind === "stairs" ? 12.9 : 13.65}
-        />
+        <img src="/figma/r-stairs-glyph.svg" alt="" width={15.15} height={12.9} />
       </div>
     </AdvancedMarker>
   );
@@ -98,13 +99,13 @@ function Hazard({
 /**
  * Routes on the map for P5 to P8. The selected route is coloured by slope per segment; other routes
  * are gray lines you can click. Stretches with suspected stairs are drawn dashed black.
- * Shows demo or real routes alike; it only reads WalkRouteResult.
  */
 export function RouteMapLayer({
   routes,
   selectedId,
   mode,
   activeStep,
+  limitPct,
   onSelect,
   endpoints,
 }: {
@@ -113,6 +114,8 @@ export function RouteMapLayer({
   mode: RouteMapMode;
   /** Index into the selected route's stepRows, only in "step" mode. */
   activeStep?: { index: number; segmentIds: string[]; label: string } | null;
+  /** Grade limit of the chosen preset, in percent. */
+  limitPct: number;
   onSelect: (id: RouteId) => void;
   endpoints: { origin: RouteEndpoint; destination: RouteEndpoint };
 }) {
@@ -144,12 +147,15 @@ export function RouteMapLayer({
     r.result.segments.filter((s) => s.flags.stairsSuspected).map((s) => ({ id: r.id, seg: s })),
   );
   const stairsOnSelected = stairs.some((x) => x.id === selectedId);
-  const steepest = steepestNote(selected);
+  const steepest = steepestNote(selected, limitPct);
   const steepSeg = selected.segments.find(
     (s) => Math.abs(s.gradePct) === Math.max(...selected.segments.map((x) => Math.abs(x.gradePct))),
   );
-  const roadWork = selected.segments.find((s) => isRoadWork(s));
   const stepMode = mode === "step" && activeStep;
+  // A step can own no segment (the router's "Depart at origin" before a crosswalk), so there may be nothing to label.
+  const stepSeg = stepMode
+    ? selected.segments.find((s) => activeStep.segmentIds.includes(s.edgeId))
+    : undefined;
 
   return (
     <>
@@ -187,7 +193,8 @@ export function RouteMapLayer({
       {selected.segments.map((s) => {
         const blocked = s.flags.stairsSuspected && !stepMode;
         const active = !stepMode || activeStep.segmentIds.includes(s.edgeId);
-        const color = slopeColor(s.gradePct);
+        // Not-active stretches are pale but opaque: with transparency, the ends of neighbouring stretches overlap into dark dots.
+        const color = active ? slopeColor(s.gradePct) : fadeToWhite(slopeColor(s.gradePct));
         return (
           <Fragment key={s.edgeId}>
             <Polyline
@@ -207,9 +214,8 @@ export function RouteMapLayer({
               <Polyline
                 path={path(s)}
                 strokeColor={color}
-                strokeOpacity={active ? 1 : 0.35}
                 strokeWeight={12}
-                zIndex={2}
+                zIndex={active && stepMode ? 3 : 2}
               />
             )}
           </Fragment>
@@ -233,7 +239,7 @@ export function RouteMapLayer({
       {!stepMode &&
         stairs.map(({ id, seg }) => (
           <Fragment key={`${id}-${seg.edgeId}-marker`}>
-            <Hazard position={segmentMidpoint(seg.points)} kind="stairs" />
+            <Hazard position={segmentMidpoint(seg.points)} />
             {(mode === "choice" || (mode === "detail" && stairsOnSelected)) && (
               <Callout position={segmentMidpoint(seg.points)} place="right">
                 Stairs · not passable with No stairs on
@@ -254,28 +260,14 @@ export function RouteMapLayer({
           );
         })()}
 
-      {mode === "detail" && roadWork && (
-        <>
-          <Hazard position={segmentMidpoint(roadWork.points)} kind="roadwork" />
-          {/* "right", not "above" as in the frame: above, the callout slides under the legend on a real map */}
-          <Callout position={segmentMidpoint(roadWork.points)} place="right">
-            Road work · sidewalk may be narrower
-          </Callout>
-        </>
-      )}
       {mode === "detail" && steepSeg && steepest.level !== "within" && (
         <Callout position={segmentMidpoint(steepSeg.points)} place="right">
           {steepest.maxPct}% ·{" "}
           {steepest.level === "over" ? "over your limit" : "close to your limit"}
         </Callout>
       )}
-      {stepMode && (
-        <Callout
-          position={segmentMidpoint(
-            selected.segments.find((s) => activeStep.segmentIds.includes(s.edgeId))!.points,
-          )}
-          place="right"
-        >
+      {stepMode && stepSeg && (
+        <Callout position={segmentMidpoint(stepSeg.points)} place="right">
           {activeStep.label}
         </Callout>
       )}

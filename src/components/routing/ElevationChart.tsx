@@ -8,7 +8,7 @@ const H = 56;
  * close to or over the user's limit it is marked red on a gray band (and spelled out in the text
  * under the chart, so colour is not the only cue).
  */
-export function ElevationChart({ route }: { route: OkRoute }) {
+export function ElevationChart({ route, limitPct }: { route: OkRoute; limitPct: number }) {
   const pts = route.elevationProfile;
   const total = pts[pts.length - 1].distM || 1;
   const zs = pts.map((p) => p.elevM);
@@ -20,10 +20,12 @@ export function ElevationChart({ route }: { route: OkRoute }) {
   const line = pts.map(
     (p, i) => `${i ? "L" : "M"}${x(p.distM).toFixed(1)} ${y(p.elevM).toFixed(1)}`,
   );
-  const note = steepestNote(route);
+  const note = steepestNote(route, limitPct);
   const peak = Math.max(...route.segments.map((s) => Math.abs(s.gradePct)));
   const peakIdx = route.segments.findIndex((s) => Math.abs(s.gradePct) === peak);
-  const hot = { a: pts[peakIdx].distM, b: pts[peakIdx + 1].distM };
+  // The router's profile has a point at every vertex, so the steepest stretch is found by length, not by index.
+  const hotStart = route.segments.slice(0, peakIdx).reduce((m, x) => m + x.lengthM, 0);
+  const hot = { a: hotStart, b: hotStart + route.segments[peakIdx].lengthM };
   const showHot = note.level !== "within";
   return (
     <svg

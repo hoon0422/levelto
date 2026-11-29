@@ -1,35 +1,37 @@
-# Router integration (demo routes today)
+# Router integration
 
-The route screens (Figma P5 to P8) call one function, `getWalkRoute`, and today it returns hand-authored demo routes. This page says what the real router has to provide and where to swap it in.
+The route screens (Figma P5 to P8) get every route from one function, `getWalkRoute` in `src/lib/routing-client/getWalkRoute.ts`. It runs the real router (`routeWalk` in `src/lib/routing/`) over the static pedestrian tiles.
 
-## The seam
+## How it is wired
 
-`src/lib/routing-client/getWalkRoute.ts` is the only file the screens import routes from:
+| Piece                                 | What it does                                                                                                                                                                                                  |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `routing-client/tileSource.ts`        | One shared tile source for the page (index fetched once, tiles cached), built from `NEXT_PUBLIC_TILES_BASE_URL`. A failed load retries on the next call. Walking times in the place list use the same source. |
+| `routing-client/getWalkRoute.ts`      | `routeWalk(await getSharedTileSource(), req)`. Rejects only when the tiles cannot load.                                                                                                                       |
+| `routing-client/endpoints.ts`         | `buildEndpoints(origin, place, address)`: start is AppShell's origin (placeholder "Bloor St & Yonge St" until the origin picker exists), destination is the selected place.                                   |
+| `routing-client/presetOptions.ts`     | Wheelchair = `manual`, Powered = `power`, Cane = `mobility_aid`. Limits come from `PRESETS[id].gradeLimitPct`.                                                                                                |
+| `components/routing/useWalkRoutes.ts` | Two calls, `recommended` and `shortest`. `combineRoutes` decides what the screen gets (see below).                                                                                                            |
+| `components/routing/messageText.ts`   | Words for loading, failure, same place and every non-OK status.                                                                                                                                               |
 
-| Export                                | Today (demo)                                          | Real router                                                     |
-| ------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------- |
-| `getWalkRoute(req: WalkRouteRequest)` | returns `demo/demoRoutes.ts`, ignores the coordinates | route over the tiles in `src/lib/routing/`                      |
-| `ROUTES_ARE_DEMO`                     | `true`, so every screen shows a "Demo route" badge    | set to `false`; the badge and the legend note disappear         |
-| `routeEndpoints()`                    | fixed College Station to Toronto Reference Library    | return the chosen origin and the selected place (name, address) |
+## What the screens do with a result
 
-To swap: change the body of `getWalkRoute`, set `ROUTES_ARE_DEMO = false`, make `routeEndpoints` take the real trip, then delete `src/lib/routing-client/demo/`. Nothing else imports the demo module.
+- **Alternatives.** `recommended` is shown first. `shortest` is dropped when it is not `OK`, has no segments, or has the same distance.
+- **Non-OK `recommended`.** The route cards are replaced by a message and the start, destination and preset fields stay, so the user can pick another preset:
+  - `UNROUTABLE_UNDER_PRESET`: "No route within your limits." with the grade that would be needed (`diagnostic.minRequiredGradePct`) and the first blocking warning.
+  - `OUT_OF_COVERAGE`: "Walking routes are not available here yet." This is a normal answer: tiles exist for a pilot area only.
+  - `DISCONNECTED`: "We could not connect these two places on the walking network." No Google Maps fallback yet (the routing spec leaves that for later).
+- **OK with no segments** (start and destination snap to the same spot): "Start and destination are the same place."
+- **`summary`**: `distanceM`, `durationSec` (shown as a 0.85x to 1.3x range and called an estimate; the speeds behind it are the router's assumed values), `totalClimbM`, `totalDescentM`.
+- **`segments`** drive the map colours (from `gradePct`), dashed black for `flags.stairsSuspected`, and the sidewalk text.
+- **`steps`**: a step owns the segments that fit inside its distance (`stepRows` in `routeView.ts`). The router's `arrive` step is shown as a note under the last turn. A step with no segment (the router's "Depart at origin" before a crosswalk) is listed without a grade and cannot highlight anything on the map.
+- **`elevationProfile`** has a point at every vertex, not one per segment. The chart finds the steepest stretch by length.
 
-## What the screens need from `WalkRouteResult`
+## What is not covered, and why
 
-Types are in `src/lib/routing/types.ts` (not changed). The UI reads:
-
-- **Alternatives.** `useWalkRoutes` calls `getWalkRoute` twice: `mode: "recommended"` (avoids stairs, shown as the first route) and `mode: "shortest"`. The second is dropped when it is not `OK` or has the same distance. If the router returns real alternatives in one call, change that hook only.
-- **`summary`**: `distanceM`, `durationSec` (shown as a 0.85x to 1.3x range, spoken as "estimate"), `totalClimbM`, `totalDescentM`.
-- **`segments`** in route order, with a signed `gradePct` (positive is uphill), `lengthM`, `streetName`, `points`, `flags.stairsSuspected` (drawn dashed black and listed as "possible stair") (road work has no flag in routing spec v1, so the demo marks one edge through `isRoadWork` in `getWalkRoute.ts` and real routes show none). Segment colours come from `gradePct`.
-- **`steps`** in order. `distanceM` of the steps must add up to the segments' `lengthM`, because a step owns the segments that fit inside its distance (`stepRows` in `routeView.ts`). A final `maneuver: "arrive"` step with `distanceM: 0` is shown as a note under the last turn (the demo uses "Destination will be on the right").
-- **`elevationProfile`**: one point per segment boundary is enough; it draws the elevation chart.
-- Non-`OK` results for the recommended route show "No route found with your limits." Nothing else is designed for them yet.
-
-## Gaps Young needs to decide
-
-1. **Surface.** The frames show "Concrete". The types have no surface field, so `surfaceLabel()` in `routeView.ts` always says "Concrete" (shortcut comment there).
-2. **Blocked stretches that are not on a returned route.** P7 also draws a dashed "10.2% · over your limit" cross street. That needs a diagnostic list of blocked edges. It is not built; only stairs on returned segments are drawn.
-3. **Preferences.** P6 has avoid and prefer choices and two steepness sliders. `WalkRouteRequest` has only a `preset`, so the controls keep their state on screen and do not change the routes.
-4. **Limits.** "8.33% uphill, 10% downhill" is fixed (`WHEELCHAIR_LIMITS` in `routeView.ts`). It should come from the preset. Powered and Cane have no numbers in the frames and are not selectable.
-5. **Time.** The demo durations are authored to land near the frames (about 12 to 18 min and 10 to 15 min for 450 m and 400 m). Those do not follow from the wheelchair speed in `src/lib/scoring`, so expect different numbers once routing is real.
-6. **Steepness on the route card.** Shown as the length-weighted mean of |grade|. The frames do not say what the number is (the demo shows 2.8% where the frame says 4.2%).
+1. **Surface.** The tiles have no surface type. The screens say what is known instead of "Concrete": the sidewalk kind per segment and `unpavedPossible`.
+2. **Road work.** Routing spec v1 has no road-work flag, so no road-work glyph, callout or step note is drawn.
+3. **Blocked stretches that are not on a returned route.** P7 draws a dashed "over your limit" cross street. That needs a list of blocked edges from the router, which does not exist. Only stairs on returned segments are drawn, and the legend row says so.
+4. **Preferences and sliders (P6).** `WalkRouteRequest` has only `preset`, `mode` and `snapRadiusM`. Avoid, prefer and the two steepness sliders keep their state on screen and do not change routes. The slider start values follow the preset.
+5. **Separate uphill and downhill limits.** `PRESETS` has one `gradeLimitPct`, so both limits are shown with the same number (8.33, 12.5, 6). The Figma frame showed 10% downhill for Wheelchair.
+6. **Steepness on the route card.** Length-weighted mean of |grade|. The frames do not say what the number is.
+7. **Origin.** Fixed placeholder until an origin picker is designed.

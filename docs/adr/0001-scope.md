@@ -68,7 +68,7 @@ TTC 연계, 실시간 GPS 길안내, 막힌 길 제보와 우회 제안, 잘못�
 
 - 경로 탐색과 화면의 계약은 `src/lib/routing/types.ts`의 `WalkRouteRequest`, `WalkRouteResult`, `NearbyWalkSummary`다.
 - 탐색이 완성되기 전에는 `src/lib/routing/fixtures.ts`의 가짜 결과로 화면을 만든다.
-- 화면 쪽 컴포넌트 경계: `components/map/RouteLayer.tsx`와 `components/routing/RouteDetail.tsx`(경로 표시), `components/places/PlaceList.tsx`(장소와 추천), `components/layout/AppShell.tsx`(상태와 배치).
+- 화면 쪽 컴포넌트 경계: `components/map/RouteMapLayer.tsx`와 `components/routing/RouteChoicePanel.tsx`, `RouteStepsPanel.tsx`(경로 표시), `components/places/PlaceList.tsx`(장소와 추천), `components/layout/AppShell.tsx`(상태와 배치).
 
 ## 심사 항목별 증거
 

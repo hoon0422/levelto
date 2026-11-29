@@ -1,11 +1,8 @@
-import { isRoadWork } from "./getWalkRoute";
 import { durationRangeMin } from "@/components/routing/format";
 import type { WalkRouteResult, WalkRouteSegment, WalkStep } from "@/lib/routing/types";
 
 export type OkRoute = Extract<WalkRouteResult, { status: "OK" }>;
 
-/** shortcut: fixed Wheelchair preset limits from the frames; read them from the preset when it has them. */
-export const WHEELCHAIR_LIMITS = { uphillPct: 8.33, downhillPct: 10 } as const;
 /** A grade at or above this share of the uphill limit is called "close to your limit". */
 const CLOSE_SHARE = 0.8;
 
@@ -20,12 +17,16 @@ export function rangeLabel(durationSec: number): string {
 /** Street with the most metres on the route, as "via Bay St". */
 export function viaName(r: OkRoute): string {
   const byStreet = new Map<string, number>();
-  for (const s of r.segments)
-    byStreet.set(s.streetName, (byStreet.get(s.streetName) ?? 0) + s.lengthM);
+  for (const s of r.segments) {
+    const name = s.streetName.trim();
+    // Unnamed edges and plain paths do not make a useful title.
+    if (!name || name.toLowerCase() === "path") continue;
+    byStreet.set(name, (byStreet.get(name) ?? 0) + s.lengthM);
+  }
   let best = "";
   let max = -1;
   for (const [name, m] of byStreet) if (m > max) [best, max] = [name, m];
-  return `via ${best}`;
+  return `via ${best || "local paths"}`;
 }
 
 /** Length-weighted mean of |grade|, in percent. */
@@ -37,15 +38,34 @@ export function averageSteepnessPct(r: OkRoute): number {
 
 export const stairCount = (r: OkRoute) => r.segments.filter((s) => s.flags.stairsSuspected).length;
 
-/** shortcut: the route types carry no surface, so every segment reads "Concrete"; show the real value once the pipeline emits it. */
-export const surfaceLabel = () => "Concrete";
+const sumLength = (segs: WalkRouteSegment[]) => segs.reduce((m, s) => m + s.lengthM, 0);
+
+/**
+ * What the route says about the way underfoot. shortcut: the tiles carry no surface type (only the
+ * sidewalk kind and a "may be unpaved" flag), so this reports sidewalks, not "Concrete"; show the
+ * real surface when the pipeline emits it.
+ */
+export function sidewalkLabel(r: OkRoute): string {
+  const none = sumLength(r.segments.filter((s) => s.sidewalk === "none"));
+  if (none > 0) return `No sidewalk for ${Math.round(none)} m`;
+  if (r.segments.some((s) => s.flags.unpavedPossible)) return "Possibly unpaved in parts";
+  return "Sidewalk the whole way";
+}
+
+/** Same idea for one step. */
+export function stepSidewalkLabel(segs: WalkRouteSegment[]): string {
+  if (segs.some((s) => s.sidewalk === "none")) return "No sidewalk";
+  if (segs.some((s) => s.flags.unpavedPossible)) return "Possibly unpaved";
+  if (segs.length > 0 && segs.every((s) => s.sidewalk === "crosswalk")) return "Crosswalk";
+  return "Sidewalk";
+}
 
 export type StepRow = {
   step: WalkStep;
   /** Signed grade of the steepest segment in the step; null when the step covers no segment. */
   gradePct: number | null;
   segments: WalkRouteSegment[];
-  /** Lines under the step: road work, possible stairs, and what an "arrive" step says. */
+  /** Lines under the step: possible stairs, and what an "arrive" step says. */
   notes: string[];
 };
 
@@ -74,7 +94,6 @@ export function stepRows(r: OkRoute): StepRow[] {
       null,
     );
     const notes: string[] = [];
-    if (segments.some((s) => isRoadWork(s))) notes.push("Road work · sidewalk may be narrower");
     if (segments.some((s) => s.flags.stairsSuspected))
       notes.push("Possible stair · you chose No stairs");
     rows.push({ step, gradePct: steepest?.gradePct ?? null, segments, notes });
@@ -90,10 +109,7 @@ export type SteepestNote = {
 };
 
 /** "Steepest part 6.8% for 84 m · close to your 8.33% limit". */
-export function steepestNote(
-  r: OkRoute,
-  limitPct: number = WHEELCHAIR_LIMITS.uphillPct,
-): SteepestNote {
+export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
   const max = Math.max(...r.segments.map((s) => Math.abs(s.gradePct)));
   const lengthM = r.segments
     .filter((s) => Math.abs(s.gradePct) === max)

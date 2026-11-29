@@ -9,25 +9,11 @@ import type {
 } from "@/lib/routing/types";
 
 /**
- * DEMO DATA ONLY. Hand-authored College Station to Toronto Reference Library routes that mirror the
- * Figma P5 to P8 frames. Nothing here is routed or measured. Delete this folder, and the one import
- * in ../getWalkRoute.ts, when the real router is wired (see docs/router-integration.md).
+ * Test fixtures only: two small hand-made routes (via Bay St and via Yonge St) in the shape the router
+ * returns. Nothing here is routed or measured; tests use them to check the display helpers.
  */
 
 type OkResult = Extract<WalkRouteResult, { status: "OK" }>;
-
-export const DEMO_ENDPOINTS = {
-  origin: {
-    name: "College Station",
-    address: "3 Carlton St., Toronto, ON M5B 1L2",
-    location: { lat: 43.6613, lng: -79.3832 },
-  },
-  destination: {
-    name: "Toronto Reference Library",
-    address: "789 Yonge St., Toronto, ON M4W 2G8",
-    location: { lat: 43.6719, lng: -79.386 },
-  },
-} as const;
 
 // Yonge St runs from College (t = 0) to Bloor (t = 1) and on to the library (t = 1.104).
 // Bay St is Yonge shifted about 240 m west, perpendicular to Yonge.
@@ -131,8 +117,6 @@ function build(
     status: "OK",
     summary: {
       distanceM: dist,
-      // shortcut: authored to land on the Figma times (the frames' 450 m / 12 to 17 min do not follow
-      // from any real speed), upgrade by deleting this module when the real router answers.
       durationSec,
       maxAbsGradePct: Math.max(...segments.map((s) => Math.abs(s.gradePct))),
       totalClimbM: Math.round(climb * 10) / 10,
@@ -149,12 +133,12 @@ function build(
 }
 
 function viaBay(): OkResult {
-  const college = seg("demo-bay-1", "College St", [yonge(0), bay(0)], 100, 1.2);
-  const bay1 = seg("demo-bay-2", "Bay St", [bay(0), bay(WELLESLEY)], 90, 3.8);
-  const bay2 = seg("demo-bay-3", "Bay St", [bay(WELLESLEY), bay(CHARLES)], 84, 6.8);
-  const bay3 = seg("demo-bay-4", "Bay St", [bay(CHARLES), bay(1)], 46, 2.2);
-  const bloor = seg("demo-bay-5", "Bloor St W", [bay(1), yonge(1)], 100, -0.8);
-  const north = seg("demo-bay-6", "Yonge St", [yonge(1), yonge(LIBRARY)], 30, 1.5);
+  const college = seg("test-bay-1", "College St", [yonge(0), bay(0)], 100, 1.2);
+  const bay1 = seg("test-bay-2", "Bay St", [bay(0), bay(WELLESLEY)], 90, 3.8);
+  const bay2 = seg("test-bay-3", "Bay St", [bay(WELLESLEY), bay(CHARLES)], 84, 6.8);
+  const bay3 = seg("test-bay-4", "Bay St", [bay(CHARLES), bay(1)], 46, 2.2);
+  const bloor = seg("test-bay-5", "Bloor St W", [bay(1), yonge(1)], 100, -0.8);
+  const north = seg("test-bay-6", "Yonge St", [yonge(1), yonge(LIBRARY)], 30, 1.5);
   return build(
     [college, bay1, bay2, bay3, bloor, north],
     [
@@ -164,25 +148,18 @@ function viaBay(): OkResult {
       step("Turn left onto Yonge St", "left", [north], yonge(1)),
       { ...step("Destination will be on the right", "arrive", [], yonge(LIBRARY)), distanceM: 0 },
     ],
-    [
-      {
-        code: "NO_SIDEWALK",
-        severity: "info",
-        message: "Road work · sidewalk may be narrower",
-        location: { lat: (bay(1)[0] + yonge(1)[0]) / 2, lng: (bay(1)[1] + yonge(1)[1]) / 2 },
-      },
-    ],
+    [],
     830,
   );
 }
 
 function viaYonge(): OkResult {
-  const south = seg("demo-yonge-1", "Yonge St", [yonge(0), yonge(0.527)], 190, 1.8);
-  const stairs = seg("demo-yonge-2", "Yonge St", [yonge(0.527), yonge(0.736)], 70, -1.0, {
+  const south = seg("test-yonge-1", "Yonge St", [yonge(0), yonge(0.527)], 190, 1.8);
+  const stairs = seg("test-yonge-2", "Yonge St", [yonge(0.527), yonge(0.736)], 70, -1.0, {
     stairsSuspected: true,
   });
-  const mid = seg("demo-yonge-3", "Yonge St", [yonge(0.736), yonge(1)], 95, 3.4);
-  const north = seg("demo-yonge-4", "Yonge St", [yonge(1), yonge(LIBRARY)], 45, 1.5);
+  const mid = seg("test-yonge-3", "Yonge St", [yonge(0.736), yonge(1)], 95, 3.4);
+  const north = seg("test-yonge-4", "Yonge St", [yonge(1), yonge(LIBRARY)], 45, 1.5);
   const stairsAt = yonge(0.63);
   return build(
     [south, stairs, mid, north],
@@ -206,9 +183,6 @@ function viaYonge(): OkResult {
 }
 
 /** "recommended" avoids stairs (via Bay St), "shortest" is the straight line (via Yonge St). */
-/** The one demo edge with road work (the real routing spec has no such flag in v1). */
-export const DEMO_ROAD_WORK_EDGE_IDS: ReadonlySet<string> = new Set(["demo-bay-5"]);
-
-export function demoWalkRoute(mode: "recommended" | "shortest" | "diagnostic" = "recommended") {
+export function testRoute(mode: "recommended" | "shortest" = "recommended"): OkResult {
   return mode === "shortest" ? viaYonge() : viaBay();
 }
