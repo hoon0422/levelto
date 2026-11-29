@@ -243,7 +243,17 @@ export interface ComparableRouteComparison {
   shortestHighlights: ShortestSegmentHighlight[];
 }
 
-export type RouteComparison = ComparableRouteComparison;
+export interface UnroutableReferenceComparison {
+  status: "unroutable_reference";
+  presetGradeLimitPct: number;
+  minRequiredGradePct: number;
+  blockingWarnings: string[];
+  headline: string;
+  shortestIssues: RouteComparisonReason[];
+  shortestHighlights: ShortestSegmentHighlight[];
+}
+
+export type RouteComparison = ComparableRouteComparison | UnroutableReferenceComparison;
 
 export interface WalkRouteWithComparisonResult {
   recommended: WalkRouteResult;

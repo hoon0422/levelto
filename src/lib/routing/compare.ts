@@ -9,6 +9,7 @@ import type {
   RouteComparisonReasonCode,
   ShortestSegmentHighlight,
   TileSource,
+  UnroutableReferenceComparison,
   WalkRouteComparisonRequest,
   WalkRouteResult,
   WalkRouteSegment,
@@ -132,19 +133,21 @@ function buildComparableHeadline(
 }
 
 function buildStairSuspectedReason(
-  divergedStairs: WalkRouteSegment[],
-  netCount: number,
+  stairSegments: WalkRouteSegment[],
+  count: number,
+  isAdditional = true,
 ): RouteComparisonReason {
-  const streetNames = collectStreetNames(divergedStairs);
-  const segLabel = netCount === 1 ? "segment" : "segments";
+  const streetNames = collectStreetNames(stairSegments);
+  const segLabel = count === 1 ? "segment" : "segments";
+  const qualifier = isAdditional ? "additional " : "";
 
   return {
     code: "STAIR_SUSPECTED",
     severity: "critical",
-    segmentCount: netCount,
+    segmentCount: count,
     streetNames,
-    location: polylineMidpoint(divergedStairs[0].points),
-    summary: `Shortest Route crosses ${netCount} additional suspected, unverified Stairs ${segLabel} on ${formatStreetNames(streetNames)}.`,
+    location: polylineMidpoint(stairSegments[0].points),
+    summary: `Shortest Route crosses ${count} ${qualifier}suspected, unverified Stairs ${segLabel} on ${formatStreetNames(streetNames)}.`,
   };
 }
 
@@ -236,6 +239,127 @@ function buildOverGradeLimitReason(
   };
 }
 
+interface SegmentHazardCollection {
+  overGradeSegments: WalkRouteSegment[];
+  stairsSegments: WalkRouteSegment[];
+  downhillSegments: WalkRouteSegment[];
+  noSidewalkSegments: WalkRouteSegment[];
+  shortestHighlights: ShortestSegmentHighlight[];
+}
+
+function collectSegmentHazards(
+  segments: WalkRouteSegment[],
+  presetConfig: MobilityPresetConfig,
+): SegmentHazardCollection {
+  const overGradeSegments: WalkRouteSegment[] = [];
+  const stairsSegments: WalkRouteSegment[] = [];
+  const downhillSegments: WalkRouteSegment[] = [];
+  const noSidewalkSegments: WalkRouteSegment[] = [];
+  const shortestHighlights: ShortestSegmentHighlight[] = [];
+
+  for (const seg of segments) {
+    const issueCodes: RouteComparisonReasonCode[] = [];
+    if (Math.abs(seg.gradePct) > presetConfig.gradeLimitPct) {
+      issueCodes.push("OVER_GRADE_LIMIT");
+      overGradeSegments.push(seg);
+    }
+    if (seg.flags.stairsSuspected) {
+      issueCodes.push("STAIR_SUSPECTED");
+      stairsSegments.push(seg);
+    }
+    if (classifyDownhillSeverity(seg.gradePct, presetConfig) !== null) {
+      issueCodes.push("STEEP_DOWNHILL");
+      downhillSegments.push(seg);
+    }
+    if (isNoSidewalkHazard(seg)) {
+      issueCodes.push("NO_SIDEWALK");
+      noSidewalkSegments.push(seg);
+    }
+
+    if (issueCodes.length > 0) {
+      issueCodes.sort((a, b) => REASON_PRIORITY[a] - REASON_PRIORITY[b]);
+      shortestHighlights.push({
+        edgeId: seg.edgeId,
+        streetName: seg.streetName,
+        points: seg.points,
+        midpoint: polylineMidpoint(seg.points),
+        gradePct: seg.gradePct,
+        lengthM: seg.lengthM,
+        issueCodes,
+      });
+    }
+  }
+
+  return {
+    overGradeSegments,
+    stairsSegments,
+    downhillSegments,
+    noSidewalkSegments,
+    shortestHighlights,
+  };
+}
+
+function sortReasons(reasons: RouteComparisonReason[]): RouteComparisonReason[] {
+  return reasons.sort(
+    (a, b) =>
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+      REASON_PRIORITY[a.code] - REASON_PRIORITY[b.code],
+  );
+}
+
+function buildUnroutableHeadline(
+  presetConfig: MobilityPresetConfig,
+  minRequiredGradePct: number,
+): string {
+  return `No Recommended Route is available within the ${presetConfig.id} Mobility Preset Grade Limit (${presetConfig.gradeLimitPct}%; Minimum Required Grade is ${minRequiredGradePct.toFixed(1)}%); Shortest Route is shown for reference only.`;
+}
+
+function buildUnroutableReferenceComparison(
+  recommended: Extract<WalkRouteResult, { status: "UNROUTABLE_UNDER_PRESET" }>,
+  shortest: Extract<WalkRouteResult, { status: "OK" }>,
+  preset: MobilityPresetId,
+): UnroutableReferenceComparison {
+  const presetConfig = PRESETS[preset];
+  const {
+    overGradeSegments,
+    stairsSegments,
+    downhillSegments,
+    noSidewalkSegments,
+    shortestHighlights,
+  } = collectSegmentHazards(shortest.segments, presetConfig);
+
+  const shortestIssues: RouteComparisonReason[] = [];
+  if (overGradeSegments.length > 0) {
+    shortestIssues.push(buildOverGradeLimitReason(overGradeSegments, presetConfig));
+  }
+  if (stairsSegments.length > 0) {
+    shortestIssues.push(buildStairSuspectedReason(stairsSegments, stairsSegments.length, false));
+  }
+  if (downhillSegments.length > 0) {
+    const severity = downhillSegments.some(
+      (s) => classifyDownhillSeverity(s.gradePct, presetConfig) === "critical",
+    )
+      ? "critical"
+      : "warn";
+    shortestIssues.push(buildSteepDownhillReason(downhillSegments, severity));
+  }
+  if (noSidewalkSegments.length > 0) {
+    shortestIssues.push(buildNoSidewalkReason(noSidewalkSegments));
+  }
+
+  sortReasons(shortestIssues);
+
+  return {
+    status: "unroutable_reference",
+    presetGradeLimitPct: presetConfig.gradeLimitPct,
+    minRequiredGradePct: recommended.diagnostic.minRequiredGradePct,
+    blockingWarnings: [...recommended.diagnostic.blockingWarnings],
+    headline: buildUnroutableHeadline(presetConfig, recommended.diagnostic.minRequiredGradePct),
+    shortestIssues,
+    shortestHighlights,
+  };
+}
+
 /**
  * Compare an already-computed Recommended Route and Shortest Route under a Mobility Preset.
  */
@@ -244,7 +368,15 @@ export function compareWalkRoutes(
   shortest: WalkRouteResult,
   preset: MobilityPresetId,
 ): RouteComparison | null {
-  if (recommended.status !== "OK" || shortest.status !== "OK") {
+  if (shortest.status !== "OK") {
+    return null;
+  }
+
+  if (recommended.status === "UNROUTABLE_UNDER_PRESET") {
+    return buildUnroutableReferenceComparison(recommended, shortest, preset);
+  }
+
+  if (recommended.status !== "OK") {
     return null;
   }
 
@@ -279,44 +411,13 @@ export function compareWalkRoutes(
   const recommendedEdgeIds = new Set(recommended.segments.map((s) => s.edgeId));
   const divergedShortest = shortest.segments.filter((s) => !recommendedEdgeIds.has(s.edgeId));
 
-  const overGradeSegments: WalkRouteSegment[] = [];
-  const divergedStairs: WalkRouteSegment[] = [];
-  const divergedDownhills: WalkRouteSegment[] = [];
-  const divergedNoSw: WalkRouteSegment[] = [];
-  const shortestHighlights: ShortestSegmentHighlight[] = [];
-
-  for (const seg of divergedShortest) {
-    const issueCodes: RouteComparisonReasonCode[] = [];
-    if (Math.abs(seg.gradePct) > presetConfig.gradeLimitPct) {
-      issueCodes.push("OVER_GRADE_LIMIT");
-      overGradeSegments.push(seg);
-    }
-    if (seg.flags.stairsSuspected) {
-      issueCodes.push("STAIR_SUSPECTED");
-      divergedStairs.push(seg);
-    }
-    if (classifyDownhillSeverity(seg.gradePct, presetConfig) !== null) {
-      issueCodes.push("STEEP_DOWNHILL");
-      divergedDownhills.push(seg);
-    }
-    if (isNoSidewalkHazard(seg)) {
-      issueCodes.push("NO_SIDEWALK");
-      divergedNoSw.push(seg);
-    }
-
-    if (issueCodes.length > 0) {
-      issueCodes.sort((a, b) => REASON_PRIORITY[a] - REASON_PRIORITY[b]);
-      shortestHighlights.push({
-        edgeId: seg.edgeId,
-        streetName: seg.streetName,
-        points: seg.points,
-        midpoint: polylineMidpoint(seg.points),
-        gradePct: seg.gradePct,
-        lengthM: seg.lengthM,
-        issueCodes,
-      });
-    }
-  }
+  const {
+    overGradeSegments,
+    stairsSegments: divergedStairs,
+    downhillSegments: divergedDownhills,
+    noSidewalkSegments: divergedNoSw,
+    shortestHighlights,
+  } = collectSegmentHazards(divergedShortest, presetConfig);
 
   const shortestStairsCount = shortest.segments.filter((s) => s.flags.stairsSuspected).length;
   const recStairsCount = recommended.segments.filter((s) => s.flags.stairsSuspected).length;
@@ -373,11 +474,7 @@ export function compareWalkRoutes(
     avoidedReasons.push(buildNoSidewalkReason(divergedNoSw));
   }
 
-  avoidedReasons.sort(
-    (a, b) =>
-      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
-      REASON_PRIORITY[a.code] - REASON_PRIORITY[b.code],
-  );
+  sortReasons(avoidedReasons);
 
   return {
     status: "comparable",

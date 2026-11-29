@@ -107,7 +107,7 @@ describe("routeWalkWithComparison", () => {
     });
   });
 
-  it("returns null comparison for OUT_OF_COVERAGE, DISCONNECTED, and UNROUTABLE_UNDER_PRESET (Ticket 01)", async () => {
+  it("returns null comparison for OUT_OF_COVERAGE, DISCONNECTED, and UNROUTABLE_UNDER_PRESET without OK shortest", async () => {
     const emptySource = createFixtureSource({}).source;
     const outOfCoverage = await routeWalkWithComparison(emptySource, {
       origin: { lat: 43.651, lng: -79.395 },
@@ -161,6 +161,25 @@ describe("routeWalkWithComparison", () => {
     expect(disconnected.shortest.status).toBe("DISCONNECTED");
     expect(disconnected.comparison).toBeNull();
 
+    const unroutableStub: WalkRouteResult = {
+      status: "UNROUTABLE_UNDER_PRESET",
+      reason: "SLOPE_LIMIT_EXCEEDED",
+      diagnostic: {
+        minRequiredGradePct: 12,
+        blockingWarnings: ["Grade 12.0% on Test St exceeds manual limit (8.33%)"],
+      },
+    };
+    expect(compareWalkRoutes(unroutableStub, { status: "DISCONNECTED" }, "manual")).toBeNull();
+    expect(
+      compareWalkRoutes(
+        unroutableStub,
+        { status: "OUT_OF_COVERAGE", nearestNodeDistM: 250 },
+        "manual",
+      ),
+    ).toBeNull();
+  });
+
+  it("returns unroutable_reference comparison when recommended is UNROUTABLE_UNDER_PRESET and shortest is OK", async () => {
     const unroutableTile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -173,6 +192,7 @@ describe("routeWalkWithComparison", () => {
           u: "n1",
           v: "n2",
           len: 100,
+          name: "Cliff St",
           gFwd: 12,
           maxG: 12,
           climbFwd: 12,
@@ -193,7 +213,46 @@ describe("routeWalkWithComparison", () => {
     );
     expect(unroutable.recommended.status).toBe("UNROUTABLE_UNDER_PRESET");
     expect(unroutable.shortest.status).toBe("OK");
-    expect(unroutable.comparison).toBeNull();
+    expect(unroutable.comparison).not.toBeNull();
+    if (unroutable.comparison && unroutable.comparison.status === "unroutable_reference") {
+      expect(unroutable.comparison.presetGradeLimitPct).toBe(8.33);
+      expect(unroutable.comparison.minRequiredGradePct).toBe(12);
+      expect(unroutable.comparison.blockingWarnings).toEqual([
+        "Grade 12.0% on Cliff St exceeds manual limit (8.33%)",
+      ]);
+      expect(unroutable.comparison.headline).toMatch(/No Recommended Route/i);
+      expect(unroutable.comparison.headline).toMatch(/8\.33%/);
+      expect(unroutable.comparison.headline).toMatch(/12(\.0)?%/);
+      expect(unroutable.comparison.headline).toMatch(/reference only/i);
+      expect(unroutable.comparison.shortestIssues).toHaveLength(1);
+      expect(unroutable.comparison.shortestIssues[0]).toMatchObject({
+        code: "OVER_GRADE_LIMIT",
+        severity: "critical",
+        segmentCount: 1,
+        peakGradePct: 12,
+        affectedDistanceM: 100,
+        streetNames: ["Cliff St"],
+      });
+      expect(unroutable.comparison.shortestIssues[0].location.lat).toBeCloseTo(43.6515, 5);
+      expect(unroutable.comparison.shortestIssues[0].location.lng).toBeCloseTo(-79.395, 5);
+      expect(unroutable.comparison.shortestIssues[0].summary).toMatch(/Cliff St/);
+      expect(unroutable.comparison.shortestHighlights).toEqual([
+        {
+          edgeId: "e_only_steep",
+          streetName: "Cliff St",
+          points: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+          midpoint: { lat: 43.6515, lng: -79.395 },
+          gradePct: 12,
+          lengthM: 100,
+          issueCodes: ["OVER_GRADE_LIMIT"],
+        },
+      ]);
+    } else {
+      expect.unreachable("Expected unroutable_reference comparison");
+    }
   });
 
   it("handles zero-segment trivial paths as identical routes without errors", async () => {
@@ -349,9 +408,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(res.comparison).not.toBeNull();
-    if (res.comparison) {
-      expect(res.comparison.status).toBe("comparable");
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
       expect(res.comparison.isSameRoute).toBe(false);
       expect(res.comparison.deltas.distanceM).toBeCloseTo(50, 5);
       expect(res.comparison.deltas.durationSec).toBeCloseTo(250 - (400 + 100 / 1.05), 3);
@@ -484,8 +542,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(res.comparison).not.toBeNull();
-    if (res.comparison) {
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
       expect(res.comparison.isSameRoute).toBe(false);
       expect(res.comparison.avoidedReasons).toHaveLength(1);
       const reason = res.comparison.avoidedReasons[0];
@@ -608,8 +666,8 @@ describe("routeWalkWithComparison", () => {
       destination,
       preset: "manual",
     });
-    expect(manualRes.comparison).not.toBeNull();
-    if (manualRes.comparison) {
+    expect(manualRes.comparison?.status).toBe("comparable");
+    if (manualRes.comparison?.status === "comparable") {
       expect(manualRes.comparison.isSameRoute).toBe(false);
       // Peak Grade 15% > 8.33% must NOT trigger OVER_GRADE_LIMIT when average Grade is 7% <= 8.33%
       expect(manualRes.comparison.avoidedReasons).toEqual([]);
@@ -621,8 +679,8 @@ describe("routeWalkWithComparison", () => {
       destination,
       preset: "mobility_aid",
     });
-    expect(mobilityAidRes.comparison).not.toBeNull();
-    if (mobilityAidRes.comparison) {
+    expect(mobilityAidRes.comparison?.status).toBe("comparable");
+    if (mobilityAidRes.comparison?.status === "comparable") {
       expect(mobilityAidRes.comparison.isSameRoute).toBe(false);
       expect(mobilityAidRes.comparison.avoidedReasons).toHaveLength(1);
       expect(mobilityAidRes.comparison.avoidedReasons[0]).toMatchObject({
@@ -647,8 +705,8 @@ describe("routeWalkWithComparison", () => {
       destination: origin,
       preset: "mobility_aid",
     });
-    expect(downhillAidRes.comparison).not.toBeNull();
-    if (downhillAidRes.comparison) {
+    expect(downhillAidRes.comparison?.status).toBe("comparable");
+    if (downhillAidRes.comparison?.status === "comparable") {
       expect(downhillAidRes.comparison.avoidedReasons[0]).toMatchObject({
         code: "OVER_GRADE_LIMIT",
         severity: "critical",
@@ -728,8 +786,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(res.comparison).not.toBeNull();
-    if (res.comparison) {
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
       expect(res.comparison.isSameRoute).toBe(false);
       expect(res.comparison.avoidedReasons).toHaveLength(1);
       const reason = res.comparison.avoidedReasons[0];
@@ -838,8 +896,8 @@ describe("routeWalkWithComparison", () => {
       },
     );
 
-    expect(sharedRes.comparison).not.toBeNull();
-    if (sharedRes.comparison) {
+    expect(sharedRes.comparison?.status).toBe("comparable");
+    if (sharedRes.comparison?.status === "comparable") {
       expect(sharedRes.comparison.isSameRoute).toBe(false);
       expect(sharedRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
       expect(sharedRes.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual(["e_steep"]);
@@ -910,8 +968,8 @@ describe("routeWalkWithComparison", () => {
       },
     );
 
-    expect(equalRes.comparison).not.toBeNull();
-    if (equalRes.comparison) {
+    expect(equalRes.comparison?.status).toBe("comparable");
+    if (equalRes.comparison?.status === "comparable") {
       expect(equalRes.comparison.isSameRoute).toBe(false);
       expect(equalRes.comparison.avoidedReasons.map((r) => r.code)).toEqual(["OVER_GRADE_LIMIT"]);
     }
@@ -978,8 +1036,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(warnRes.comparison).not.toBeNull();
-    if (warnRes.comparison) {
+    expect(warnRes.comparison?.status).toBe("comparable");
+    if (warnRes.comparison?.status === "comparable") {
       expect(warnRes.comparison.isSameRoute).toBe(false);
       expect(warnRes.comparison.avoidedReasons).toHaveLength(1);
       const reason = warnRes.comparison.avoidedReasons[0];
@@ -1063,8 +1121,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(critRes.comparison).not.toBeNull();
-    if (critRes.comparison) {
+    expect(critRes.comparison?.status).toBe("comparable");
+    if (critRes.comparison?.status === "comparable") {
       expect(critRes.comparison.avoidedReasons).toHaveLength(1);
       expect(critRes.comparison.avoidedReasons[0]).toMatchObject({
         code: "STEEP_DOWNHILL",
@@ -1138,8 +1196,8 @@ describe("routeWalkWithComparison", () => {
       },
     );
 
-    expect(aidCritRes.comparison).not.toBeNull();
-    if (aidCritRes.comparison) {
+    expect(aidCritRes.comparison?.status).toBe("comparable");
+    if (aidCritRes.comparison?.status === "comparable") {
       expect(aidCritRes.comparison.avoidedReasons).toHaveLength(1);
       expect(aidCritRes.comparison.avoidedReasons[0]).toMatchObject({
         code: "STEEP_DOWNHILL",
@@ -1225,8 +1283,8 @@ describe("routeWalkWithComparison", () => {
     if (noSwRes.shortest.status === "OK") {
       expect(noSwRes.shortest.segments[0].flags.laneway).toBe(false);
     }
-    expect(noSwRes.comparison).not.toBeNull();
-    if (noSwRes.comparison) {
+    expect(noSwRes.comparison?.status).toBe("comparable");
+    if (noSwRes.comparison?.status === "comparable") {
       expect(noSwRes.comparison.isSameRoute).toBe(false);
       expect(noSwRes.comparison.avoidedReasons).toHaveLength(1);
       const reason = noSwRes.comparison.avoidedReasons[0];
@@ -1315,8 +1373,8 @@ describe("routeWalkWithComparison", () => {
     if (lanewayRes.shortest.status === "OK") {
       expect(lanewayRes.shortest.segments[0].flags.laneway).toBe(true);
     }
-    expect(lanewayRes.comparison).not.toBeNull();
-    if (lanewayRes.comparison) {
+    expect(lanewayRes.comparison?.status).toBe("comparable");
+    if (lanewayRes.comparison?.status === "comparable") {
       expect(lanewayRes.comparison.isSameRoute).toBe(false);
       expect(lanewayRes.comparison.avoidedReasons.some((r) => r.code === "NO_SIDEWALK")).toBe(
         false,
@@ -1424,8 +1482,8 @@ describe("routeWalkWithComparison", () => {
       preset: "manual",
     });
 
-    expect(res.comparison).not.toBeNull();
-    if (res.comparison) {
+    expect(res.comparison?.status).toBe("comparable");
+    if (res.comparison?.status === "comparable") {
       expect(res.comparison.avoidedReasons.map((r) => [r.code, r.severity])).toEqual([
         ["OVER_GRADE_LIMIT", "critical"],
         ["STAIR_SUSPECTED", "critical"],
@@ -1513,8 +1571,8 @@ describe("routeWalkWithComparison", () => {
     };
 
     const equalComp = compareWalkRoutes(rec, shortestEqual, "manual");
-    expect(equalComp).not.toBeNull();
-    if (equalComp) {
+    expect(equalComp?.status).toBe("comparable");
+    if (equalComp?.status === "comparable") {
       expect(equalComp.isSameRoute).toBe(false);
       // Equal -6% downhill and equal 100m no-sidewalk -> neither STEEP_DOWNHILL nor NO_SIDEWALK attributed
       expect(equalComp.avoidedReasons).toEqual([]);
@@ -1526,9 +1584,256 @@ describe("routeWalkWithComparison", () => {
       segments: [{ ...rec.segments[0], sidewalk: "both" }],
     };
     const swComp = compareWalkRoutes(recWithSidewalk, shortestEqual, "manual");
-    expect(swComp).not.toBeNull();
-    if (swComp) {
+    expect(swComp?.status).toBe("comparable");
+    if (swComp?.status === "comparable") {
       expect(swComp.avoidedReasons.map((r) => r.code)).toEqual(["NO_SIDEWALK"]);
+    }
+  });
+
+  it("analyzes multi-hazard Shortest Route issues and highlights for UNROUTABLE_UNDER_PRESET across Mobility Presets", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n0: { lat: 43.65, lng: -79.395, z: 100 },
+        n1: { lat: 43.6508, lng: -79.395, z: 108 },
+        n2: { lat: 43.6516, lng: -79.395, z: 99.9 },
+        n3: { lat: 43.652, lng: -79.395, z: 99.9 },
+        n4: { lat: 43.6526, lng: -79.395, z: 96.05 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_hill_up",
+          u: "n0",
+          v: "n1",
+          len: 80,
+          name: "Spadina Rise",
+          gFwd: 10,
+          maxG: 10,
+          climbFwd: 8,
+          stairs: true,
+          sw: "none",
+          laneway: false,
+          pts: [
+            [43.65, -79.395],
+            [43.6508, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_down_steep",
+          u: "n1",
+          v: "n2",
+          len: 90,
+          name: "Bathurst Drop",
+          gFwd: -9,
+          maxG: 9,
+          climbRev: 8.1,
+          sw: "both",
+          pts: [
+            [43.6508, -79.395],
+            [43.6516, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_lane_nosw",
+          u: "n2",
+          v: "n3",
+          len: 50,
+          name: "Service Alley",
+          gFwd: 0,
+          sw: "none",
+          laneway: true,
+          pts: [
+            [43.6516, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_flat_nosw",
+          u: "n3",
+          v: "n4",
+          len: 70,
+          name: "Front Path",
+          gFwd: -5.5,
+          maxG: 5.5,
+          climbRev: 3.85,
+          sw: "none",
+          laneway: false,
+          pts: [
+            [43.652, -79.395],
+            [43.6526, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const { source } = createFixtureSource({ r0_c0: tile });
+    const origin = { lat: 43.65, lng: -79.395 };
+    const destination = { lat: 43.6526, lng: -79.395 };
+
+    // Under manual (8.33% Grade Limit): unroutable_reference with all 4 blocking issues
+    const manualRes = await routeWalkWithComparison(source, {
+      origin,
+      destination,
+      preset: "manual",
+    });
+
+    expect(manualRes.recommended.status).toBe("UNROUTABLE_UNDER_PRESET");
+    expect(manualRes.shortest.status).toBe("OK");
+    expect(manualRes.comparison?.status).toBe("unroutable_reference");
+    if (manualRes.comparison?.status === "unroutable_reference") {
+      expect(manualRes.comparison.presetGradeLimitPct).toBe(8.33);
+      expect(manualRes.comparison.minRequiredGradePct).toBe(10);
+      expect(manualRes.comparison.blockingWarnings).toHaveLength(2);
+      expect(manualRes.comparison.headline).toMatch(/No Recommended Route/i);
+      expect(manualRes.comparison.headline).toMatch(/manual/i);
+      expect(manualRes.comparison.headline).toMatch(/8\.33%/);
+      expect(manualRes.comparison.headline).toMatch(/10(\.0)?%/);
+      expect(manualRes.comparison.headline).toMatch(/reference only/i);
+
+      expect(manualRes.comparison.shortestIssues.map((r) => [r.code, r.severity])).toEqual([
+        ["OVER_GRADE_LIMIT", "critical"],
+        ["STAIR_SUSPECTED", "critical"],
+        ["STEEP_DOWNHILL", "critical"],
+        ["NO_SIDEWALK", "warn"],
+      ]);
+
+      const [overGrade, stairs, downhill, noSw] = manualRes.comparison.shortestIssues;
+      expect(overGrade).toMatchObject({
+        code: "OVER_GRADE_LIMIT",
+        severity: "critical",
+        segmentCount: 2,
+        peakGradePct: 10,
+        affectedDistanceM: 170,
+        streetNames: ["Spadina Rise", "Bathurst Drop"],
+      });
+      expect(overGrade.location.lat).toBeCloseTo(43.6504, 5);
+
+      expect(stairs).toMatchObject({
+        code: "STAIR_SUSPECTED",
+        severity: "critical",
+        segmentCount: 1,
+        streetNames: ["Spadina Rise"],
+      });
+      expect(stairs.summary).toMatch(/suspected/i);
+      expect(stairs.summary).toMatch(/unverified/i);
+      expect(stairs.summary).not.toMatch(/additional/i);
+
+      expect(downhill).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "critical",
+        segmentCount: 2,
+        peakGradePct: 9,
+        streetNames: ["Bathurst Drop", "Front Path"],
+      });
+      expect(downhill.location.lat).toBeCloseTo(43.6512, 5);
+
+      expect(noSw).toMatchObject({
+        code: "NO_SIDEWALK",
+        severity: "warn",
+        segmentCount: 2,
+        affectedDistanceM: 150,
+        streetNames: ["Spadina Rise", "Front Path"],
+      });
+      expect(noSw.location.lat).toBeCloseTo(43.6504, 5);
+
+      expect(manualRes.comparison.shortestHighlights.map((h) => h.edgeId)).toEqual([
+        "e_hill_up",
+        "e_down_steep",
+        "e_flat_nosw",
+      ]);
+      expect(manualRes.comparison.shortestHighlights[0].issueCodes).toEqual([
+        "OVER_GRADE_LIMIT",
+        "STAIR_SUSPECTED",
+        "NO_SIDEWALK",
+      ]);
+      expect(manualRes.comparison.shortestHighlights[1].issueCodes).toEqual([
+        "OVER_GRADE_LIMIT",
+        "STEEP_DOWNHILL",
+      ]);
+      expect(manualRes.comparison.shortestHighlights[2].issueCodes).toEqual([
+        "STEEP_DOWNHILL",
+        "NO_SIDEWALK",
+      ]);
+    }
+
+    // Under power (12.5% Grade Limit): same corridor IS routable -> comparable
+    const powerRes = await routeWalkWithComparison(source, {
+      origin,
+      destination,
+      preset: "power",
+    });
+    expect(powerRes.recommended.status).toBe("OK");
+    expect(powerRes.comparison?.status).toBe("comparable");
+    if (powerRes.comparison?.status === "comparable") {
+      expect(powerRes.comparison.isSameRoute).toBe(true);
+    }
+  });
+
+  it("reports warn-level STEEP_DOWNHILL and unnamed segment handling in unroutable_reference under power preset", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n0: { lat: 43.65, lng: -79.395, z: 100 },
+        n1: { lat: 43.6509, lng: -79.395, z: 114 },
+        n2: { lat: 43.6518, lng: -79.395, z: 107 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_up_14",
+          u: "n0",
+          v: "n1",
+          len: 100,
+          name: "",
+          gFwd: 14,
+          maxG: 14,
+          climbFwd: 14,
+          pts: [
+            [43.65, -79.395],
+            [43.6509, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_down_7",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          name: "Valley Dip",
+          gFwd: -7,
+          maxG: 7,
+          climbRev: 7,
+          pts: [
+            [43.6509, -79.395],
+            [43.6518, -79.395],
+          ],
+        }),
+      ],
+    };
+
+    const res = await routeWalkWithComparison(createFixtureSource({ r0_c0: tile }).source, {
+      origin: { lat: 43.65, lng: -79.395 },
+      destination: { lat: 43.6518, lng: -79.395 },
+      preset: "power",
+    });
+
+    expect(res.recommended.status).toBe("UNROUTABLE_UNDER_PRESET");
+    expect(res.shortest.status).toBe("OK");
+    expect(res.comparison?.status).toBe("unroutable_reference");
+    if (res.comparison?.status === "unroutable_reference") {
+      expect(res.comparison.presetGradeLimitPct).toBe(12.5);
+      expect(res.comparison.minRequiredGradePct).toBe(14);
+      expect(res.comparison.shortestIssues.map((i) => [i.code, i.severity])).toEqual([
+        ["OVER_GRADE_LIMIT", "critical"],
+        ["STEEP_DOWNHILL", "warn"],
+      ]);
+      expect(res.comparison.shortestIssues[0].streetNames).toEqual(["unnamed segment"]);
+      expect(res.comparison.shortestIssues[1]).toMatchObject({
+        code: "STEEP_DOWNHILL",
+        severity: "warn",
+        peakGradePct: 7,
+        streetNames: ["Valley Dip"],
+      });
+      expect(res.comparison.headline).toMatch(/No Recommended Route/i);
+      expect(res.comparison.headline).toMatch(/reference only/i);
     }
   });
 });
