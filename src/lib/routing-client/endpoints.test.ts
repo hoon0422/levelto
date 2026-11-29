@@ -3,6 +3,8 @@ import {
   blankEndpoint,
   buildEndpoints,
   isBlank,
+  moveStop,
+  nearestRow,
   stopRows,
   swapEndpoints,
   withStops,
@@ -67,5 +69,41 @@ describe("stops", () => {
   it("tells an empty row from a chosen place", () => {
     expect(isBlank(blankEndpoint(DEFAULT_ORIGIN.location))).toBe(true);
     expect(isBlank(at("A"))).toBe(false);
+  });
+});
+
+describe("moveStop", () => {
+  const rows = ["A", "B", "C", "D"];
+  it("moves a row down and up, the others keep their order", () => {
+    expect(moveStop(rows, 0, 2)).toEqual(["B", "C", "A", "D"]);
+    expect(moveStop(rows, 3, 1)).toEqual(["A", "D", "B", "C"]);
+    expect(moveStop(rows, 1, 2)).toEqual(["A", "C", "B", "D"]);
+  });
+  it("can make a stop the destination and the destination a stop", () => {
+    expect(moveStop(rows, 0, 3).at(-1)).toBe("A");
+    expect(moveStop(rows, 3, 0)[0]).toBe("D");
+  });
+  it("leaves the order alone for the same or an out-of-range position", () => {
+    expect(moveStop(rows, 2, 2)).toBe(rows);
+    expect(moveStop(rows, -1, 2)).toBe(rows);
+    expect(moveStop(rows, 1, 4)).toBe(rows);
+  });
+  it("does not change the rows it is given", () => {
+    const copy = [...rows];
+    moveStop(rows, 0, 3);
+    expect(rows).toEqual(copy);
+  });
+  it("reordering back restores the trip", () => {
+    expect(moveStop(moveStop(rows, 0, 2), 2, 0)).toEqual(rows);
+  });
+});
+
+describe("nearestRow", () => {
+  it("picks the row centre closest to the pointer, clamped at both ends", () => {
+    const centers = [100, 150, 200];
+    expect(nearestRow(centers, 60)).toBe(0);
+    expect(nearestRow(centers, 140)).toBe(1);
+    expect(nearestRow(centers, 176)).toBe(2);
+    expect(nearestRow(centers, 900)).toBe(2);
   });
 });

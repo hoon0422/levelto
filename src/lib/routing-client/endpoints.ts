@@ -54,3 +54,21 @@ export function buildEndpoints(
 export function swapEndpoints({ origin, via, destination }: RouteEndpoints): RouteEndpoints {
   return { origin: destination, via: [...via].reverse(), destination: origin };
 }
+
+/** The rows with the one at `from` moved to position `to`; out-of-range positions leave the order as it is. */
+export function moveStop<T>(rows: T[], from: number, to: number): T[] {
+  const ok = (i: number) => Number.isInteger(i) && i >= 0 && i < rows.length;
+  if (!ok(from) || !ok(to) || from === to) return rows;
+  const next = [...rows];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+/** Index of the row whose vertical centre is nearest to `y` (while dragging a row over the others). */
+export function nearestRow(centers: number[], y: number): number {
+  let best = 0;
+  for (const [i, c] of centers.entries()) {
+    if (Math.abs(c - y) < Math.abs(centers[best] - y)) best = i;
+  }
+  return best;
+}

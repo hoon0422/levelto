@@ -36,6 +36,7 @@ import {
   buildEndpoints,
   isBlank,
   MAX_STOPS,
+  moveStop,
   stopRows,
   swapEndpoints,
   withStops,
@@ -253,6 +254,7 @@ export function AppShell() {
                 onAddStop={() =>
                   rows.length < MAX_STOPS && setStops([...rows, blankEndpoint(origin)])
                 }
+                onReorderStop={(from, to) => setStops(moveStop(rows, from, to))}
                 onRemoveStop={(i) => rows.length > 1 && setStops(rows.filter((_, j) => j !== i))}
                 onSwap={() => {
                   if (!start || hasBlankStop) return;

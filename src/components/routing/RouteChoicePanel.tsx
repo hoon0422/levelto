@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { GripVertical, X } from "lucide-react";
 import {
   isBlank,
   MAX_STOPS,
+  moveStop,
+  nearestRow,
   stopRows,
   type RouteEndpoint,
   type RouteEndpoints,
@@ -182,7 +184,7 @@ export function EndpointField({
             pick(places[active]);
           }
         }}
-        className={`w-full rounded-lg border border-[#d0d5dd] bg-white py-[9px] pl-[13px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-10" : "pr-[13px]"} ${focus}`}
+        className={`w-full rounded-lg border border-[#d0d5dd] bg-white py-[9px] pl-[13px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-[72px]" : "pr-[13px]"} ${focus}`}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {status}
@@ -237,6 +239,7 @@ function Fields({
   onStopChange,
   onAddStop,
   onRemoveStop,
+  onReorderStop,
   onSwap,
 }: {
   origin: RouteEndpoint;
@@ -246,6 +249,7 @@ function Fields({
   onStopChange: (index: number, e: RouteEndpoint) => void;
   onAddStop: () => void;
   onRemoveStop: (index: number) => void;
+  onReorderStop: (from: number, to: number) => void;
   onSwap: () => void;
 }) {
   // Where focus goes after the rows change: a new row gets it so you can type at once; after a removal it
@@ -255,9 +259,21 @@ function Fields({
   useEffect(() => {
     if (pendingFocus.current) document.getElementById(pendingFocus.current)?.focus();
     pendingFocus.current = null;
-  }, [stops.length]);
+  }, [stops]);
+  // A row being dragged by its grip: where it started and where it would land. The rows show that order
+  // while the pointer is down; the trip changes (and routes again) only when it is let go.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const rowEls = useRef<(HTMLDivElement | null)[]>([]);
+  const shown = drag ? moveStop(stops, drag.from, drag.to) : stops;
   const last = stops.length - 1;
   const labelOf = (i: number) => (i === last ? "Destination" : `Stop ${i + 1}`);
+  const reorder = (from: number, to: number) => {
+    if (from === to) return;
+    const name = stops[from].name || labelOf(from);
+    pendingFocus.current = `route-handle-${to}`;
+    setAnnouncement(`${name} moved to position ${to + 1} of ${stops.length}.`);
+    onReorderStop(from, to);
+  };
   return (
     <div className="relative flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
       <div className="flex items-center gap-4">
@@ -273,8 +289,19 @@ function Fields({
               onPick={onStartChange}
             />
           </div>
-          {stops.map((stop, i) => (
-            <div key={i} className="relative flex items-center gap-4">
+          {stops.length > 1 && (
+            <span id="route-reorder-help" className="sr-only">
+              Drag the grip to reorder, or press Arrow Up or Arrow Down.
+            </span>
+          )}
+          {shown.map((stop, i) => (
+            <div
+              key={i}
+              ref={(el) => {
+                rowEls.current[i] = el;
+              }}
+              className={`relative flex items-center gap-4 rounded-lg ${drag?.to === i ? "bg-[#eff4ff] shadow-[0_0_0_4px_#eff4ff]" : ""}`}
+            >
               {/* connector in the 8px gap above this row, centred on it (Figma: 3 x 19 dots between the rows) */}
               <span aria-hidden className="absolute top-[-13.5px] left-[8.5px] h-[19px] w-[3px]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -290,6 +317,43 @@ function Fields({
                 padEnd={stops.length > 1}
                 onPick={(e) => onStopChange(i, e)}
               />
+              {stops.length > 1 && (
+                <button
+                  type="button"
+                  id={`route-handle-${i}`}
+                  aria-label={`Reorder ${labelOf(i).toLowerCase()}${stop.name ? `, ${stop.name}` : ""}`}
+                  aria-describedby="route-reorder-help"
+                  title="Drag to reorder"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    setDrag({ from: i, to: i });
+                  }}
+                  onPointerMove={(e) => {
+                    if (!drag) return;
+                    const centers = rowEls.current
+                      .slice(0, stops.length)
+                      .map((el) => (el ? el.getBoundingClientRect().top + el.offsetHeight / 2 : 0));
+                    const to = nearestRow(centers, e.clientY);
+                    if (to !== drag.to) setDrag({ from: drag.from, to });
+                  }}
+                  onPointerUp={() => {
+                    if (drag) reorder(drag.from, drag.to);
+                    setDrag(null);
+                  }}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape" && drag) setDrag(null);
+                    const step = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    if (i + step >= 0 && i + step < stops.length) reorder(i, i + step);
+                  }}
+                  className={`absolute top-1/2 right-9 flex size-7 -translate-y-1/2 touch-none items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${drag ? "cursor-grabbing" : "cursor-grab"} ${focus}`}
+                >
+                  <GripVertical aria-hidden size={16} />
+                </button>
+              )}
               {stops.length > 1 && (
                 <button
                   type="button"
@@ -515,6 +579,7 @@ export function RouteChoicePanel({
   onStopChange,
   onAddStop,
   onRemoveStop,
+  onReorderStop,
   onSwap,
   onClose,
 }: {
@@ -531,6 +596,8 @@ export function RouteChoicePanel({
   onStopChange: (index: number, e: RouteEndpoint) => void;
   onAddStop: () => void;
   onRemoveStop: (index: number) => void;
+  /** Moves the stop row at `from` to position `to`; the last row is the destination. */
+  onReorderStop: (from: number, to: number) => void;
   onSwap: () => void;
   onClose: () => void;
 }) {
@@ -563,6 +630,7 @@ export function RouteChoicePanel({
         onStopChange={onStopChange}
         onAddStop={onAddStop}
         onRemoveStop={onRemoveStop}
+        onReorderStop={onReorderStop}
         onSwap={onSwap}
       />
 
