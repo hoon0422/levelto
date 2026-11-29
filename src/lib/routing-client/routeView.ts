@@ -60,8 +60,36 @@ export function stepSidewalkLabel(segs: WalkRouteSegment[]): string {
   return "Sidewalk";
 }
 
+export type LegSummary = {
+  from: string;
+  to: string;
+  distanceM: number;
+  durationSec: number;
+  /** "8–12 min", from this leg's own seconds. */
+  time: string;
+  /** "Bay to Balzac's, 8–12 min, 420 m" */
+  text: string;
+};
+
+/**
+ * One summary per leg of a multi-stop route, named after the places (start, stops, destination, in
+ * order). Empty for a route without legs. Each time is a range of its own leg's seconds, so the legs'
+ * ranges need not add up to the total's range.
+ */
+export function legSummaries(r: OkRoute, placeNames: string[]): LegSummary[] {
+  return (r.legs ?? []).map((leg, i) => {
+    const from = placeNames[i] ?? "";
+    const to = placeNames[i + 1] ?? "";
+    const time = rangeLabel(leg.durationSec);
+    const text = `${from} to ${to}, ${time}, ${Math.round(leg.distanceM)} m`;
+    return { from, to, distanceM: leg.distanceM, durationSec: leg.durationSec, time, text };
+  });
+}
+
 export type StepRow = {
   step: WalkStep;
+  /** Which leg the step belongs to (0 for a route without legs). */
+  leg: number;
   /** Signed grade of the steepest segment in the step; null when the step covers no segment. */
   gradePct: number | null;
   segments: WalkRouteSegment[];
@@ -75,12 +103,15 @@ export type StepRow = {
  */
 export function stepRows(r: OkRoute): StepRow[] {
   const rows: StepRow[] = [];
+  let leg = 0;
   let i = 0;
   let covered = 0;
   let stepEnd = 0;
   for (const step of r.steps) {
     if (step.maneuver === "arrive") {
       rows.at(-1)?.notes.push(step.instruction);
+      // An arrive step before the last one closes a leg at a stop.
+      if (step !== r.steps.at(-1)) leg++;
       continue;
     }
     stepEnd += step.distanceM;
@@ -96,7 +127,7 @@ export function stepRows(r: OkRoute): StepRow[] {
     const notes: string[] = [];
     if (segments.some((s) => s.flags.stairsSuspected))
       notes.push("Possible stair · you chose No stairs");
-    rows.push({ step, gradePct: steepest?.gradePct ?? null, segments, notes });
+    rows.push({ step, leg, gradePct: steepest?.gradePct ?? null, segments, notes });
   }
   return rows;
 }

@@ -92,6 +92,17 @@ describe("joinWalkLegs", () => {
     expect(joined.warnings).toEqual([...a.warnings, ...b.warnings]);
   });
 
+  it("keeps each leg's own distance and time, and leaves single routes without legs", async () => {
+    const a = await leg(N.n0, N.n2);
+    const b = await leg(N.n2, N.n4);
+    const joined = joinWalkLegs([a, b], ["Stop"], "manual");
+    expect(joined.legs).toEqual([
+      { distanceM: a.summary.distanceM, durationSec: a.summary.durationSec },
+      { distanceM: b.summary.distanceM, durationSec: b.summary.durationSec },
+    ]);
+    expect(a.legs).toBeUndefined();
+  });
+
   it("makes one continuous elevation profile with no repeated point at the stop", async () => {
     const a = await leg(N.n0, N.n2);
     const b = await leg(N.n2, N.n4);

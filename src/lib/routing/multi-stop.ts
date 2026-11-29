@@ -18,7 +18,8 @@ export function firstFailedLeg(
  * same shape. `stopNames[i]` is the stop between leg i and leg i + 1. Distance, time, climb and descent
  * add up, the elevation profile continues along the whole trip, and the steps are made again over the
  * joined path so turns and 300 m checkpoints follow the same rules as on a single route; each stop
- * adds an "Arrive at <name>" step and the walk after it starts a new step.
+ * adds an "Arrive at <name>" step and the walk after it starts a new step. `legs` keeps each leg's own
+ * distance and time.
  */
 export function joinWalkLegs(
   legs: OkWalkRoute[],
@@ -87,5 +88,6 @@ export function joinWalkLegs(
       waypoints,
     ),
     warnings,
+    legs: legs.map((l) => ({ distanceM: l.summary.distanceM, durationSec: l.summary.durationSec })),
   };
 }

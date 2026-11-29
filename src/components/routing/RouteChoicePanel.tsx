@@ -14,6 +14,7 @@ import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
 import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
+  legSummaries,
   rangeLabel,
   sidewalkLabel,
   stairCount,
@@ -34,6 +35,64 @@ const img = (src: string, size: number) => (
   // eslint-disable-next-line @next/next/no-img-element
   <img src={src} alt="" width={size} height={size} className="shrink-0" />
 );
+
+/** More legs than this are folded behind a "Show legs" button. */
+const LEGS_SHOWN = 3;
+
+/** "Bay → Balzac's": the arrow is for the eye; a screen reader says "to". */
+export function LegTitle({ from, to }: { from: string; to: string }) {
+  return (
+    <>
+      {from}
+      <span aria-hidden> → </span>
+      <span className="sr-only"> to </span>
+      {to}
+    </>
+  );
+}
+
+/** Time and distance of each leg of a multi-stop route, as text. */
+function LegList({ route, placeNames }: { route: OkRoute; placeNames: string[] }) {
+  const [open, setOpen] = useState(false);
+  const legs = legSummaries(route, placeNames);
+  if (legs.length === 0) return null;
+  const folded = legs.length > LEGS_SHOWN;
+  return (
+    <div className="flex flex-col gap-2">
+      {folded && (
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="route-legs"
+          onClick={(e) => {
+            e.stopPropagation();
+            setOpen(!open);
+          }}
+          className={`self-start ${link}`}
+        >
+          {open ? "Hide legs" : "Show legs"}
+        </button>
+      )}
+      <ul
+        id="route-legs"
+        aria-label="Legs"
+        hidden={folded && !open}
+        className="flex flex-col gap-1.5 text-sm leading-5 font-medium text-[#655f5f]"
+      >
+        {legs.map((leg, i) => (
+          <li key={i} className="flex items-start justify-between gap-3">
+            <span className="min-w-px flex-1 break-words">
+              <LegTitle from={leg.from} to={leg.to} />
+            </span>
+            <span className="shrink-0 whitespace-nowrap">
+              {leg.time} · {Math.round(leg.distanceM)} m
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 export type RouteChoice = { id: RouteId; result: OkRoute };
 
@@ -468,6 +527,7 @@ export function RouteChoicePanel({
   onClose: () => void;
 }) {
   const stops = stopRows(endpoints);
+  const placeNames = [endpoints.origin.name, ...stops.map((e) => e.name)];
   const limit = presetLimitPct(preset);
   const routes = state.status === "ready" ? state.routes : [];
   return (
@@ -525,11 +585,7 @@ export function RouteChoicePanel({
       </div>
 
       {state.status !== "ready" && (
-        <RouteMessage
-          state={state}
-          limitPct={limit}
-          placeNames={[endpoints.origin.name, ...stops.map((e) => e.name)]}
-        />
+        <RouteMessage state={state} limitPct={limit} placeNames={placeNames} />
       )}
       <div role="radiogroup" aria-label="Routes">
         {routes.map(({ id, result }) => {
@@ -598,6 +654,7 @@ export function RouteChoicePanel({
                       </p>
                     </div>
                   </div>
+                  <LegList route={result} placeNames={placeNames} />
                   {selected && (
                     <button
                       type="button"
