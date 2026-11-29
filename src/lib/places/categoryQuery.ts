@@ -4,6 +4,14 @@ import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 const CATEGORY_WORDS: { category: PlaceCategory; label: string; words: string[] }[] = [
   { category: "cafe", label: "Cafés", words: ["cafe", "cafes", "coffee"] },
   { category: "restaurant", label: "Restaurants", words: ["restaurant", "restaurants", "food"] },
+  { category: "pharmacy", label: "Pharmacies", words: ["pharmacy", "pharmacies", "drugstore"] },
+  { category: "library", label: "Libraries", words: ["library", "libraries"] },
+  {
+    category: "washroom",
+    label: "Washrooms",
+    words: ["washroom", "washrooms", "restroom", "restrooms", "toilet", "toilets"],
+  },
+  { category: "transit", label: "Transit", words: ["transit", "subway", "bus", "station"] },
 ];
 
 // What may follow the category word and still mean "close to me".
