@@ -32,7 +32,7 @@ from levelto_pipeline.graph.geometry import (
 )
 from levelto_pipeline.graph.overrides import OverrideRule, apply_overrides
 from levelto_pipeline.graph.sanity import generate_sanity_report
-from levelto_pipeline.graph.stairs import build_stairs_index
+from levelto_pipeline.graph.stairs import StairsMatch, build_stairs_index
 from levelto_pipeline.graph.topology import build_topology
 from levelto_pipeline.models import (
     BBox,
@@ -80,7 +80,7 @@ def build_tiles(
     bridge_index = build_bridge_index(bundle.osm_bridges)
     aps_px_set = build_aps_px_set(bundle.traffic_signals)
     centreline_index = build_centreline_index(bundle.centreline_segments)
-    stairs_index = build_stairs_index(bundle.osm_steps)
+    stairs_index = build_stairs_index(bundle.osm_steps, bundle.osm_subway_entrances)
     cluster_nodes, working_segments = build_topology(filtered_inputs, bridge_index=bridge_index)
 
     node_ids = list(cluster_nodes.keys())
@@ -193,6 +193,7 @@ def build_tiles(
         node_z_map[nid] = interpolate_bridge_z(bridge, z_s, z_e, (node.lat, node.lng))
 
     graph_edges: list[GraphEdge] = []
+    stair_match_by_edge: dict[str, StairsMatch] = {}
     for seg, (sample_pts, distances), (start, end), initial in zip(
         working_segments, seg_samples, seg_slices, initial_metrics, strict=True
     ):
@@ -232,7 +233,17 @@ def build_tiles(
         seg_px = parse_px_int(seg.px)
         is_aps = seg.sw == "crosswalk" and seg_px is not None and seg_px in aps_px_set
         street_name = centreline_index.match_street_name(seg.line_mtm, seg.sw)
-        has_stairs = stairs_index.matches(seg.line_mtm)
+        stair_match = stairs_index.match(
+            seg.line_mtm,
+            sw=seg.sw,
+            road_type=seg.road_type,
+            g_fwd=g_fwd,
+            max_g=max_g,
+            is_bridge=eff_bid is not None,
+        )
+        has_stairs = stair_match is not None
+        if stair_match is not None:
+            stair_match_by_edge[seg.edge_id] = stair_match
 
         graph_edges.append(
             GraphEdge(
@@ -269,6 +280,7 @@ def build_tiles(
         bridge_index=bridge_index,
         pre_bridge_by_edge=pre_bridge_by_edge,
         partial_bridge_by_edge=partial_bridge_by_edge,
+        stair_match_by_edge=stair_match_by_edge,
         override_audits=override_audits,
         bridge_overridden_ids=bridge_overridden_ids,
     )

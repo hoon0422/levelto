@@ -263,6 +263,7 @@ def _build_overpass_query(bboxes: Sequence[BBox]) -> tuple[str, str]:
         bbox_str = f"{exp.min_lat:.6f},{exp.min_lng:.6f},{exp.max_lat:.6f},{exp.max_lng:.6f}"
         clauses.append(f'  way["highway"="steps"]({bbox_str});')
         clauses.append(f'  way["bridge"]["bridge"!="no"]({bbox_str});')
+        clauses.append(f'  node["railway"="subway_entrance"]({bbox_str});')
 
     query = "[out:json][timeout:60];\n(\n" + "\n".join(clauses) + "\n);\nout geom;\n"
     query_hash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:12]
@@ -465,13 +466,25 @@ def _load_traffic_signals(path: Path) -> tuple[RawTrafficSignal, ...]:
     return tuple(signals)
 
 
-def _load_osm_ways(path: Path) -> tuple[tuple[RawOsmWay, ...], tuple[RawOsmWay, ...]]:
+def _load_osm_ways(
+    path: Path,
+) -> tuple[tuple[RawOsmWay, ...], tuple[RawOsmWay, ...], tuple[Coord, ...]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     elements = payload.get("elements", [])
     node_coords: dict[int, Coord] = {}
+    subway_entrances: list[Coord] = []
+    seen_subway_coords: set[Coord] = set()
     for el in elements:
         if el.get("type") == "node" and "lat" in el and "lon" in el:
-            node_coords[int(el["id"])] = (float(el["lat"]), float(el["lon"]))
+            coord = (float(el["lat"]), float(el["lon"]))
+            node_coords[int(el["id"])] = coord
+            tags = el.get("tags") or {}
+            if (
+                str(tags.get("railway") or "").strip().lower() == "subway_entrance"
+                and coord not in seen_subway_coords
+            ):
+                seen_subway_coords.add(coord)
+                subway_entrances.append(coord)
 
     steps_ways: list[RawOsmWay] = []
     bridge_ways: list[RawOsmWay] = []
@@ -501,7 +514,7 @@ def _load_osm_ways(path: Path) -> tuple[tuple[RawOsmWay, ...], tuple[RawOsmWay, 
             seen_bridges.add(oid)
             bridge_ways.append(RawOsmWay(osm_id=oid, coords=coords, tags=tags))
 
-    return tuple(steps_ways), tuple(bridge_ways)
+    return tuple(steps_ways), tuple(bridge_ways), tuple(subway_entrances)
 
 
 def load_raw_bundle(paths: RawSourcePaths, bboxes: Sequence[BBox]) -> RawDatasetBundle:
@@ -567,7 +580,7 @@ def load_raw_bundle(paths: RawSourcePaths, bboxes: Sequence[BBox]) -> RawDataset
             centreline_segments.append(RawCentrelineSegment(linear_name_full=name, coords=coords))
 
     signals = _load_traffic_signals(paths.traffic_signals)
-    osm_steps, osm_bridges = _load_osm_ways(paths.osm_json)
+    osm_steps, osm_bridges, osm_subway_entrances = _load_osm_ways(paths.osm_json)
 
     return RawDatasetBundle(
         pedestrian_segments=tuple(ped_segments),
@@ -575,5 +588,6 @@ def load_raw_bundle(paths: RawSourcePaths, bboxes: Sequence[BBox]) -> RawDataset
         traffic_signals=signals,
         osm_steps=osm_steps,
         osm_bridges=osm_bridges,
+        osm_subway_entrances=osm_subway_entrances,
         source_updated=paths.source_updated,
     )

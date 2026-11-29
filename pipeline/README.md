@@ -1,6 +1,6 @@
 # LevelTO Geospatial Pipeline
 
-Offline Python preprocessing pipeline managed with `uv`. Builds static 2km x 2km (`0.018° x 0.025°`) pedestrian graph JSON tiles, `index.json`, and a 6-category read-only Sanity Check report from Open Toronto, OSM Overpass, and NRCan HRDEM 1m DTM COG sources.
+Offline Python preprocessing pipeline managed with `uv`. Builds static 2km x 2km (`0.018° x 0.025°`) pedestrian graph JSON tiles, `index.json`, and a 7-category read-only Sanity Check report from Open Toronto, OSM Overpass, and NRCan HRDEM 1m DTM COG sources.
 
 ## Setup
 
@@ -42,7 +42,7 @@ uv run --directory pipeline python scripts/upload_tiles.py
 
 - Open Toronto Pedestrian Network (87,105 edges) & Toronto Centreline
 - NRCan HRDEM `hrdem-mosaic-1m` DTM COG (partial windowed reads in `EPSG:3979`)
-- OpenStreetMap Overpass `highway=steps` (indoor/underground filtered) & `bridge=*` (with mirror failover and `raw/osm/` cache)
+- OpenStreetMap Overpass `highway=steps` (indoor/underground & `railway=subway_entrance` filtered; 1m+ asymmetric stairs matching) & `bridge=*` (with mirror failover and `raw/osm/` cache)
 - Open Toronto Traffic Signals Tabular (APS `PX` integer join)
 - Open Toronto TTC Routes and Schedules GTFS (`stops.txt` `wheelchair_boarding`)
 - Open Toronto Park Washroom Facilities + CREM Public Washrooms

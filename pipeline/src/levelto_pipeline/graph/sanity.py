@@ -1,4 +1,4 @@
-"""High-recall read-only Sanity Check report across 6 structural QA categories."""
+"""High-recall read-only Sanity Check report across 7 structural QA categories."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import Any
 from levelto_pipeline.graph.bridges import BridgeIndex, PreBridgeMetrics
 from levelto_pipeline.graph.geometry import from_mtm10
 from levelto_pipeline.graph.overrides import OverrideAuditEntry
+from levelto_pipeline.graph.stairs import STREET_ROAD_TYPES, StairsMatch
 from levelto_pipeline.graph.topology import WorkingSegment
 from levelto_pipeline.models import GraphEdge, SidewalkType
 
@@ -21,6 +22,10 @@ NEAR_BRIDGE_SEARCH_M = 25.0
 NEAR_BRIDGE_AVG_GRADE_PCT = 6.0
 NEAR_BRIDGE_PEAK_GRADE_PCT = 12.0
 ABUTMENT_NEIGHBOR_GRADE_PCT = 8.33
+STAIRS_FLAT_AVG_GRADE_PCT = 3.0
+STAIRS_FLAT_MAX_GRADE_PCT = 5.0
+STAIRS_LOW_OVERLAP_MIN_LEN_M = 40.0
+STAIRS_LOW_OVERLAP_MAX_RATIO = 0.25
 
 
 @dataclass(frozen=True)
@@ -52,6 +57,11 @@ class SanityCheckEntry:
     nearest_bridge_dist_m: float | None = None
     bridge_span_m: float | None = None
     bridge_override: bool = False
+    road_type: str | None = None
+    matched_stair_osm_id: str | None = None
+    stair_overlap_m: float | None = None
+    stair_len_m: float | None = None
+    stair_distance_m: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -93,12 +103,22 @@ class SanityCheckEntry:
             payload["nearestBridgeDistM"] = round(self.nearest_bridge_dist_m, 2)
         if self.bridge_span_m is not None:
             payload["bridgeSpanM"] = round(self.bridge_span_m, 2)
+        if self.road_type is not None:
+            payload["roadType"] = self.road_type
+        if self.matched_stair_osm_id is not None:
+            payload["matchedStairOsmId"] = self.matched_stair_osm_id
+        if self.stair_overlap_m is not None:
+            payload["stairOverlapM"] = round(self.stair_overlap_m, 2)
+        if self.stair_len_m is not None:
+            payload["stairLenM"] = round(self.stair_len_m, 2)
+        if self.stair_distance_m is not None:
+            payload["stairDistanceM"] = round(self.stair_distance_m, 2)
         return payload
 
 
 @dataclass(frozen=True)
 class SanityCheckReport:
-    """Six-category high-recall QA audit generated alongside built tiles."""
+    """Seven-category high-recall QA audit generated alongside built tiles."""
 
     total_nodes: int
     total_edges: int
@@ -108,6 +128,7 @@ class SanityCheckReport:
     unmatched_near_bridge_steep: tuple[SanityCheckEntry, ...]
     bridge_abutment_steep_neighbors: tuple[SanityCheckEntry, ...]
     override_audit: tuple[OverrideAuditEntry, ...]
+    stairs_audit: tuple[SanityCheckEntry, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -121,6 +142,7 @@ class SanityCheckReport:
                 "bridgeAbutmentSteepNeighbors": len(self.bridge_abutment_steep_neighbors),
                 "overridesTotal": len(self.override_audit),
                 "overridesStale": sum(1 for a in self.override_audit if a.stale),
+                "stairsAudit": len(self.stairs_audit),
             },
             "highGradeOutliers": [e.to_dict() for e in self.high_grade_outliers],
             "peakGradeSpikes": [e.to_dict() for e in self.peak_grade_spikes],
@@ -130,6 +152,7 @@ class SanityCheckReport:
                 e.to_dict() for e in self.bridge_abutment_steep_neighbors
             ],
             "overrideAudit": [a.to_dict() for a in self.override_audit],
+            "stairsAudit": [e.to_dict() for e in self.stairs_audit],
         }
 
     def format_summary(self) -> str:
@@ -141,6 +164,7 @@ class SanityCheckReport:
             f"bridgeAudit={len(self.bridge_cluster_audit)}, "
             f"unmatchedNearBridge={len(self.unmatched_near_bridge_steep)}, "
             f"abutmentSteep={len(self.bridge_abutment_steep_neighbors)}, "
+            f"stairsAudit={len(self.stairs_audit)}, "
             f"overrides={len(self.override_audit)} (stale={stale})"
         )
 
@@ -157,6 +181,11 @@ def _make_entry(
     nearest_bridge_dist_m: float | None = None,
     bridge_span_m: float | None = None,
     bridge_override: bool = False,
+    road_type: str | None = None,
+    matched_stair_osm_id: str | None = None,
+    stair_overlap_m: float | None = None,
+    stair_len_m: float | None = None,
+    stair_distance_m: float | None = None,
 ) -> SanityCheckEntry:
     mid_pt = seg.line_mtm.interpolate(0.5, normalized=True)
     midpoint = from_mtm10(mid_pt.x, mid_pt.y)
@@ -186,6 +215,11 @@ def _make_entry(
         nearest_bridge_dist_m=nearest_bridge_dist_m,
         bridge_span_m=bridge_span_m,
         bridge_override=bridge_override,
+        road_type=road_type,
+        matched_stair_osm_id=matched_stair_osm_id,
+        stair_overlap_m=stair_overlap_m,
+        stair_len_m=stair_len_m,
+        stair_distance_m=stair_distance_m,
     )
 
 
@@ -198,15 +232,17 @@ def generate_sanity_report(
     bridge_index: BridgeIndex,
     pre_bridge_by_edge: dict[str, PreBridgeMetrics],
     partial_bridge_by_edge: dict[str, str] | None = None,
+    stair_match_by_edge: dict[str, StairsMatch] | None = None,
     override_audits: Sequence[OverrideAuditEntry],
     bridge_overridden_ids: set[str],
 ) -> SanityCheckReport:
-    """Build a read-only 6-category SanityCheckReport without modifying graph data."""
+    """Build a read-only 7-category SanityCheckReport without modifying graph data."""
     high_grade: list[SanityCheckEntry] = []
     peak_spikes: list[SanityCheckEntry] = []
     bridge_audit: list[SanityCheckEntry] = []
     unmatched_near_bridge: list[SanityCheckEntry] = []
     abutment_steep: list[SanityCheckEntry] = []
+    stairs_audit: list[SanityCheckEntry] = []
 
     bridge_endpoints: set[str] = set()
     for seg in working_segments:
@@ -336,6 +372,48 @@ def generate_sanity_report(
                     )
                 )
 
+        # Category 7: Suspicious stairs=True audit (flat, street-class, bridge, low overlap ratio)
+        if edge.stairs:
+            stair_match = stair_match_by_edge.get(edge.id) if stair_match_by_edge else None
+            cat7_reasons: list[str] = []
+            if abs_g < STAIRS_FLAT_AVG_GRADE_PCT and edge.max_g < STAIRS_FLAT_MAX_GRADE_PCT:
+                cat7_reasons.append(
+                    f"flat stairs |gFwd|={abs_g:.2f}% < {STAIRS_FLAT_AVG_GRADE_PCT}% "
+                    f"and maxG={edge.max_g:.2f}% < {STAIRS_FLAT_MAX_GRADE_PCT}%"
+                )
+            if seg.road_type.strip().lower() in STREET_ROAD_TYPES:
+                cat7_reasons.append(f"street-class ({seg.road_type}) marked as stairs")
+            if seg.matched_bridge_id is not None or (
+                partial_bridge_by_edge is not None and edge.id in partial_bridge_by_edge
+            ):
+                cat7_reasons.append("bridge-matched segment marked as stairs")
+            if (
+                edge.len >= STAIRS_LOW_OVERLAP_MIN_LEN_M
+                and stair_match is not None
+                and (stair_match.overlap_m / edge.len) < STAIRS_LOW_OVERLAP_MAX_RATIO
+            ):
+                ov_pct = (stair_match.overlap_m / edge.len) * 100.0
+                cat7_reasons.append(
+                    f"low stair overlap {stair_match.overlap_m:.1f}m / {edge.len:.1f}m "
+                    f"({ov_pct:.1f}% < 25%)"
+                )
+            if cat7_reasons:
+                stairs_audit.append(
+                    _make_entry(
+                        "stairs_audit",
+                        seg,
+                        edge,
+                        node_z_map,
+                        cat7_reasons,
+                        bridge_override=has_override,
+                        road_type=seg.road_type or None,
+                        matched_stair_osm_id=stair_match.osm_id if stair_match else None,
+                        stair_overlap_m=stair_match.overlap_m if stair_match else None,
+                        stair_len_m=stair_match.stair_len_m if stair_match else None,
+                        stair_distance_m=stair_match.distance_m if stair_match else None,
+                    )
+                )
+
     return SanityCheckReport(
         total_nodes=total_nodes,
         total_edges=len(edges),
@@ -345,4 +423,5 @@ def generate_sanity_report(
         unmatched_near_bridge_steep=tuple(unmatched_near_bridge),
         bridge_abutment_steep_neighbors=tuple(abutment_steep),
         override_audit=tuple(override_audits),
+        stairs_audit=tuple(stairs_audit),
     )

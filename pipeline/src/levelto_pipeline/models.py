@@ -155,6 +155,7 @@ class RawDatasetBundle:
     traffic_signals: tuple[RawTrafficSignal, ...] = ()
     osm_steps: tuple[RawOsmWay, ...] = ()
     osm_bridges: tuple[RawOsmWay, ...] = ()
+    osm_subway_entrances: tuple[Coord, ...] = ()
     source_updated: str = "1970-01-01"
 
 

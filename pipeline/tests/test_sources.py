@@ -241,6 +241,13 @@ def test_load_raw_bundle_normalizes_multilinestrings_crs_csv_and_overpass(tmp_pa
                         "tags": {"bridge": "yes"},
                         "nodes": [1, 2],
                     },
+                    {
+                        "type": "node",
+                        "id": 3,
+                        "lat": 43.6705,
+                        "lon": -79.3855,
+                        "tags": {"railway": "subway_entrance", "name": "St. Patrick"},
+                    },
                 ]
             }
         ),
@@ -267,6 +274,7 @@ def test_load_raw_bundle_normalizes_multilinestrings_crs_csv_and_overpass(tmp_pa
     assert len(bundle.osm_steps) == 1
     assert len(bundle.osm_bridges) == 1
     assert bundle.osm_bridges[0].coords == ((43.6700, -79.3860), (43.6700, -79.3850))
+    assert bundle.osm_subway_entrances == ((43.6705, -79.3855),)
 
 
 def test_overpass_raises_when_all_endpoints_fail(tmp_path: Path) -> None:

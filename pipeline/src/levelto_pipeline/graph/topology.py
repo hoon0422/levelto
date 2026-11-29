@@ -52,6 +52,7 @@ class WorkingSegment:
     laneway: bool
     px: int | float | str | None
     matched_bridge_id: str | None = None
+    road_type: str = ""
 
 
 def quantize_coord(lat: float, lng: float) -> tuple[float, float]:
@@ -136,6 +137,7 @@ def _split_segment_with_nodes(
             laneway=seg.laneway,
             px=seg.px,
             matched_bridge_id=seg.matched_bridge_id,
+            road_type=seg.road_type,
         )
         for idx, (piece_coords, piece_mtm, piece_len, u_id, v_id) in enumerate(raw_pieces)
     ]
@@ -212,6 +214,7 @@ def build_topology(
                 laneway=raw_seg.road_type.strip().lower() == "laneway",
                 px=raw_seg.px,
                 matched_bridge_id=matched_bridge_id,
+                road_type=raw_seg.road_type.strip(),
             )
         )
 
@@ -340,6 +343,7 @@ def build_topology(
                 laneway=seg.laneway,
                 px=seg.px,
                 matched_bridge_id=seg.matched_bridge_id,
+                road_type=seg.road_type,
             )
         )
 

@@ -47,8 +47,9 @@
   - 2 m 간격 샘플의 80% 이상이 다리 선 4 m 이내이고 방위 차가 20° 이내인 간선은 샘플 고도를 모두 이 보간값으로 바꾼 뒤 `gFwd`, `maxG`, `climb*`를 다시 계산한다.
   - 간선 양 끝 노드 고도로만 보간하면 안 된다. 다리 중간에 노드가 있으면 그 노드 고도가 계곡 바닥 값이라 경사가 그대로 남는다(프로토타입에서 확인).
 - **계단**:
-  - 실내·지하 계단을 먼저 제외한다. 제외 조건은 `indoor`, `level`이 음수이거나 범위 값, `layer` < 0, `tunnel`, `location=underground|indoor`, `conveying`, `access=private`이다.
-  - 남은 계단 선형에서 8m 이내에 있고 나란히 겹치는 길이가 5m 이상인 간선에 `stairs=true`를 표시한다.
+  - 실내·지하 계단(`indoor`, `level`이 음수이거나 범위 값, `layer` < 0, `tunnel`, `location=underground|indoor`, `conveying`, `access=private`)과 지하철 출입구(`railway=subway_entrance` 노드 3m 이내의 30m 이하 계단)를 제외한다.
+  - 횡단보도(`crosswalk`)는 제외하고, 1.0m 이상의 단거리 실외 계단까지 포착하되 계단 전체 길이 대비 나란한 겹침 비율(`>= 50%`)과 Open Toronto `ROAD_TYPE` 기반 비대칭 버퍼(`Trail`/`Walkway`/`Pathway` 5m, `Laneway` 4m, 차도 보도 3m + 70% 계단 커버리지 + 간선 점유율 `>= 40%` 또는 급경사 확인)·교량 제외 규칙을 결합해 `stairs=true`를 표시한다.
+  - 보정·정합 결과는 Sanity Check 리포트의 `stairsAudit` 카테고리로 함께 감사한다.
 - **APS**: 횡단보도 간선의 `PX`와 신호등 `PX`를 정수로 바꿔 조인한다. `AUDIBLEPEDSIGNAL = 1`이면 `aps=true`다.
 - **도로명**: 20m 이내에 있고 방위가 ±20° 안에서 나란한 Centreline의 `LINEAR_NAME_FULL`을 붙인다. 매칭되지 않으면 `"path"` 또는 `"crosswalk"`로 둔다.
 - **`trail`**: `ROAD_TYPE = Trail`이면 `true`다.

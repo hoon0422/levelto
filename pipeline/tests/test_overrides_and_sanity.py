@@ -275,5 +275,102 @@ def test_sanity_check_detects_all_six_categories_read_only() -> None:
 
     # 6. Stale override audit + read-only graph preservation
     assert report.override_audit[0].stale is True
+    assert "stairsAudit=0" in report.format_summary()
     sawtooth_edge = next(e for e in baseline.tiles["r0_c0"].edges if e.id == "edge_sawtooth")
     assert sawtooth_edge.max_g > 25.0  # read-only report never mutates graph metrics!
+
+
+def test_sanity_check_stairs_audit_flags_flat_street_bridge_and_low_overlap() -> None:
+    bbox = BBox(min_lat=43.660, min_lng=-79.400, max_lat=43.675, max_lng=-79.380)
+    # 1. Flat Pathway >= 40m with 6m stair (cov=100% of stair, but flat + low overlap <25% of edge)
+    flat_stair = RawOsmWay(
+        osm_id="st_flat",
+        coords=((43.665000, -79.390000), (43.665000, -79.389925)),
+        tags={"highway": "steps"},
+    )
+    flat_pathway = RawPedestrianSegment(
+        object_id="seg_flat_pathway",
+        coords=((43.665015, -79.390400), (43.665015, -79.389700)),
+        sidewalk_description="Sidewalk on both sides",
+        road_type="Pathway",
+    )
+    # 2. Steep Local street matched to stairs -> still flagged in stairsAudit as street-class
+    street_stair = RawOsmWay(
+        osm_id="st_street",
+        coords=((43.668000, -79.390050), (43.668000, -79.389900)),
+        tags={"highway": "steps"},
+    )
+    steep_local = RawPedestrianSegment(
+        object_id="seg_steep_local",
+        coords=((43.668003, -79.390120), (43.668003, -79.389880)),
+        sidewalk_description="No sidewalk on either side",
+        road_type="Local",
+    )
+    # 3. Steep Trail matching full staircase -> legitimate trail stairs, NOT flagged in stairsAudit
+    trail_stair = RawOsmWay(
+        osm_id="st_trail",
+        coords=((43.671000, -79.390050), (43.671000, -79.389900)),
+        tags={"highway": "steps"},
+    )
+    steep_trail = RawPedestrianSegment(
+        object_id="seg_steep_trail",
+        coords=((43.671005, -79.390060), (43.671005, -79.389890)),
+        sidewalk_description="Recreational Trail",
+        road_type="Trail",
+    )
+    # 4. Bridge-matched segment overridden to stairs=True -> flagged as bridge + street-class
+    bridge_way = RawOsmWay(
+        osm_id="br_test",
+        coords=((43.673000, -79.390400), (43.673000, -79.389800)),
+        tags={"bridge": "yes"},
+    )
+    bridge_seg = RawPedestrianSegment(
+        object_id="seg_bridge_stairs",
+        coords=((43.673000, -79.390400), (43.673000, -79.389800)),
+        sidewalk_description="Sidewalk on both sides",
+        road_type="Major Arterial",
+    )
+    bridge_rule = OverrideRule(
+        id="force_bridge_stairs",
+        matcher=OverrideMatcher(center_lat=43.673000, center_lng=-79.390100, radius_m=15.0),
+        patch=OverridePatch(stairs=True),
+        reason="Test bridge stair audit",
+        source="Field survey 2026",
+    )
+
+    def elev_fn(lat: float, lng: float) -> float:
+        if abs(lat - 43.668003) < 0.0002 or abs(lat - 43.671005) < 0.0002:
+            return 100.0 + ((-79.389880 - lng) / 0.000240) * 5.0
+        return 100.0
+
+    bundle = RawDatasetBundle(
+        pedestrian_segments=(flat_pathway, steep_local, steep_trail, bridge_seg),
+        osm_steps=(flat_stair, street_stair, trail_stair),
+        osm_bridges=(bridge_way,),
+    )
+    result = build_tiles(
+        bboxes=[bbox],
+        bundle=bundle,
+        elevation_sampler=CallableElevationSampler(elev_fn),
+        build_date="2026-11-28",
+        overrides=(bridge_rule,),
+    )
+
+    assert result.report is not None
+    audit_by_id = {entry.edge_id: entry for entry in result.report.stairs_audit}
+    assert set(audit_by_id.keys()) == {"seg_flat_pathway", "seg_steep_local", "seg_bridge_stairs"}
+    assert "seg_steep_trail" not in audit_by_id
+
+    flat_payload = audit_by_id["seg_flat_pathway"].to_dict()
+    assert flat_payload["roadType"] == "Pathway"
+    assert flat_payload["matchedStairOsmId"] == "st_flat"
+    assert flat_payload["stairOverlapM"] > 5.0
+    assert flat_payload["stairLenM"] > 5.0
+    assert flat_payload["stairDistanceM"] < 3.0
+    assert any("flat stairs" in reason for reason in flat_payload["reasons"])
+    assert any("low stair overlap" in reason for reason in flat_payload["reasons"])
+
+    report_dict = result.report.to_dict()
+    assert report_dict["summary"]["stairsAudit"] == 3
+    assert len(report_dict["stairsAudit"]) == 3
+    assert "stairsAudit=3" in result.report.format_summary()
