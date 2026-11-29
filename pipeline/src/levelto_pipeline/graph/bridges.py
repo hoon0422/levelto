@@ -1,0 +1,180 @@
+"""OSM bridge pre-matching, abutment detection, and linear deck elevation interpolation."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from shapely import STRtree
+from shapely.geometry import LineString, Point
+
+from levelto_pipeline.graph.geometry import (
+    axial_angle_diff_deg,
+    axial_bearing_deg,
+    coords_to_mtm10_linestring,
+    to_mtm10,
+)
+from levelto_pipeline.models import Coord, RawOsmWay
+
+BRIDGE_BUFFER_M = 4.0
+BRIDGE_MIN_FRACTION = 0.80
+BRIDGE_MAX_ANGLE_DIFF_DEG = 20.0
+BRIDGE_SAMPLE_STEP_M = 2.0
+
+
+@dataclass(frozen=True)
+class BridgeFeature:
+    """Normalized OSM bridge centerline in MTM Zone 10 coordinates."""
+
+    osm_id: str
+    name: str
+    line_mtm: LineString
+    length_m: float
+    start_coord: Coord
+    end_coord: Coord
+    start_xy: tuple[float, float]
+    end_xy: tuple[float, float]
+    chord_bearing: float
+
+
+@dataclass(frozen=True)
+class PreBridgeMetrics:
+    """DTM elevation and slope metrics recorded before bridge deck interpolation."""
+
+    g_fwd: float
+    max_g: float
+    climb_fwd: float
+    climb_rev: float
+    z_u: float
+    z_v: float
+
+
+class BridgeIndex:
+    """Spatial index over normalized OSM bridge centerlines."""
+
+    def __init__(self, features: Sequence[BridgeFeature]) -> None:
+        self.features: tuple[BridgeFeature, ...] = tuple(features)
+        self.by_id: dict[str, BridgeFeature] = {f.osm_id: f for f in self.features}
+        self._tree: STRtree | None = (
+            STRtree([f.line_mtm for f in self.features]) if self.features else None
+        )
+
+    def query_near(self, geom_mtm: LineString, radius_m: float) -> list[BridgeFeature]:
+        """Return bridge features within radius_m (MTM10) of geom_mtm."""
+        if self._tree is None:
+            return []
+        idxs = self._tree.query(geom_mtm, predicate="dwithin", distance=radius_m)
+        return [self.features[int(i)] for i in idxs]
+
+
+def build_bridge_index(osm_bridges: Sequence[RawOsmWay]) -> BridgeIndex:
+    """Filter OSM bridge ways and build an MTM10 spatial index."""
+    features: list[BridgeFeature] = []
+    for way in osm_bridges:
+        bridge_tag = way.tags.get("bridge", "").strip().lower()
+        if bridge_tag in {"", "no", "false", "0"}:
+            continue
+        if len(way.coords) < 2:
+            continue
+        line_mtm = coords_to_mtm10_linestring(way.coords)
+        length_m = float(line_mtm.length)
+        if length_m <= 0.01:
+            continue
+        start_xy = (float(line_mtm.coords[0][0]), float(line_mtm.coords[0][1]))
+        end_xy = (float(line_mtm.coords[-1][0]), float(line_mtm.coords[-1][1]))
+        features.append(
+            BridgeFeature(
+                osm_id=way.osm_id,
+                name=way.tags.get("name", "").strip(),
+                line_mtm=line_mtm,
+                length_m=length_m,
+                start_coord=way.coords[0],
+                end_coord=way.coords[-1],
+                start_xy=start_xy,
+                end_xy=end_xy,
+                chord_bearing=axial_bearing_deg(start_xy, end_xy),
+            )
+        )
+    return BridgeIndex(features)
+
+
+def _sample_mtm10_points(line_mtm: LineString, step_m: float = BRIDGE_SAMPLE_STEP_M) -> list[Point]:
+    total = float(line_mtm.length)
+    if total <= 0.0:
+        return [Point(line_mtm.coords[0][:2])]
+    dists = [0.0]
+    d = step_m
+    while d < total - 1e-6:
+        dists.append(d)
+        d += step_m
+    dists.append(total)
+    return [line_mtm.interpolate(dist) for dist in dists]
+
+
+def _local_bridge_bearing(bridge: BridgeFeature, seg_mtm: LineString) -> float:
+    p_u = Point(seg_mtm.coords[0][:2])
+    p_v = Point(seg_mtm.coords[-1][:2])
+    d_u = float(bridge.line_mtm.project(p_u))
+    d_v = float(bridge.line_mtm.project(p_v))
+    if abs(d_v - d_u) <= 0.5:
+        return bridge.chord_bearing
+    q_u = bridge.line_mtm.interpolate(d_u)
+    q_v = bridge.line_mtm.interpolate(d_v)
+    return axial_bearing_deg((q_u.x, q_u.y), (q_v.x, q_v.y))
+
+
+def match_segment_bridge(line_mtm: LineString, bridge_index: BridgeIndex) -> str | None:
+    """Return matching OSM bridge osm_id iff >= 80% of 2m samples <= 4m and angle <= 20 deg."""
+    if not bridge_index.features or line_mtm.length <= 0.01:
+        return None
+    candidates = bridge_index.query_near(line_mtm, BRIDGE_BUFFER_M)
+    if not candidates:
+        return None
+
+    sample_pts = _sample_mtm10_points(line_mtm, BRIDGE_SAMPLE_STEP_M)
+    p0 = (float(line_mtm.coords[0][0]), float(line_mtm.coords[0][1]))
+    p1 = (float(line_mtm.coords[-1][0]), float(line_mtm.coords[-1][1]))
+    seg_bearing = axial_bearing_deg(p0, p1)
+
+    best_score: tuple[float, float] | None = None
+    best_id: str | None = None
+
+    for bridge in candidates:
+        bridge_bearing = _local_bridge_bearing(bridge, line_mtm)
+        if axial_angle_diff_deg(seg_bearing, bridge_bearing) > BRIDGE_MAX_ANGLE_DIFF_DEG:
+            continue
+        dists = [float(pt.distance(bridge.line_mtm)) for pt in sample_pts]
+        inside = sum(1 for d in dists if d <= BRIDGE_BUFFER_M)
+        frac = inside / len(sample_pts)
+        if frac < BRIDGE_MIN_FRACTION:
+            continue
+        mean_dist = sum(dists) / len(dists)
+        score = (frac, -mean_dist)
+        if best_score is None or score > best_score:
+            best_score = score
+            best_id = bridge.osm_id
+
+    return best_id
+
+
+def is_abutment_coord(coord: Coord, bridge: BridgeFeature) -> bool:
+    """Return True if WGS84 coord lies near either end abutment of bridge."""
+    pt_mtm = Point(to_mtm10(coord[0], coord[1]))
+    tol = min(BRIDGE_BUFFER_M, bridge.length_m * 0.2)
+    return (
+        float(pt_mtm.distance(Point(bridge.start_xy))) <= tol
+        or float(pt_mtm.distance(Point(bridge.end_xy))) <= tol
+    )
+
+
+def interpolate_bridge_z(
+    bridge: BridgeFeature,
+    z_start: float,
+    z_end: float,
+    coord: Coord,
+) -> float:
+    """Linearly interpolate deck elevation along bridge between z_start and z_end."""
+    pt_mtm = Point(to_mtm10(coord[0], coord[1]))
+    t = float(bridge.line_mtm.project(pt_mtm)) / bridge.length_m
+    t = max(0.0, min(1.0, t))
+    return z_start + t * (z_end - z_start)
