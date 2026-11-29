@@ -35,8 +35,10 @@ export function RouteDetail({ place, result, onBack }: Props) {
         <OkView result={result} />
       ) : result.status === "UNROUTABLE_UNDER_PRESET" ? (
         <Unroutable result={result} />
-      ) : (
+      ) : result.status === "OUT_OF_COVERAGE" ? (
         <OutOfCoverage nearestM={result.nearestNodeDistM} />
+      ) : (
+        <Disconnected />
       )}
     </div>
   );
@@ -91,6 +93,21 @@ function OutOfCoverage({ nearestM }: { nearestM: number | null }) {
           <> The nearest mapped sidewalk is about {formatDistance(nearestM)} away.</>
         )}{" "}
         Choose one of these two stations as your start point.
+      </p>
+    </div>
+  );
+}
+
+function Disconnected() {
+  return (
+    <div role="status" className="mt-3 rounded-lg border-2 border-[var(--border)] p-4">
+      <p className="flex items-center gap-2 font-semibold">
+        <OctagonAlert aria-hidden="true" size={20} />
+        No connected walking path found
+      </p>
+      <p className="mt-2 text-sm">
+        Even without slope limits, no connected sidewalk or path connects these points within range.
+        Try another place.
       </p>
     </div>
   );
@@ -184,6 +201,8 @@ const WARNING_TITLE: Record<WalkWarning["code"], string> = {
   NO_SIDEWALK: "No sidewalk",
   STEEP_DOWNHILL: "Steep downhill",
   SNAP_FAR: "Start or end is far from the mapped network",
+  PEAK_GRADE: "Short steep spot",
+  OVER_GRADE_LIMIT: "Exceeds your slope limit",
 };
 
 function Warnings({ warnings }: { warnings: WalkWarning[] }) {

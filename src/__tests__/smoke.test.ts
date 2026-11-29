@@ -77,10 +77,9 @@ describe("project workspace smoke checks", () => {
       slopeTier: "flat",
       sidewalk: edge.sw,
       flags: {
-        stepsSuspected: edge.stairs,
-        roadRestriction: false,
-        userReported: false,
+        stairsSuspected: edge.stairs,
         apsSignal: edge.aps,
+        unpavedPossible: edge.trail,
       },
     };
 
