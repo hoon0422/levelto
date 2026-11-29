@@ -358,7 +358,7 @@ export function AppShell() {
               type="button"
               aria-label="Dismiss"
               onClick={() => setNotice(false)}
-              className="cursor-pointer rounded px-1 text-[#475467] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
+              className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-[#475467] focus-visible:outline-2 focus-visible:outline-[var(--primary)]"
             >
               ×
             </button>
