@@ -30,7 +30,7 @@ describe("routeMessage", () => {
       8.33,
     );
     expect(m.title).toBe("Walking routes are not available here yet.");
-    expect(m.detail).toMatch(/part of Toronto/);
+    expect(m.detail).toMatch(/City of Toronto/);
   });
   it("says two places are not connected", () => {
     expect(

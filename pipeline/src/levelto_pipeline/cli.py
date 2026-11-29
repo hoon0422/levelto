@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PILOT_BLOOR_YONGE_BBOX = BBox.from_center_radius_m(43.6709, -79.3857, 2000.0)
 PILOT_HIGH_PARK_BBOX = BBox.from_center_radius_m(43.6537, -79.4667, 2000.0)
 DEFAULT_PILOT_BBOXES: tuple[BBox, ...] = (PILOT_BLOOR_YONGE_BBOX, PILOT_HIGH_PARK_BBOX)
+TORONTO_CITYWIDE_BBOX = BBox(min_lat=43.58, min_lng=-79.64, max_lat=43.86, max_lng=-79.11)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -30,13 +31,22 @@ def build_parser() -> argparse.ArgumentParser:
         prog="levelto_pipeline",
         description="Build static 2km x 2km LevelTO pedestrian graph tiles and sanity report.",
     )
-    parser.add_argument(
+    bbox_group = parser.add_mutually_exclusive_group()
+    bbox_group.add_argument(
         "--bbox",
         dest="bboxes",
         action="append",
         help=(
             "Target bounding box 'min_lat,min_lng,max_lat,max_lng' (repeatable). "
             "Defaults to Bloor-Yonge & High Park 2km pilot boxes."
+        ),
+    )
+    bbox_group.add_argument(
+        "--citywide",
+        action="store_true",
+        help=(
+            "Build tiles across the full City of Toronto bounding box "
+            "(43.58,-79.64,43.86,-79.11). Cannot be combined with --bbox."
         ),
     )
     parser.add_argument(
@@ -88,13 +98,20 @@ def run_cli(
     source_fetcher: Callable[..., RawSourcePaths] = fetch_all_sources,
     bundle_loader: Callable[[RawSourcePaths, Sequence[BBox]], RawDatasetBundle] = load_raw_bundle,
     cog_discoverer: Callable[[Sequence[BBox]], Sequence[str]] = discover_hrdem_dtm_cogs,
-    sampler_factory: Callable[[Sequence[str]], ElevationSampler] = HrdemElevationSampler,
+    sampler_factory: Callable[[Sequence[str]], ElevationSampler] | None = None,
 ) -> BuildTilesResult:
     """Parse CLI args, acquire/load datasets, build tiles, and emit the sanity report."""
-    args = build_parser().parse_args(argv)
-    bboxes: list[BBox] = (
-        [BBox.parse(raw) for raw in args.bboxes] if args.bboxes else list(DEFAULT_PILOT_BBOXES)
-    )
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.citywide and args.bboxes:
+        parser.error("--citywide cannot be combined with --bbox")
+
+    if args.citywide:
+        bboxes = [TORONTO_CITYWIDE_BBOX]
+    elif args.bboxes:
+        bboxes = [BBox.parse(raw) for raw in args.bboxes]
+    else:
+        bboxes = list(DEFAULT_PILOT_BBOXES)
 
     if args.skip_fetch:
         raw_paths = load_cached_source_paths(bboxes, raw_dir=args.raw_dir)
@@ -114,7 +131,15 @@ def run_cli(
     if not dtm_uris:
         raise RuntimeError("No HRDEM DTM COG assets found for target bounding boxes")
 
-    sampler = sampler_factory(dtm_uris)
+    sampler: ElevationSampler = (
+        sampler_factory(dtm_uris)
+        if sampler_factory is not None
+        else HrdemElevationSampler(
+            dtm_uris,
+            cache_dir=args.raw_dir / "hrdem",
+            progress=True,
+        )
+    )
     try:
         result = build_tiles(
             bboxes=bboxes,
