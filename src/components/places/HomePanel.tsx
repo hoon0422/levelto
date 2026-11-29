@@ -26,7 +26,7 @@ export function ExploreNearby({
       <h2 className="text-base leading-5 font-medium text-[#475467]">Explore nearby</h2>
       <div className="flex flex-col gap-4">
         {TILES.map((row, i) => (
-          <div key={i} className="flex gap-4">
+          <div key={i} className="flex justify-center gap-4">
             {row.map(({ label, icon, category }) => (
               <button
                 key={label}
