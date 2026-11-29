@@ -26,7 +26,7 @@ export function routeMessage(
       if (r.status === "OUT_OF_COVERAGE")
         return {
           title: "Walking routes are not available here yet.",
-          detail: "LevelTO only has sidewalk data for part of Toronto so far.",
+          detail: "LevelTO covers pedestrian sidewalks and paths across the City of Toronto.",
         };
       return { title: "We could not connect these two places on the walking network." };
     }
