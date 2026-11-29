@@ -77,21 +77,22 @@ describe("project workspace smoke checks", () => {
       slopeTier: "flat",
       sidewalk: edge.sw,
       flags: {
-        stairsSuspected: false,
-        apsSignal: true,
-        unpavedPossible: false,
+        stepsSuspected: edge.stairs,
+        roadRestriction: false,
+        userReported: false,
+        apsSignal: edge.aps,
       },
     };
 
     const warnings: WalkWarning[] = [
       {
-        code: "PEAK_GRADE",
-        severity: "info",
-        message: "Short 5m peak slope",
+        code: "STAIR_SUSPECTED",
+        severity: "warn",
+        message: "Stairs suspected nearby",
         location: { lat: 43.67, lng: -79.38 },
       },
       {
-        code: "OVER_GRADE_LIMIT",
+        code: "STEEP_DOWNHILL",
         severity: "critical",
         message: "Exceeds preset limit",
         location: { lat: 43.67, lng: -79.38 },
@@ -101,10 +102,6 @@ describe("project workspace smoke checks", () => {
     const outOfCoverage: WalkRouteResult = {
       status: "OUT_OF_COVERAGE",
       nearestNodeDistM: null,
-    };
-
-    const disconnected: WalkRouteResult = {
-      status: "DISCONNECTED",
     };
 
     const unroutable: WalkRouteResult = {
@@ -118,9 +115,8 @@ describe("project workspace smoke checks", () => {
 
     expect(req.preset).toBe("manual");
     expect(outOfCoverage.status).toBe("OUT_OF_COVERAGE");
-    expect(disconnected.status).toBe("DISCONNECTED");
-    expect(unroutable.diagnostic.minRequiredGradePct).toBe(9.2);
-    expect(segment.flags.unpavedPossible).toBe(false);
+    expect(unroutable.diagnostic?.minRequiredGradePct).toBe(9.2);
+    expect(segment.flags.apsSignal).toBe(true);
     expect(warnings).toHaveLength(2);
     expect(await source.getTile("r0_c0")).not.toBeNull();
   });

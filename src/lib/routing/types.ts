@@ -76,7 +76,11 @@ export interface WalkRouteRequest {
   origin: LatLng;
   destination: LatLng;
   preset: MobilityPresetId;
-  mode?: "recommended" | "shortest";
+  mode?: "recommended" | "shortest" | "diagnostic";
+  barriers?: {
+    blockedEdgeIds?: Set<string>;
+    penaltyEdgeSec?: Map<string, number>;
+  };
   snapRadiusM?: number;
 }
 
@@ -92,9 +96,10 @@ export interface WalkRouteSegment {
   slopeTier: SlopeTier;
   sidewalk: SidewalkType;
   flags: {
-    stairsSuspected: boolean;
+    stepsSuspected: boolean;
+    roadRestriction: boolean;
+    userReported: boolean;
     apsSignal: boolean;
-    unpavedPossible: boolean;
   };
 }
 
@@ -116,13 +121,7 @@ export interface WalkStep {
 }
 
 export interface WalkWarning {
-  code:
-    | "STAIR_SUSPECTED"
-    | "STEEP_DOWNHILL"
-    | "NO_SIDEWALK"
-    | "SNAP_FAR"
-    | "PEAK_GRADE"
-    | "OVER_GRADE_LIMIT";
+  code: "STAIR_SUSPECTED" | "NO_SIDEWALK" | "STEEP_DOWNHILL" | "SNAP_FAR";
   severity: "info" | "warn" | "critical";
   message: string;
   location: LatLng;
@@ -148,8 +147,8 @@ export type WalkRouteResult =
     }
   | {
       status: "UNROUTABLE_UNDER_PRESET";
-      reason: "SLOPE_LIMIT_EXCEEDED";
-      diagnostic: {
+      reason: "SLOPE_LIMIT_EXCEEDED" | "BARRIER_DISCONNECTED";
+      diagnostic?: {
         minRequiredGradePct: number;
         blockingWarnings: string[];
       };
@@ -157,13 +156,10 @@ export type WalkRouteResult =
   | {
       status: "OUT_OF_COVERAGE";
       nearestNodeDistM: number | null;
-    }
-  | {
-      status: "DISCONNECTED";
     };
 
 export interface NearbyWalkSummary {
-  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE" | "DISCONNECTED";
+  status: "OK" | "UNROUTABLE_UNDER_PRESET" | "OUT_OF_COVERAGE";
   distanceM?: number;
   durationSec?: number;
   maxAbsGradePct?: number;
