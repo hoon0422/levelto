@@ -33,7 +33,7 @@ const chipBase =
   "flex items-center gap-1 overflow-hidden rounded-md border border-[#d0d5dd] px-2 py-1 text-xs leading-[18px] font-medium";
 
 /** One Google accessibility fact as a chip: yes (check), unknown (help) or no (x). */
-function Chip({ label, value }: { label: string; value: Access }) {
+export function Chip({ label, value }: { label: string; value: Access }) {
   if (value === true)
     return (
       <span className={`${chipBase} bg-[#f2f4f7] text-[#101828]`}>

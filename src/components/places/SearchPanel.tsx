@@ -9,6 +9,7 @@ import { categoryFor } from "@/lib/places/categoryQuery";
 import { withinLimit } from "@/lib/places/suggestions";
 import { rankNearby, type Nearby } from "./useNearby";
 import type { LatLng } from "@/lib/routing/types";
+import type { SelectedPlace } from "./PlaceList";
 
 const MIN_CHARS = 3;
 const DEBOUNCE_MS = 800;
@@ -25,7 +26,7 @@ type Loaded = { query: string } & (
   { status: "error"; message: string } | { status: "ready"; places: Suggestion[] }
 );
 
-type Row = { id: string; name: string; address: string; distanceM: number; durationSec: number };
+type Row = SelectedPlace & { address: string; distanceM: number; durationSec: number };
 
 const rowClass =
   "flex w-full items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -36,6 +37,7 @@ export function SearchPanel({
   nearby,
   onCategoryQuery,
   onSelectCategory,
+  onSelectPlace,
   onClose,
 }: {
   origin: LatLng;
@@ -43,6 +45,7 @@ export function SearchPanel({
   nearby: Nearby | null;
   onCategoryQuery: (c: PlaceCategory | null) => void;
   onSelectCategory: (c: PlaceCategory) => void;
+  onSelectPlace: (p: SelectedPlace) => void;
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
@@ -108,6 +111,8 @@ export function SearchPanel({
         rankNearby(found, origin, Boolean(category)).map(({ p, place }) => ({
           id: p.id,
           name: p.name,
+          location: p.location,
+          entrance: p.entrance,
           address: place.address,
           distanceM: p.walk.distanceM ?? 0,
           durationSec: p.walk.durationSec ?? 0,
@@ -194,8 +199,7 @@ export function SearchPanel({
             const { lo, hi } = durationRangeMin(r.durationSec);
             return (
               <li key={r.id}>
-                {/* shortcut: selecting a place opens P4 (place selected), not built yet, so this does nothing. */}
-                <button type="button" aria-disabled="true" className={rowClass}>
+                <button type="button" onClick={() => onSelectPlace(r)} className={rowClass}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src="/figma/icon-pin.svg" alt="" width={20} height={20} />
                   <span className="flex min-w-0 flex-1 flex-col text-sm leading-5">
