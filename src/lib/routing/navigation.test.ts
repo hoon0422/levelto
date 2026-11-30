@@ -169,6 +169,17 @@ describe("advanceNavigation", () => {
     expect(ps[3].alongM).toBeCloseTo(130, 0);
   });
 
+  it("is not joined while far from the route, and becomes joined once on it", () => {
+    const ps = walk(simple(), [
+      fix(at(-200, 5)),
+      fix(at(-150, 5)),
+      fix(at(-120, 5)),
+      fix(at(20, 2)),
+    ]);
+    expect(ps.map((p) => p.joined)).toEqual([false, false, false, true]);
+    expect(ps[2].offStreak).toBe(3);
+  });
+
   it("does not call a fix off the route when its own accuracy covers the distance", () => {
     const [p] = walk(simple(), [fix(at(100, 40), 45)]);
     expect(p.offStreak).toBe(0);
@@ -230,7 +241,12 @@ describe("shouldReroute", () => {
   const off = (offStreak: number, arrived = false): NavProgress => ({
     ...startProgress(simple()),
     offStreak,
+    joined: true,
     arrived,
+  });
+
+  it("does not reroute a user who has not reached the route yet", () => {
+    expect(shouldReroute({ ...off(OFF_ROUTE_FIXES), joined: false }, 0, null)).toBe(false);
   });
 
   it("waits for several off-route fixes in a row", () => {

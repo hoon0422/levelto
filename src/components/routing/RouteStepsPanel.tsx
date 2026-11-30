@@ -225,6 +225,12 @@ export function RouteStepsPanel({
                 </p>
               )
             )}
+            {nav.status === "active" && progress && !progress.joined && (
+              <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
+                You are {formatDistance(progress.offRouteM)} from this route. Head to{" "}
+                {endpoints.origin.name} to begin.
+              </p>
+            )}
             {nav.notice && (
               <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
                 {NOTICE_TEXT[nav.notice]}
