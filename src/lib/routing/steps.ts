@@ -1,7 +1,7 @@
 import { bearingDeg, turnDeltaDeg } from "./geo";
 import type { DirectedEdge } from "./graph";
-import { classifySlopeTier, DEFAULT_GRADE_LIMIT_PCT, getSpeedMs } from "./presets";
-import type { LatLng, MobilityPresetId, SlopeTier, WalkStep } from "./types";
+import { getSpeedMs } from "./presets";
+import type { LatLng, MobilityPresetId, WalkStep } from "./types";
 
 const TURN_THRESHOLD_DEG = 30;
 const STRAIGHT_SPLIT_M = 300;
@@ -20,7 +20,6 @@ interface StepGroup {
   maneuver: WalkStep["maneuver"];
   turn?: "left" | "right";
   streetName: string;
-  aps: boolean;
   lenM: number;
   edges: StepEdge[];
   /** Index in the path of the group's first edge. */
@@ -53,17 +52,17 @@ function groupRouteSegments(path: StepEdge[], breaks: Set<number>): StepGroup[] 
     const base = { streetName: edge.name.trim(), lenM: edge.len, edges: [edge], firstIdx: idx };
 
     if (edge.sw === "crosswalk") {
-      groups.push({ ...base, maneuver: "crosswalk", turn, aps: edge.aps });
+      groups.push({ ...base, maneuver: "crosswalk", turn });
       ref ??= exit;
       continue;
     }
 
     if (!prev) {
-      groups.push({ ...base, maneuver: "depart", aps: false });
+      groups.push({ ...base, maneuver: "depart" });
     } else if (turn) {
-      groups.push({ ...base, maneuver: turn, aps: false });
+      groups.push({ ...base, maneuver: turn });
     } else if (breaks.has(idx) || prev.maneuver === "crosswalk" || prev.lenM >= STRAIGHT_SPLIT_M) {
-      groups.push({ ...base, maneuver: "straight", aps: false });
+      groups.push({ ...base, maneuver: "straight" });
     } else {
       prev.edges.push(edge);
       prev.lenM += edge.len;
@@ -107,45 +106,23 @@ function getGroupExitBearing(edges: StepEdge[]): number | null {
   return null;
 }
 
-const GRADE_DESCRIPTORS: Record<SlopeTier, string> = {
-  flat: "flat",
-  gentle: "gentle",
-  steep: "steep",
-  very_steep: "very steep",
-  inaccessible: "inaccessible",
-};
-
-function formatGradeDescriptor(maxAbsGradePct: number, gradeLimitPct: number): string {
-  return GRADE_DESCRIPTORS[classifySlopeTier(maxAbsGradePct, gradeLimitPct)];
-}
-
+/** Distance, grade, APS and surface are structured data shown in their own row, not in the sentence. */
 function formatInstruction(
   maneuver: WalkStep["maneuver"],
   streetName: string,
-  distanceM: number,
-  maxGradePct: number,
-  aps: boolean,
-  gradeLimitPct: number,
   turn?: "left" | "right",
 ): string {
-  const distRounded = Math.round(distanceM);
-  const gradeLabel = `${formatGradeDescriptor(maxGradePct, gradeLimitPct)}, ${maxGradePct.toFixed(1)}%`;
   const street = isUnnamedStreet(streetName) ? "path" : streetName;
 
   if (maneuver === "crosswalk") {
     const isFallbackCrosswalk = streetName.trim().toLowerCase() === "crosswalk";
     const target = isUnnamedStreet(streetName) || isFallbackCrosswalk ? "" : ` ${streetName}`;
-    const apsNote = aps ? " with APS (Accessible Pedestrian Signal)" : "";
     const verb = turn ? `Turn ${turn} and cross` : "Cross";
-    return `${verb}${target} via crosswalk for ${distRounded} m${apsNote} (${gradeLabel})`;
+    return `${verb}${target} via crosswalk`;
   }
-  if (maneuver === "depart") {
-    return `Depart on ${street} for ${distRounded} m (${gradeLabel})`;
-  }
-  if (maneuver === "straight") {
-    return `Continue on ${street} for ${distRounded} m (${gradeLabel})`;
-  }
-  return `Turn ${maneuver} onto ${street} for ${distRounded} m (${gradeLabel})`;
+  if (maneuver === "depart") return `Depart on ${street}`;
+  if (maneuver === "straight") return `Continue on ${street}`;
+  return `Turn ${maneuver} onto ${street}`;
 }
 
 function createDepartOriginStep(location: LatLng): WalkStep {
@@ -180,7 +157,6 @@ export function buildRouteSteps(
   presetId: MobilityPresetId,
   startPoint: LatLng,
   endPoint: LatLng,
-  gradeLimitPct: number = DEFAULT_GRADE_LIMIT_PCT,
   waypoints: StepWaypoint[] = [],
 ): WalkStep[] {
   const groups = groupRouteSegments(path, new Set(waypoints.map((w) => w.index)));
@@ -224,15 +200,7 @@ export function buildRouteSteps(
     const { maneuver } = group;
 
     steps.push({
-      instruction: formatInstruction(
-        maneuver,
-        group.streetName,
-        distanceM,
-        maxGradePct,
-        group.aps,
-        gradeLimitPct,
-        group.turn,
-      ),
+      instruction: formatInstruction(maneuver, group.streetName, group.turn),
       maneuver,
       distanceM,
       durationSec,

@@ -7,6 +7,8 @@ import {
   sidewalkLabel,
   stairCount,
   steepestNote,
+  stepGradeText,
+  stepHasAps,
   stepRows,
   stepSidewalkLabel,
   viaName,
@@ -68,10 +70,28 @@ describe("sidewalk labels", () => {
   });
   it("labels one step", () => {
     const [first, second] = bay.segments;
-    expect(stepSidewalkLabel([first])).toBe("Sidewalk");
+    expect(stepSidewalkLabel([first])).toBeNull();
     expect(stepSidewalkLabel([{ ...second, sidewalk: "crosswalk" }])).toBe("Crosswalk");
     expect(stepSidewalkLabel([{ ...second, sidewalk: "none" }])).toBe("No sidewalk");
-    expect(stepSidewalkLabel([])).toBe("Sidewalk");
+    expect(stepSidewalkLabel([])).toBeNull();
+    expect(
+      stepHasAps([
+        { ...second, sidewalk: "crosswalk", flags: { ...second.flags, apsSignal: true } },
+      ]),
+    ).toBe(true);
+    expect(stepHasAps([{ ...second, flags: { ...second.flags, apsSignal: true } }])).toBe(false);
+  });
+});
+
+describe("stepGradeText", () => {
+  it("shows an uphill from half the limit and a downhill steeper than -5%", () => {
+    expect(stepGradeText(0.4, 10)).toBeNull();
+    expect(stepGradeText(4.9, 10)).toBeNull();
+    expect(stepGradeText(5, 10)).toBe("Uphill 5%");
+    expect(stepGradeText(4.5, 6)).toBe("Uphill 4.5%");
+    expect(stepGradeText(-4.9, 10)).toBeNull();
+    expect(stepGradeText(-5.5, 10)).toBe("Downhill 5.5%");
+    expect(stepGradeText(null, 10)).toBeNull();
   });
 });
 
