@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { LocateFixed } from "lucide-react";
 import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
 import { PlaceHoverCard, PlaceTooltip } from "@/components/places/PlaceTooltip";
@@ -16,10 +17,12 @@ import { ResultsBar } from "@/components/places/ResultsBar";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 import { PlaceList, type SelectedPlace } from "@/components/places/PlaceList";
 import { useNearby } from "@/components/places/useNearby";
+import { NavigationMapLayer } from "@/components/map/NavigationMapLayer";
 import { RouteMapLayer } from "@/components/map/RouteMapLayer";
 import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
 import { RouteStepsPanel } from "@/components/routing/RouteStepsPanel";
+import { useNavigation } from "@/components/routing/useNavigation";
 import {
   useWalkRoutes,
   type RouteId,
@@ -141,8 +144,18 @@ export function AppShell() {
     ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
     : undefined;
   const limitPct = presetLimitPct(preset);
+  // Live navigation runs on the Details screen only. After a reroute it follows its own, newer route.
+  const nav = useNavigation(
+    current?.result ?? null,
+    endpoints,
+    preset,
+    Boolean(directions?.detail),
+  );
+  const navigating = nav.status !== "idle";
+  const tripRoute = nav.trip?.route ?? current?.result;
+  const tripEndpoints = nav.trip?.endpoints ?? endpoints;
   const stepList = current ? stepRows(current.result) : [];
-  const activeRow = directions?.step != null ? stepList[directions.step] : undefined;
+  const activeRow = directions?.step != null && !navigating ? stepList[directions.step] : undefined;
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -232,13 +245,17 @@ export function AppShell() {
           {directions ? (
             directions.detail && current ? (
               <RouteStepsPanel
-                endpoints={endpoints}
-                route={current.result}
+                endpoints={tripEndpoints}
+                route={tripRoute ?? current.result}
                 preset={preset}
                 limitPct={limitPct}
                 activeStep={directions.step}
                 onSelectStep={(step) => patchDirections({ step })}
-                onBack={() => patchDirections({ detail: false, step: null })}
+                onBack={() => {
+                  nav.stop();
+                  patchDirections({ detail: false, step: null });
+                }}
+                navigation={nav}
               />
             ) : (
               <RouteChoicePanel
@@ -345,7 +362,7 @@ export function AppShell() {
         >
           {directions && current && (
             <RouteMapLayer
-              routes={readyRoutes}
+              routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : readyRoutes}
               selectedId={current.id}
               mode={directions.detail ? (activeRow ? "step" : "detail") : "choice"}
               activeStep={
@@ -359,7 +376,19 @@ export function AppShell() {
               }
               limitPct={limitPct}
               onSelect={(routeId) => patchDirections({ routeId })}
-              endpoints={endpoints}
+              endpoints={tripEndpoints}
+              passed={
+                nav.line && nav.progress
+                  ? { alongM: nav.progress.alongM, segmentEndsM: nav.line.segmentEndsM }
+                  : undefined
+              }
+            />
+          )}
+          {navigating && (
+            <NavigationMapLayer
+              position={nav.position}
+              following={nav.following}
+              onUserPan={nav.userPanned}
             />
           )}
           {!directions && category && (
@@ -399,6 +428,15 @@ export function AppShell() {
               ×
             </button>
           </div>
+        )}
+        {navigating && !nav.following && (
+          <button
+            type="button"
+            onClick={nav.recenter}
+            className="absolute right-6 bottom-[183px] z-10 flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] border border-[#d0d5dd] bg-white px-3 text-sm font-semibold text-[#344054] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+          >
+            <LocateFixed size={18} aria-hidden /> Recenter
+          </button>
         )}
         {directions && current && (
           <RouteLegend showYourRoute={!directions.detail} limitPct={limitPct} />

@@ -15,6 +15,7 @@ import {
   type OkRoute,
 } from "@/lib/routing-client/routeView";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
+import { slicePolyline } from "@/lib/routing/geo";
 import type { WalkRouteSegment } from "@/lib/routing/types";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
 import { segmentMidpoint } from "@/components/routing/slopeStyle";
@@ -108,6 +109,7 @@ export function RouteMapLayer({
   limitPct,
   onSelect,
   endpoints,
+  passed,
 }: {
   routes: RouteMapRoute[];
   selectedId: RouteId;
@@ -118,6 +120,8 @@ export function RouteMapLayer({
   limitPct: number;
   onSelect: (id: RouteId) => void;
   endpoints: RouteEndpoints;
+  /** While following the route: metres walked, and where each segment ends. The walked part is drawn paler. */
+  passed?: { alongM: number; segmentEndsM: number[] };
 }) {
   const map = useMap();
   const fitted = useRef(false);
@@ -190,11 +194,22 @@ export function RouteMapLayer({
           );
         })}
 
-      {selected.segments.map((s) => {
+      {selected.segments.map((s, i) => {
         const blocked = s.flags.stairsSuspected && !stepMode;
         const active = !stepMode || activeStep.segmentIds.includes(s.edgeId);
+        const startM = i === 0 ? 0 : (passed?.segmentEndsM[i - 1] ?? 0);
+        const endM = passed?.segmentEndsM[i] ?? 0;
+        const walked = passed ? passed.alongM >= endM - 0.5 : false;
+        // Part of a segment walked so far, drawn paler on top of the segment.
+        const walkedPart =
+          passed && !walked && passed.alongM > startM && endM > startM
+            ? slicePolyline(s.points, 0, (passed.alongM - startM) / (endM - startM)).map(
+                ([lat, lng]) => ({ lat, lng }),
+              )
+            : null;
         // Not-active stretches are pale but opaque: with transparency, the ends of neighbouring stretches overlap into dark dots.
-        const color = active ? slopeColor(s.gradePct) : fadeToWhite(slopeColor(s.gradePct));
+        const color =
+          active && !walked ? slopeColor(s.gradePct) : fadeToWhite(slopeColor(s.gradePct));
         return (
           <Fragment key={s.edgeId}>
             <Polyline
@@ -216,6 +231,14 @@ export function RouteMapLayer({
                 strokeColor={color}
                 strokeWeight={12}
                 zIndex={active && stepMode ? 3 : 2}
+              />
+            )}
+            {walkedPart && !blocked && (
+              <Polyline
+                path={walkedPart}
+                strokeColor={fadeToWhite(slopeColor(s.gradePct))}
+                strokeWeight={12}
+                zIndex={3}
               />
             )}
           </Fragment>
