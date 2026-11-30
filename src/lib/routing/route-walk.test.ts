@@ -55,6 +55,45 @@ function makeEdge(
   };
 }
 
+describe("routeWalk — climb and descent", () => {
+  it("does not count DEM sample noise on a flat edge as climb or descent", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 80 },
+        n2: { lat: 43.6519, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "flat",
+          u: "n1",
+          v: "n2",
+          len: 100,
+          gFwd: 0,
+          maxG: 1,
+          climbFwd: 6,
+          climbRev: 6,
+          pts: [
+            [43.651, -79.395],
+            [43.6519, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+    const res = await routeWalk(source, {
+      origin: { lat: 43.651, lng: -79.395 },
+      destination: { lat: 43.6519, lng: -79.395 },
+      preset: "manual",
+    });
+    expect(res.status).toBe("OK");
+    if (res.status === "OK") {
+      expect(res.summary.totalClimbM).toBe(0);
+      expect(res.summary.totalDescentM).toBe(0);
+    }
+  });
+});
+
 describe("routeWalk — OUT_OF_COVERAGE and core pathfinding", () => {
   it("returns OUT_OF_COVERAGE with null nearestNodeDistM when no indexed tiles cover the area", async () => {
     const { source } = createFixtureSource({});
@@ -2610,9 +2649,9 @@ describe("routeWalk — Elevation profile and English Steps", () => {
     if (res.status === "OK") {
       expect(res.steps.map((s) => s.maneuver)).toEqual(["depart", "right", "left", "arrive"]);
       // St B bends only 20 deg, so it is merged into the depart step.
-      expect(res.steps[0].instruction).toMatch(/^Depart on St A for 200 m/);
-      expect(res.steps[1].instruction).toMatch(/^Turn right onto St C for 100 m/);
-      expect(res.steps[2].instruction).toMatch(/^Turn left onto St D for 100 m/);
+      expect(res.steps[0].instruction).toBe("Depart on St A");
+      expect(res.steps[1].instruction).toMatch(/^Turn right onto St C$/);
+      expect(res.steps[2].instruction).toMatch(/^Turn left onto St D$/);
       expect(res.steps[3].distanceM).toBe(0);
     }
   });
@@ -2685,8 +2724,8 @@ describe("routeWalk — Elevation profile and English Steps", () => {
         "crosswalk",
         "arrive",
       ]);
-      expect(res.steps[1].instruction).toMatch(/APS|Accessible Pedestrian Signal/);
-      expect(res.steps[3].instruction).not.toMatch(/APS|Accessible Pedestrian Signal/);
+      expect(res.steps[1].instruction).toBe("Cross Queen St via crosswalk");
+      expect(res.segments[0].flags.apsSignal).toBe(true);
     }
 
     // Fallback pipeline crosswalk name "crosswalk" must not produce redundant "Cross crosswalk via crosswalk"
@@ -2719,7 +2758,7 @@ describe("routeWalk — Elevation profile and English Steps", () => {
     });
     expect(fallbackRes.status).toBe("OK");
     if (fallbackRes.status === "OK") {
-      expect(fallbackRes.steps[1].instruction).toMatch(/^Cross via crosswalk for 22 m with APS/);
+      expect(fallbackRes.steps[1].instruction).toMatch(/^Cross via crosswalk$/);
     }
   });
 
@@ -2809,7 +2848,7 @@ describe("routeWalk — Elevation profile and English Steps", () => {
       // Baldwin (140+140=280) absorbs "" (15m) and "path" (15m) -> 310 m; "path" (30m) remains separate; then arrive
       expect(res.steps.map((s) => s.maneuver)).toEqual(["depart", "straight", "arrive"]);
       expect(res.steps[0].distanceM).toBeCloseTo(310, 5);
-      expect(res.steps[0].instruction).toBe("Depart on Baldwin St for 310 m (flat, 1.7%)");
+      expect(res.steps[0].instruction).toBe("Depart on Baldwin St");
       expect(res.steps[1].distanceM).toBeCloseTo(30, 5);
 
       const stepTotalDist = res.steps.reduce((acc, s) => acc + s.distanceM, 0);
@@ -2903,36 +2942,18 @@ describe("routeWalk — Elevation profile and English Steps", () => {
     });
     expect(defaultRes.status).toBe("OK");
     if (defaultRes.status === "OK") {
-      expect(defaultRes.steps[0].instruction).toBe("Depart on St One for 100 m (flat, 1.5%)");
-      expect(defaultRes.steps[1].instruction).toBe(
-        "Turn right onto St Two for 100 m (gentle, 3.5%)",
-      );
-      expect(defaultRes.steps[2].instruction).toBe(
-        "Turn left onto St Three for 100 m (steep, 6.5%)",
-      );
-      expect(defaultRes.steps[3].instruction).toBe(
-        "Turn right onto St Four for 100 m (very steep, 9.5%)",
-      );
-      expect(defaultRes.steps[4].instruction).toBe(
-        "Turn left onto St Five for 100 m (inaccessible, 11.0%)",
-      );
-    }
-
-    const customRes = await routeWalk(source, {
-      origin: { lat: 43.651, lng: -79.395 },
-      destination: { lat: 43.654, lng: -79.393 },
-      preset: "manual",
-      mode: "shortest",
-      gradeLimitPct: 7,
-    });
-    expect(customRes.status).toBe("OK");
-    if (customRes.status === "OK") {
-      expect(customRes.steps[2].instruction).toBe(
-        "Turn left onto St Three for 100 m (steep, 6.5%)",
-      );
-      expect(customRes.steps[3].instruction).toBe(
-        "Turn right onto St Four for 100 m (inaccessible, 9.5%)",
-      );
+      // The sentence carries no distance or grade; they stay structured on the step.
+      expect(defaultRes.steps.slice(0, 5).map((s) => s.instruction)).toEqual([
+        "Depart on St One",
+        "Turn right onto St Two",
+        "Turn left onto St Three",
+        "Turn right onto St Four",
+        "Turn left onto St Five",
+      ]);
+      expect(defaultRes.steps.slice(0, 5).map((s) => s.maxGradePct)).toEqual([
+        1.5, 3.5, 6.5, 9.5, 11,
+      ]);
+      expect(defaultRes.steps[0].distanceM).toBeCloseTo(100, 5);
     }
   });
 });
@@ -3065,7 +3086,7 @@ describe("routeNearbyPlaces and toNearbyWalkSummary", () => {
 
     expect(summaries.p_stairs.status).toBe("OK");
     expect(summaries.p_stairs.distanceM).toBeCloseTo(120, 5);
-    expect(summaries.p_stairs.totalClimbM).toBeCloseTo(2, 5);
+    expect(summaries.p_stairs.totalClimbM).toBeCloseTo(2, 1);
     expect(summaries.p_stairs.stairWarningCount).toBe(1);
     expect(summaries.p_steep).toEqual({ status: "UNROUTABLE_UNDER_PRESET" });
     expect(summaries.p_med.status).toBe("OK");

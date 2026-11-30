@@ -121,7 +121,7 @@ describe("joinWalkLegs", () => {
 
     expect(maneuvers(joined)).toEqual(["depart", "arrive", "right", "arrive"]);
     expect(instructions(joined)[1]).toBe("Arrive at Corner Cafe");
-    expect(instructions(joined)[2]).toMatch(/^Turn right onto B St for 161 m/);
+    expect(instructions(joined)[2]).toMatch(/^Turn right onto B St$/);
     expect(instructions(joined).at(-1)).toBe("Arrive at destination");
     // Distances of the walking steps cover the whole trip.
     const walked = joined.steps.reduce((t, s) => t + s.distanceM, 0);
@@ -134,7 +134,7 @@ describe("joinWalkLegs", () => {
     const joined = joinWalkLegs([a, b], ["Mid Stop"], "manual");
 
     expect(maneuvers(joined)).toEqual(["depart", "arrive", "straight", "arrive"]);
-    expect(instructions(joined)[2]).toMatch(/^Continue on A St for 222 m/);
+    expect(instructions(joined)[2]).toMatch(/^Continue on A St$/);
   });
 
   it("joins three legs with both stops in order", async () => {

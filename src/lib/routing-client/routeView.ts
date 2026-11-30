@@ -1,4 +1,5 @@
 import { durationRangeMin } from "@/components/routing/format";
+import { DOWNHILL_WARN_THRESHOLD_PCT } from "@/lib/routing/hazards";
 import type { WalkRouteResult, WalkRouteSegment, WalkStep } from "@/lib/routing/types";
 
 export type OkRoute = Extract<WalkRouteResult, { status: "OK" }>;
@@ -52,13 +53,17 @@ export function sidewalkLabel(r: OkRoute): string {
   return "Sidewalk the whole way";
 }
 
-/** Same idea for one step. */
-export function stepSidewalkLabel(segs: WalkRouteSegment[]): string {
+/** Same idea for one step; null for a normal sidewalk, which is not worth a tag. */
+export function stepSidewalkLabel(segs: WalkRouteSegment[]): string | null {
   if (segs.some((s) => s.sidewalk === "none")) return "No sidewalk";
   if (segs.some((s) => s.flags.unpavedPossible)) return "Possibly unpaved";
   if (segs.length > 0 && segs.every((s) => s.sidewalk === "crosswalk")) return "Crosswalk";
-  return "Sidewalk";
+  return null;
 }
+
+/** An accessible pedestrian signal at a crosswalk in the step. */
+export const stepHasAps = (segs: WalkRouteSegment[]) =>
+  segs.some((s) => s.sidewalk === "crosswalk" && s.flags.apsSignal);
 
 export type LegSummary = {
   from: string;
@@ -167,4 +172,14 @@ export const SLOPE_SCALE_GRADIENT =
 
 export function gradeText(g: number): string {
   return `${g >= 0 ? "Uphill" : "Downhill"} ${Number(Math.abs(g).toFixed(1))}%`;
+}
+
+/**
+ * The grade of a step, only when it matters: an uphill of at least half the user's limit, or a
+ * downhill steeper than the downhill warning. Null otherwise.
+ */
+export function stepGradeText(g: number | null, limitPct: number): string | null {
+  if (g === null) return null;
+  const matters = g >= 0 ? g >= limitPct / 2 : g < DOWNHILL_WARN_THRESHOLD_PCT;
+  return matters ? gradeText(g) : null;
 }

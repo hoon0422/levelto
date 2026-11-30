@@ -4,10 +4,11 @@ import { Fragment, useEffect, useRef } from "react";
 import { Check, Navigation as NavigationIcon, Square } from "lucide-react";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import {
-  gradeText,
   legSummaries,
   rangeLabel,
   steepestNote,
+  stepGradeText,
+  stepHasAps,
   stepRows,
   stepSidewalkLabel,
   viaName,
@@ -203,7 +204,9 @@ export function RouteStepsPanel({
             </p>
           </div>
           <ElevationChart route={route} limitPct={limitPct} />
-          <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
+          {note.level !== "within" && (
+            <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
+          )}
         </section>
       </div>
 
@@ -295,6 +298,8 @@ export function RouteStepsPanel({
                     ? "current"
                     : "upcoming";
             const active = nav ? state === "current" : activeStep === i;
+            const surface = stepSidewalkLabel(row.segments);
+            const grade = stepGradeText(row.gradePct, limitPct);
             const leg = legs[row.leg];
             const startsLeg = leg && (i === 0 || rows[i - 1].leg !== row.leg);
             return (
@@ -354,17 +359,31 @@ export function RouteStepsPanel({
                       </p>
                       <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
                         <span className={trim}>{Math.round(row.step.distanceM)} m</span>
-                        {dot}
-                        <span className={trim}>{stepSidewalkLabel(row.segments)}</span>
-                        {row.gradePct !== null && (
+                        {surface && (
                           <>
                             {dot}
-                            <span aria-hidden className={row.gradePct < 0 ? "-scale-y-100" : ""}>
+                            <span className={trim}>{surface}</span>
+                          </>
+                        )}
+                        {stepHasAps(row.segments) && (
+                          <>
+                            {dot}
+                            <abbr
+                              title="Accessible pedestrian signal"
+                              aria-label="Accessible pedestrian signal"
+                              className={`${trim} font-bold no-underline`}
+                            >
+                              APS
+                            </abbr>
+                          </>
+                        )}
+                        {grade && (
+                          <>
+                            {dot}
+                            <span aria-hidden className={row.gradePct! < 0 ? "-scale-y-100" : ""}>
                               {img("/figma/r-icon-up.svg", 9.5, 9.5, "-m-px")}
                             </span>
-                            <span className={`${trim} font-bold text-[#606060]`}>
-                              {gradeText(row.gradePct)}
-                            </span>
+                            <span className={`${trim} font-bold text-[#606060]`}>{grade}</span>
                           </>
                         )}
                       </div>
