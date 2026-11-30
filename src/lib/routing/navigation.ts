@@ -91,6 +91,8 @@ export interface NavProgress {
   offRouteM: number;
   /** Off-route fixes in a row. */
   offStreak: number;
+  /** The user has been on the route at least once. Until then they are walking to its start, not off it. */
+  joined: boolean;
   stepIndex: number;
   /** Share (0 to 1) of the current step walked. */
   stepProgress: number;
@@ -108,6 +110,7 @@ export function startProgress(line: NavLine): NavProgress {
     alongM: 0,
     offRouteM: 0,
     offStreak: 0,
+    joined: false,
     arrived: false,
     ignored: false,
   });
@@ -149,7 +152,7 @@ function project(
 
 function summarize(
   line: NavLine,
-  s: Pick<NavProgress, "alongM" | "offRouteM" | "offStreak" | "arrived" | "ignored">,
+  s: Pick<NavProgress, "alongM" | "offRouteM" | "offStreak" | "joined" | "arrived" | "ignored">,
 ): NavProgress {
   const alongM = s.arrived ? line.totalM : s.alongM;
   const last = line.stepEndsM.length - 1;
@@ -217,12 +220,16 @@ export function advanceNavigation(line: NavLine, prev: NavProgress, fix: Positio
     alongM,
     offRouteM: hit.distM,
     offStreak: off ? prev.offStreak + 1 : 0,
+    joined: prev.joined || !off,
     arrived,
     ignored: false,
   });
 }
 
-/** Several off-route fixes in a row, and the cooldown since the last attempt is over. */
+/**
+ * Several off-route fixes in a row, after the user had joined the route, and the cooldown since the last
+ * attempt is over. A user still on the way to the start of the route they chose is not rerouted.
+ */
 export function shouldReroute(
   p: NavProgress,
   nowMs: number,
@@ -230,6 +237,7 @@ export function shouldReroute(
 ): boolean {
   return (
     !p.arrived &&
+    p.joined &&
     p.offStreak >= OFF_ROUTE_FIXES &&
     (lastAttemptMs === null || nowMs - lastAttemptMs >= REROUTE_COOLDOWN_MS)
   );
