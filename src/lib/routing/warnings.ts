@@ -1,10 +1,9 @@
 import { polylineMidpoint } from "./geo";
 import type { DirectedEdge, SnapCandidate } from "./graph";
+import { classifyDownhillSeverity, isNoSidewalkHazard } from "./hazards";
 import type { WalkWarning } from "./types";
 
 const SNAP_FAR_THRESHOLD_M = 30;
-const DOWNHILL_WARN_THRESHOLD_PCT = -5;
-const DOWNHILL_CRITICAL_LIMIT_RATIO = 0.8;
 
 export interface BuildWarningsInput {
   path: DirectedEdge[];
@@ -44,8 +43,6 @@ export function buildRouteWarnings({
     });
   }
 
-  const downhillCriticalPct = DOWNHILL_CRITICAL_LIMIT_RATIO * gradeLimitPct;
-
   for (const edge of path) {
     const location = polylineMidpoint(edge.points);
     const street = edge.name || "path";
@@ -60,25 +57,24 @@ export function buildRouteWarnings({
       });
     }
 
-    if (edge.gradePct < 0) {
-      if (absGrade > downhillCriticalPct) {
-        warnings.push({
-          code: "STEEP_DOWNHILL",
-          severity: "critical",
-          message: `Steep downhill (${edge.gradePct.toFixed(1)}%) along ${street}`,
-          location,
-        });
-      } else if (edge.gradePct < DOWNHILL_WARN_THRESHOLD_PCT) {
-        warnings.push({
-          code: "STEEP_DOWNHILL",
-          severity: "warn",
-          message: `Downhill Grade (${edge.gradePct.toFixed(1)}%) along ${street}`,
-          location,
-        });
-      }
+    const downhillSeverity = classifyDownhillSeverity(edge.gradePct, gradeLimitPct);
+    if (downhillSeverity === "critical") {
+      warnings.push({
+        code: "STEEP_DOWNHILL",
+        severity: "critical",
+        message: `Steep downhill (${edge.gradePct.toFixed(1)}%) along ${street}`,
+        location,
+      });
+    } else if (downhillSeverity === "warn") {
+      warnings.push({
+        code: "STEEP_DOWNHILL",
+        severity: "warn",
+        message: `Downhill Grade (${edge.gradePct.toFixed(1)}%) along ${street}`,
+        location,
+      });
     }
 
-    if (edge.sw === "none" && !edge.laneway) {
+    if (isNoSidewalkHazard(edge.sw, edge.laneway)) {
       warnings.push({
         code: "NO_SIDEWALK",
         severity: "warn",

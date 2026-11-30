@@ -102,6 +102,7 @@ export interface WalkRouteSegment {
     stairsSuspected: boolean;
     apsSignal: boolean;
     unpavedPossible: boolean;
+    laneway?: boolean;
   };
 }
 
@@ -209,4 +210,76 @@ export interface WashroomRecord {
   features: string[];
   status: string;
   hours?: string;
+}
+
+export type WalkRouteComparisonRequest = Omit<WalkRouteRequest, "mode">;
+
+export type RouteComparisonReasonSeverity = "critical" | "warn" | "info";
+
+export type RouteComparisonReasonCode =
+  | "OVER_GRADE_LIMIT"
+  | "STAIR_SUSPECTED"
+  | "STEEP_DOWNHILL"
+  | "NO_SIDEWALK"
+  | "GENTLER_SLOPE"
+  | "UNPAVED_TRAIL"
+  | "NON_APS_CROSSING"
+  | "LANEWAY_AVOIDED"
+  | "SMOOTHER_ROUTE";
+
+export interface RouteComparisonReason {
+  code: RouteComparisonReasonCode;
+  severity: RouteComparisonReasonSeverity;
+  segmentCount: number;
+  maxAbsGradePct?: number;
+  affectedDistanceM?: number;
+  climbSavedM?: number;
+  streetNames: string[];
+  location: LatLng;
+  summary: string;
+}
+
+export interface ShortestSegmentHighlight {
+  edgeId: string;
+  streetName: string;
+  points: [number, number][];
+  midpoint: LatLng;
+  gradePct: number;
+  lengthM: number;
+  issueCodes: RouteComparisonReasonCode[];
+}
+
+export interface RouteComparisonDeltas {
+  distanceM: number;
+  durationSec: number;
+  maxAbsGradePct: number;
+  totalClimbM: number;
+  totalDescentM: number;
+}
+
+export interface ComparableRouteComparison {
+  status: "comparable";
+  isSameRoute: boolean;
+  deltas: RouteComparisonDeltas;
+  headline: string;
+  avoidedReasons: RouteComparisonReason[];
+  shortestHighlights: ShortestSegmentHighlight[];
+}
+
+export interface UnroutableReferenceComparison {
+  status: "unroutable_reference";
+  presetGradeLimitPct: number;
+  minRequiredGradePct: number;
+  blockingWarnings: string[];
+  headline: string;
+  shortestIssues: RouteComparisonReason[];
+  shortestHighlights: ShortestSegmentHighlight[];
+}
+
+export type RouteComparison = ComparableRouteComparison | UnroutableReferenceComparison;
+
+export interface WalkRouteWithComparisonResult {
+  recommended: WalkRouteResult;
+  shortest: WalkRouteResult;
+  comparison: RouteComparison | null;
 }

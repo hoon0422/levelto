@@ -942,6 +942,7 @@ describe("routeWalk — Mobility Presets, cost, and durationSec", () => {
         stairsSuspected: false,
         apsSignal: false,
         unpavedPossible: true,
+        laneway: false,
       });
       expect(trailRes.segments[0].slopeTier).toBe("flat");
     }

@@ -221,6 +221,7 @@ function buildRouteSegments(path: DirectedEdge[], gradeLimitPct: number): WalkRo
       stairsSuspected: edge.stairs,
       apsSignal: edge.aps,
       unpavedPossible: edge.trail,
+      laneway: edge.laneway,
     },
   }));
 }
