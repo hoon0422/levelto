@@ -305,8 +305,11 @@ export async function routeWalk(
     distanceM += edge.len;
     durationSec += edge.len / getSpeedMs(preset.id, edge.gradePct);
     maxAbsGradePct = Math.max(maxAbsGradePct, Math.abs(edge.gradePct));
-    totalClimbM += edge.climbM;
-    totalDescentM += edge.descentM;
+    // Net rise and fall per edge, as the elevation chart draws it. The tiles' climbM/descentM add up
+    // every 5 m DEM sample step, so DEM noise shows up as metres of climb on a flat route.
+    const dz = (edge.gradePct / 100) * edge.len;
+    totalClimbM += Math.max(0, dz);
+    totalDescentM += Math.max(0, -dz);
     if (edge.sw === "crosswalk" && edge.aps && edge.edgeId !== prevEdgeId) {
       apsCrossingCount += 1;
     }
@@ -327,7 +330,7 @@ export async function routeWalk(
     },
     segments,
     elevationProfile: buildElevationProfile(path, graph.nodes, startNodeId, originSnap.point),
-    steps: buildRouteSteps(path, preset.id, originSnap.point, destSnap.point, gradeLimitPct),
+    steps: buildRouteSteps(path, preset.id, originSnap.point, destSnap.point),
     warnings: buildRouteWarnings({ path, mode, gradeLimitPct, originSnap, destSnap }),
   };
 }
