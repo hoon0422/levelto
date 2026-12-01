@@ -1,0 +1,181 @@
+import type { LatLng, MobilityPresetId, TileSource, WalkRouteResult } from "./types";
+
+export type OkWalkRoute = Extract<WalkRouteResult, { status: "OK" }>;
+
+export type TransitRoutingPreference = "LESS_WALKING" | "FEWER_TRANSFERS";
+
+export type TransitTravelMode = "BUS" | "SUBWAY" | "TRAIN" | "LIGHT_RAIL" | "RAIL";
+
+export interface TransitStopInfo {
+  name: string;
+  location: LatLng | null;
+  timeIso?: string;
+  timeText?: string;
+}
+
+export interface TransitLineInfo {
+  name: string;
+  shortName?: string;
+  color?: string;
+  textColor?: string;
+  vehicleType: string;
+  agencyName?: string;
+  headsign?: string;
+}
+
+export interface TransitLeg {
+  type: "transit";
+  departureStop: TransitStopInfo;
+  arrivalStop: TransitStopInfo;
+  line: TransitLineInfo;
+  stopCount: number;
+  distanceM: number;
+  durationSec: number;
+  /** Decoded path coordinates [lat, lng][], matching WalkRouteSegment.points. */
+  points: [number, number][];
+  /** Always "unknown" in v1 (GTFS wheelchair_boarding and elevator outages are not yet integrated). */
+  accessibility: "unknown";
+}
+
+export interface RawWalkLeg {
+  type: "walk";
+  startLocation: LatLng;
+  endLocation: LatLng;
+  distanceM: number;
+  durationSec: number;
+  points: [number, number][];
+  instructions: string[];
+}
+
+export type TransitItineraryLeg = RawWalkLeg | TransitLeg;
+
+export interface TransitItinerary {
+  legs: TransitItineraryLeg[];
+  waitDurationSec: number;
+  totalDistanceM: number;
+  totalDurationSec: number;
+}
+
+export interface TransitProviderRequest {
+  origin: LatLng;
+  destination: LatLng;
+  departureTime?: string;
+  arrivalTime?: string;
+  routingPreference?: TransitRoutingPreference;
+  allowedTravelModes?: TransitTravelMode[];
+}
+
+export interface TransitProviderError {
+  code: string;
+  message: string;
+}
+
+export type TransitProviderResult =
+  | { status: "OK"; itineraries: TransitItinerary[] }
+  | { status: "UNAVAILABLE"; code: string; message: string };
+
+export interface TransitProvider {
+  getTransitItineraries(req: TransitProviderRequest): Promise<TransitProviderResult>;
+}
+
+export type WalkLegFallbackReason = "OUT_OF_COVERAGE" | "DISCONNECTED" | "INDOOR_TRANSFER";
+
+export type WalkLeg =
+  | {
+      type: "walk";
+      source: "levelto";
+      origin: LatLng;
+      destination: LatLng;
+      route: OkWalkRoute;
+    }
+  | {
+      type: "walk";
+      source: "google_fallback";
+      reason: WalkLegFallbackReason;
+      origin: LatLng;
+      destination: LatLng;
+      distanceM: number;
+      durationSec: number;
+      points: [number, number][];
+      instructions: string[];
+    }
+  | {
+      type: "walk";
+      source: "blocked";
+      reason: "SLOPE_LIMIT_EXCEEDED";
+      origin: LatLng;
+      destination: LatLng;
+      diagnostic: {
+        minRequiredGradePct: number;
+        blockingWarnings: string[];
+      };
+      fallbackPreview: {
+        distanceM: number;
+        durationSec: number;
+        points: [number, number][];
+      };
+    };
+
+export type HybridRouteLeg = WalkLeg | TransitLeg;
+
+export type HybridAccessibilityStatus = "accessible" | "partial" | "blocked";
+
+export interface HybridRouteSummary {
+  totalDistanceM: number;
+  totalDurationSec: number;
+  walkDistanceM: number;
+  walkDurationSec: number;
+  transitDistanceM: number;
+  transitDurationSec: number;
+  waitDurationSec: number;
+  maxAbsGradePct: number | null;
+  totalClimbM: number;
+  totalDescentM: number;
+  stairWarningCount: number;
+  transferCount: number;
+  unverifiedWalkLegCount: number;
+  blockedWalkLegCount: number;
+}
+
+export interface HybridRouteCandidate {
+  accessibilityStatus: HybridAccessibilityStatus;
+  legs: HybridRouteLeg[];
+  summary: HybridRouteSummary;
+}
+
+export interface PlanRouteDeps {
+  tileSource: TileSource;
+  transitProvider: TransitProvider;
+}
+
+export interface PlanRouteRequest {
+  origin: LatLng;
+  destination: LatLng;
+  preset: MobilityPresetId;
+  gradeLimitPct?: number;
+  snapRadiusM?: number;
+  departureTime?: string;
+  arrivalTime?: string;
+  routingPreference?: TransitRoutingPreference;
+  allowedTravelModes?: TransitTravelMode[];
+}
+
+export type PlanRouteResult =
+  | {
+      kind: "walk_only";
+      reason: "UNDER_THRESHOLD" | "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE";
+      straightDistanceM: number;
+      walk: WalkRouteResult;
+      transitError?: TransitProviderError;
+    }
+  | {
+      kind: "hybrid";
+      straightDistanceM: number;
+      candidates: HybridRouteCandidate[];
+    }
+  | {
+      kind: "unavailable";
+      reason: "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE";
+      straightDistanceM: number;
+      transitError?: TransitProviderError;
+    };
