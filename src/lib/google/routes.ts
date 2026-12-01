@@ -362,8 +362,31 @@ export async function queryGoogleTransit(
     };
   }
 
-  const data = (await res.json()) as { routes?: GoogleRoute[] };
-  const itineraries = (data.routes ?? []).flatMap((route) => {
+  const invalidResponse: GoogleTransitQueryResult = {
+    status: "UNAVAILABLE",
+    httpStatus: 502,
+    code: "UPSTREAM_ERROR",
+    message: "Google Routes returned an invalid response.",
+  };
+
+  let raw: unknown;
+  try {
+    raw = await res.json();
+  } catch {
+    return invalidResponse;
+  }
+
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return invalidResponse;
+  }
+
+  const data = raw as { routes?: unknown };
+  if (data.routes !== undefined && !Array.isArray(data.routes)) {
+    return invalidResponse;
+  }
+
+  const routes = (data.routes ?? []) as GoogleRoute[];
+  const itineraries = routes.flatMap((route) => {
     const normalized = normalizeRoute(route);
     return normalized ? [normalized] : [];
   });

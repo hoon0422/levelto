@@ -2,9 +2,11 @@ import type { LatLng, MobilityPresetId, TileSource, WalkRouteResult } from "./ty
 
 export type OkWalkRoute = Extract<WalkRouteResult, { status: "OK" }>;
 
-export type TransitRoutingPreference = "LESS_WALKING" | "FEWER_TRANSFERS";
+export const TRANSIT_ROUTING_PREFERENCES = ["LESS_WALKING", "FEWER_TRANSFERS"] as const;
+export type TransitRoutingPreference = (typeof TRANSIT_ROUTING_PREFERENCES)[number];
 
-export type TransitTravelMode = "BUS" | "SUBWAY" | "TRAIN" | "LIGHT_RAIL" | "RAIL";
+export const TRANSIT_TRAVEL_MODES = ["BUS", "SUBWAY", "TRAIN", "LIGHT_RAIL", "RAIL"] as const;
+export type TransitTravelMode = (typeof TRANSIT_TRAVEL_MODES)[number];
 
 export interface TransitStopInfo {
   name: string;
