@@ -1498,3 +1498,965 @@ describe("planRoute — Ticket 03 Walk Leg edge policies", () => {
     }
   });
 });
+
+describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 km fallback", () => {
+  it("deduplicates itineraries with identical TransitLeg tuples before calling routeWalk while distinguishing delimiter collisions", async () => {
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        a1: { lat: 43.651, lng: -79.395, z: 80 },
+        a2: { lat: 43.6525, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "a1",
+          v: "a2",
+          len: 167,
+          name: "Access Ave",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+      ],
+    };
+    const r0c1: GraphTile = {
+      tileId: "r0_c1",
+      nodes: {
+        d1: { lat: 43.6525, lng: -79.37, z: 80 },
+        d2: { lat: 43.662, lng: -79.37, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_dup_only",
+          u: "d1",
+          v: "d2",
+          len: 100,
+          name: "Dup Only St",
+          pts: [
+            [43.6525, -79.37],
+            [43.662, -79.37],
+          ],
+        }),
+      ],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0, r0_c1: r0c1 });
+
+    const firstItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 130,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk to Stop|A"],
+        },
+        makeTransitLeg({
+          line: { name: "Spadina Streetcar", shortName: "510", vehicleType: "TRAM" },
+          departureStop: {
+            name: "Stop|A",
+            location: { lat: 43.6525, lng: -79.395 },
+            timeIso: "2026-12-01T14:05:00Z",
+          },
+          arrivalStop: {
+            name: "Stop B",
+            location: { lat: 43.662, lng: -79.395 },
+          },
+          durationSec: 400,
+        }),
+      ],
+      waitDurationSec: 30,
+      totalDistanceM: 1067,
+      totalDurationSec: 560,
+    };
+
+    // Identical TransitLeg tuple via shortName || name fallback (shortName omitted, name: "510").
+    // Has a RawWalkLeg ending in r0_c1 so we can prove routeWalk was never invoked for this duplicate.
+    const duplicateItinerary: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "510", vehicleType: "TRAM" },
+          departureStop: {
+            name: "Stop|A",
+            location: { lat: 43.6525, lng: -79.37 },
+            timeIso: "2026-12-01T14:05:00Z",
+          },
+          arrivalStop: {
+            name: "Stop B",
+            location: { lat: 43.662, lng: -79.37 },
+          },
+          durationSec: 400,
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.662, lng: -79.37 },
+          endLocation: { lat: 43.662, lng: -79.395 },
+          distanceM: 200,
+          durationSec: 180,
+          points: [
+            [43.662, -79.37],
+            [43.662, -79.395],
+          ],
+          instructions: ["Walk from duplicate stop"],
+        },
+      ],
+      waitDurationSec: 99,
+      totalDistanceM: 1100,
+      totalDurationSec: 679,
+    };
+
+    // Different tuple boundary ("Stop" + "A|Stop B" vs "Stop|A" + "Stop B") that naive "|" join would collide.
+    const distinctCollisionCheckItinerary: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "510", shortName: "", vehicleType: "TRAM" },
+          departureStop: {
+            name: "Stop",
+            location: { lat: 43.651, lng: -79.395 },
+            timeIso: "2026-12-01T14:05:00Z",
+          },
+          arrivalStop: {
+            name: "A|Stop B",
+            location: { lat: 43.662, lng: -79.395 },
+          },
+          durationSec: 450,
+        }),
+      ],
+      waitDurationSec: 45,
+      totalDistanceM: 900,
+      totalDurationSec: 495,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [firstItinerary, duplicateItinerary, distinctCollisionCheckItinerary],
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.662, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalledWith("r0_c1");
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(2);
+      const waitDurations = result.candidates.map((c) => c.summary.waitDurationSec);
+      expect(waitDurations).toContain(30);
+      expect(waitDurations).toContain(45);
+      expect(waitDurations).not.toContain(99);
+    }
+  });
+
+  it("filters walk-only itineraries and caps unique candidates at MAX_HYBRID_CANDIDATES (3) before calling routeWalk", async () => {
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        a1: { lat: 43.651, lng: -79.395, z: 80 },
+        a2: { lat: 43.6525, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "a1",
+          v: "a2",
+          len: 167,
+          name: "Access Ave",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+      ],
+    };
+    const r0c1: GraphTile = {
+      tileId: "r0_c1",
+      nodes: {
+        d1: { lat: 43.6525, lng: -79.37, z: 80 },
+        d2: { lat: 43.662, lng: -79.37, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_fourth_only",
+          u: "d1",
+          v: "d2",
+          len: 100,
+          name: "Fourth Candidate St",
+          pts: [
+            [43.6525, -79.37],
+            [43.662, -79.37],
+          ],
+        }),
+      ],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0, r0_c1: r0c1 });
+
+    const walkOnlyItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.662, lng: -79.395 },
+          distanceM: 1220,
+          durationSec: 900,
+          points: [
+            [43.651, -79.395],
+            [43.662, -79.395],
+          ],
+          instructions: ["Walk all the way"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1220,
+      totalDurationSec: 900,
+    };
+
+    const makeUniqueItinerary = (
+      shortName: string,
+      waitDurationSec: number,
+      lng = -79.395,
+    ): TransitItinerary => ({
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng },
+          distanceM: 167,
+          durationSec: 130,
+          points: [
+            [43.651, -79.395],
+            [43.6525, lng],
+          ],
+          instructions: [`Walk to ${shortName}`],
+        },
+        makeTransitLeg({
+          line: { name: `Route ${shortName}`, shortName, vehicleType: "BUS" },
+          departureStop: { name: `Stop ${shortName}`, location: { lat: 43.6525, lng } },
+          arrivalStop: { name: "Stop Dest", location: { lat: 43.662, lng: -79.395 } },
+          durationSec: 300,
+        }),
+      ],
+      waitDurationSec,
+      totalDistanceM: 1067,
+      totalDurationSec: 430 + waitDurationSec,
+    });
+
+    const cand1 = makeUniqueItinerary("510", 10);
+    const cand1Dup = makeUniqueItinerary("510", 99, -79.37);
+    const cand2 = makeUniqueItinerary("504", 20);
+    const cand3 = makeUniqueItinerary("501", 30);
+    const cand4 = makeUniqueItinerary("505", 40, -79.37);
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [walkOnlyItinerary, cand1, cand1Dup, cand2, cand3, cand4],
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.662, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalledWith("r0_c1");
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(3);
+      const lineNames = result.candidates.map((c) => {
+        const transit = c.legs.find((l) => l.type === "transit");
+        return transit?.type === "transit" ? transit.line.shortName : undefined;
+      });
+      expect(lineNames).toEqual(["510", "504", "501"]);
+    }
+  });
+
+  it("ranks candidates by accessibilityStatus (accessible -> partial -> blocked) even when blocked/partial candidates are faster", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_blocked: { lat: 43.652, lng: -79.395, z: 95 },
+        s_acc: { lat: 43.651, lng: -79.393, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_steep",
+          u: "o",
+          v: "s_blocked",
+          len: 100,
+          name: "Steep Stop St",
+          gFwd: 15,
+          maxG: 15,
+          climbFwd: 15,
+          pts: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_flat",
+          u: "o",
+          v: "s_acc",
+          len: 160,
+          name: "Flat Stop St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.393],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    // 1) Blocked candidate: fastest totalDurationSec (80 + 200 = 280 s)
+    const blockedItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.652, lng: -79.395 },
+          distanceM: 100,
+          durationSec: 80,
+          points: [
+            [43.651, -79.395],
+            [43.652, -79.395],
+          ],
+          instructions: ["Walk steep"],
+        },
+        makeTransitLeg({
+          line: { name: "Blocked Line", shortName: "B1", vehicleType: "BUS" },
+          departureStop: { name: "Steep Stop", location: { lat: 43.652, lng: -79.395 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 200,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1000,
+      totalDurationSec: 280,
+    };
+
+    // 2) Partial candidate (stop outside coverage): middle totalDurationSec (90 + 250 = 340 s)
+    const partialItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.655, lng: -79.38 },
+          distanceM: 120,
+          durationSec: 90,
+          points: [
+            [43.651, -79.395],
+            [43.655, -79.38],
+          ],
+          instructions: ["Walk out of coverage"],
+        },
+        makeTransitLeg({
+          line: { name: "Partial Line", shortName: "P1", vehicleType: "BUS" },
+          departureStop: { name: "Remote Stop", location: { lat: 43.655, lng: -79.38 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 250,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1020,
+      totalDurationSec: 340,
+    };
+
+    // 3) Accessible candidate: slowest totalDurationSec (160 + 400 = 560 s)
+    const accessibleItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.393 },
+          distanceM: 160,
+          durationSec: 160,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.393],
+          ],
+          instructions: ["Walk flat"],
+        },
+        makeTransitLeg({
+          line: { name: "Accessible Line", shortName: "A1", vehicleType: "SUBWAY" },
+          departureStop: { name: "Flat Stop", location: { lat: 43.651, lng: -79.393 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 400,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1060,
+      totalDurationSec: 560,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [blockedItinerary, partialItinerary, accessibleItinerary],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates.map((c) => c.accessibilityStatus)).toEqual([
+        "accessible",
+        "partial",
+        "blocked",
+      ]);
+      expect(result.candidates.map((c) => c.summary.totalDurationSec)).toEqual([560, 340, 280]);
+    }
+  });
+
+  it("ranks a stair-free detour with longer totalDurationSec ahead of a faster candidate carrying STAIR_SUSPECTED within the same tier", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_stairs: { lat: 43.6525, lng: -79.395, z: 80 },
+        s_detour: { lat: 43.651, lng: -79.392, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_stairs",
+          u: "o",
+          v: "s_stairs",
+          len: 100,
+          name: "Stairs Shortcut",
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_detour",
+          u: "o",
+          v: "s_detour",
+          len: 250,
+          name: "Accessible Ramp Detour",
+          stairs: false,
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    // Faster overall (100 s walk + 200 s transit = 300 s), but carries STAIR_SUSPECTED
+    const fasterWithStairs: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Take Stairs Shortcut"],
+        },
+        makeTransitLeg({
+          line: { name: "Fast Stair Line", shortName: "S1", vehicleType: "BUS" },
+          departureStop: { name: "Stairs Stop", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 200,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1000,
+      totalDurationSec: 300,
+    };
+
+    // Slower overall (250 s walk + 250 s transit = 500 s), but stair-free
+    const slowerStairFree: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.392 },
+          distanceM: 250,
+          durationSec: 250,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+          instructions: ["Take Accessible Ramp Detour"],
+        },
+        makeTransitLeg({
+          line: { name: "Detour Safe Line", shortName: "D1", vehicleType: "SUBWAY" },
+          departureStop: { name: "Detour Stop", location: { lat: 43.651, lng: -79.392 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 250,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1150,
+      totalDurationSec: 500,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [fasterWithStairs, slowerStairFree],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(2);
+      expect(result.candidates[0]!.accessibilityStatus).toBe("accessible");
+      expect(result.candidates[1]!.accessibilityStatus).toBe("accessible");
+      expect(result.candidates[0]!.summary.stairWarningCount).toBe(0);
+      expect(result.candidates[0]!.summary.totalDurationSec).toBe(500);
+      expect(result.candidates[1]!.summary.stairWarningCount).toBe(1);
+      expect(result.candidates[1]!.summary.totalDurationSec).toBe(300);
+    }
+  });
+
+  it("ranks candidates within the same tier and stair-safety bucket by totalDurationSec ascending, then walkDistanceM ascending", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_long: { lat: 43.6525, lng: -79.395, z: 80 },
+        s_short: { lat: 43.651, lng: -79.392, z: 80 },
+        s_fast: { lat: 43.651, lng: -79.3975, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_long",
+          u: "o",
+          v: "s_long",
+          len: 200,
+          name: "Long Walk St",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_short",
+          u: "o",
+          v: "s_short",
+          len: 100,
+          name: "Short Walk St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+        }),
+        makeEdge({
+          id: "e_fast",
+          u: "o",
+          v: "s_fast",
+          len: 150,
+          name: "Fast Total St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    // 200 s walk + 300 s transit = 500 s total, 200 m walk
+    const tiedLongWalk: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 200,
+          durationSec: 200,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk long"],
+        },
+        makeTransitLeg({
+          line: { name: "Line Long Walk", shortName: "L1", vehicleType: "BUS" },
+          departureStop: { name: "Long Stop", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 300,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1100,
+      totalDurationSec: 500,
+    };
+
+    // 100 s walk + 400 s transit = 500 s total, 100 m walk (ties duration, wins on walkDistanceM)
+    const tiedShortWalk: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.392 },
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+          instructions: ["Walk short"],
+        },
+        makeTransitLeg({
+          line: { name: "Line Short Walk", shortName: "S1", vehicleType: "BUS" },
+          departureStop: { name: "Short Stop", location: { lat: 43.651, lng: -79.392 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 400,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1000,
+      totalDurationSec: 500,
+    };
+
+    // 150 s walk + 250 s transit = 400 s total, 150 m walk (wins on totalDurationSec)
+    const fastestTotal: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.3975 },
+          distanceM: 150,
+          durationSec: 150,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+          instructions: ["Walk medium"],
+        },
+        makeTransitLeg({
+          line: { name: "Line Fastest", shortName: "F1", vehicleType: "SUBWAY" },
+          departureStop: { name: "Fast Stop", location: { lat: 43.651, lng: -79.3975 } },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: 250,
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1050,
+      totalDurationSec: 400,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [tiedLongWalk, tiedShortWalk, fastestTotal],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(
+        result.candidates.map((c) => ({
+          totalDurationSec: c.summary.totalDurationSec,
+          walkDistanceM: c.summary.walkDistanceM,
+        })),
+      ).toEqual([
+        { totalDurationSec: 400, walkDistanceM: 150 },
+        { totalDurationSec: 500, walkDistanceM: 100 },
+        { totalDurationSec: 500, walkDistanceM: 200 },
+      ]);
+    }
+  });
+
+  it("falls back to recommended routeWalk with preset/gradeLimitPct/snapRadiusM on NO_TRANSIT_FOUND when straight distance <= 3,000 m", async () => {
+    // origin (43.651, -79.3964) -> destination (43.67795, -79.395) is ~2,998.8 m (<= 3,000 m)
+    // Spans r0_c0 (43.65..43.668) and r1_c0 (43.668..43.686).
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 80 },
+        n_mid: { lat: 43.665, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_south",
+          u: "n1",
+          v: "n_mid",
+          len: 1557,
+          name: "Spadina South",
+          pts: [
+            [43.651, -79.395],
+            [43.665, -79.395],
+          ],
+        }),
+      ],
+    };
+    const r1c0: GraphTile = {
+      tileId: "r1_c0",
+      nodes: {
+        n_mid: { lat: 43.665, lng: -79.395, z: 80 },
+        n2: { lat: 43.67795, lng: -79.395, z: 145 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_north_steep",
+          u: "n_mid",
+          v: "n2",
+          len: 1443,
+          name: "Spadina North",
+          gFwd: 4.5,
+          maxG: 4.5,
+          climbFwd: 65,
+          pts: [
+            [43.665, -79.395],
+            [43.67795, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: r0c0, r1_c0: r1c0 });
+
+    const origin = { lat: 43.651, lng: -79.3964 }; // ~112.6 m west of n1 -> requires snapRadiusM: 150
+    const destination = { lat: 43.67795, lng: -79.395 };
+
+    // Provider returns only a walk-only itinerary (0 TransitLegs), which filters down to 0 valid itineraries
+    const walkOnlyGoogleResponse: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: destination,
+          distanceM: 3000,
+          durationSec: 2200,
+          points: [
+            [origin.lat, origin.lng],
+            [destination.lat, destination.lng],
+          ],
+          instructions: ["Walk straight north"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 3000,
+      totalDurationSec: 2200,
+    };
+
+    const okFallback = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [walkOnlyGoogleResponse],
+          }),
+        },
+      },
+      {
+        origin,
+        destination,
+        preset: "power",
+        gradeLimitPct: 5,
+        snapRadiusM: 150,
+      },
+    );
+
+    expect(okFallback.kind).toBe("walk_only");
+    if (okFallback.kind === "walk_only") {
+      expect(okFallback.reason).toBe("NO_TRANSIT_FOUND");
+      expect("transitError" in okFallback).toBe(false);
+      expect(okFallback.straightDistanceM).toBeGreaterThan(2990);
+      expect(okFallback.straightDistanceM).toBeLessThanOrEqual(WALK_FALLBACK_MAX_STRAIGHT_M);
+      expect(okFallback.walk.status).toBe("OK");
+      if (okFallback.walk.status === "OK") {
+        expect(okFallback.walk.summary.distanceM).toBe(3000);
+        // power preset: 0% = 1.35 m/s, 4.5% = 1.15 m/s
+        expect(okFallback.walk.summary.durationSec).toBeCloseTo(1557 / 1.35 + 1443 / 1.15, 4);
+      }
+    }
+
+    // Lowering gradeLimitPct below 4.5% propagates to the fallback routeWalk as well
+    const blockedFallback = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({ status: "OK", itineraries: [] }),
+        },
+      },
+      {
+        origin,
+        destination,
+        preset: "power",
+        gradeLimitPct: 4,
+        snapRadiusM: 150,
+      },
+    );
+
+    expect(blockedFallback.kind).toBe("walk_only");
+    if (blockedFallback.kind === "walk_only") {
+      expect(blockedFallback.reason).toBe("NO_TRANSIT_FOUND");
+      expect("transitError" in blockedFallback).toBe(false);
+      expect(blockedFallback.walk.status).toBe("UNROUTABLE_UNDER_PRESET");
+    }
+  });
+
+  it("falls back to recommended routeWalk with transitError on TRANSIT_UNAVAILABLE when straight distance <= 3,000 m", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 80 },
+        n2: { lat: 43.662, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_spadina",
+          u: "n1",
+          v: "n2",
+          len: 1223,
+          name: "Spadina Ave",
+          pts: [
+            [43.651, -79.395],
+            [43.662, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "UNAVAILABLE",
+            code: "DAILY_LIMIT",
+            message: "Transit quota exceeded",
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.662, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(result.kind).toBe("walk_only");
+    if (result.kind === "walk_only") {
+      expect(result.reason).toBe("TRANSIT_UNAVAILABLE");
+      expect(result.transitError).toEqual({
+        code: "DAILY_LIMIT",
+        message: "Transit quota exceeded",
+      });
+      expect(result.straightDistanceM).toBeGreaterThan(1000);
+      expect(result.straightDistanceM).toBeLessThanOrEqual(WALK_FALLBACK_MAX_STRAIGHT_M);
+      expect(result.walk.status).toBe("OK");
+      if (result.walk.status === "OK") {
+        expect(result.walk.summary.distanceM).toBe(1223);
+      }
+    }
+  });
+
+  it("returns unavailable without calling routeWalk on NO_TRANSIT_FOUND and TRANSIT_UNAVAILABLE when straight distance > 3,000 m", async () => {
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { lat: 43.651, lng: -79.395, z: 80 },
+      },
+      edges: [],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0 });
+
+    // ~3,000.6 m (> WALK_FALLBACK_MAX_STRAIGHT_M = 3000)
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.677985, lng: -79.395 };
+
+    const noTransitResult = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({ status: "OK", itineraries: [] }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalled();
+    expect(noTransitResult).toEqual({
+      kind: "unavailable",
+      reason: "NO_TRANSIT_FOUND",
+      straightDistanceM: expect.any(Number),
+    });
+    expect(noTransitResult.straightDistanceM).toBeGreaterThan(WALK_FALLBACK_MAX_STRAIGHT_M);
+    expect("transitError" in noTransitResult).toBe(false);
+
+    const unavailableResult = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "UNAVAILABLE",
+            code: "UPSTREAM_UNREACHABLE",
+            message: "Routes API network error",
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalled();
+    expect(unavailableResult).toEqual({
+      kind: "unavailable",
+      reason: "TRANSIT_UNAVAILABLE",
+      straightDistanceM: expect.any(Number),
+      transitError: {
+        code: "UPSTREAM_UNREACHABLE",
+        message: "Routes API network error",
+      },
+    });
+    expect(unavailableResult.straightDistanceM).toBeGreaterThan(WALK_FALLBACK_MAX_STRAIGHT_M);
+  });
+});
