@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { queryGoogleTransit } from "@/lib/google/routes";
+import { TRANSIT_ROUTING_PREFERENCES, TRANSIT_TRAVEL_MODES } from "@/lib/routing";
 
 export const dynamic = "force-dynamic";
 
@@ -15,10 +16,8 @@ const bodySchema = z
     destination: latLngSchema,
     departureTime: z.iso.datetime({ offset: true }).optional(),
     arrivalTime: z.iso.datetime({ offset: true }).optional(),
-    routingPreference: z.enum(["LESS_WALKING", "FEWER_TRANSFERS"]).optional(),
-    allowedTravelModes: z
-      .array(z.enum(["BUS", "SUBWAY", "TRAIN", "LIGHT_RAIL", "RAIL"]))
-      .optional(),
+    routingPreference: z.enum(TRANSIT_ROUTING_PREFERENCES).optional(),
+    allowedTravelModes: z.array(z.enum(TRANSIT_TRAVEL_MODES)).optional(),
   })
   .refine((data) => !(data.departureTime !== undefined && data.arrivalTime !== undefined), {
     message: "Specify either departureTime or arrivalTime, not both.",

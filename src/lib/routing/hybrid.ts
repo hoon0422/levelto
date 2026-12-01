@@ -13,6 +13,7 @@ import type {
   TransitLeg,
   TransitProviderError,
   WalkLeg,
+  WalkLegFallbackReason,
 } from "./hybrid-types";
 import { routeWalk } from "./route-walk";
 import type { LatLng, TileSource } from "./types";
@@ -99,6 +100,24 @@ function runRecommendedWalk(
   });
 }
 
+function toGoogleFallbackWalkLeg(
+  rawWalk: RawWalkLeg,
+  anchors: WalkLegAnchors,
+  reason: WalkLegFallbackReason,
+): Extract<WalkLeg, { source: "google_fallback" }> {
+  return {
+    type: "walk",
+    source: "google_fallback",
+    reason,
+    origin: anchors.origin,
+    destination: anchors.destination,
+    distanceM: rawWalk.distanceM,
+    durationSec: rawWalk.durationSec,
+    points: rawWalk.points,
+    instructions: rawWalk.instructions,
+  };
+}
+
 async function resolveWalkLeg(
   tileSource: TileSource,
   rawWalk: RawWalkLeg,
@@ -110,17 +129,7 @@ async function resolveWalkLeg(
     isTransferBetweenTransit &&
     haversineM(anchors.origin, anchors.destination) < INDOOR_TRANSFER_MAX_STRAIGHT_M
   ) {
-    return {
-      type: "walk",
-      source: "google_fallback",
-      reason: "INDOOR_TRANSFER",
-      origin: anchors.origin,
-      destination: anchors.destination,
-      distanceM: rawWalk.distanceM,
-      durationSec: rawWalk.durationSec,
-      points: rawWalk.points,
-      instructions: rawWalk.instructions,
-    };
+    return toGoogleFallbackWalkLeg(rawWalk, anchors, "INDOOR_TRANSFER");
   }
 
   const walkResult = await runRecommendedWalk(tileSource, anchors.origin, anchors.destination, req);
@@ -136,17 +145,7 @@ async function resolveWalkLeg(
   }
 
   if (walkResult.status === "OUT_OF_COVERAGE" || walkResult.status === "DISCONNECTED") {
-    return {
-      type: "walk",
-      source: "google_fallback",
-      reason: walkResult.status,
-      origin: anchors.origin,
-      destination: anchors.destination,
-      distanceM: rawWalk.distanceM,
-      durationSec: rawWalk.durationSec,
-      points: rawWalk.points,
-      instructions: rawWalk.instructions,
-    };
+    return toGoogleFallbackWalkLeg(rawWalk, anchors, walkResult.status);
   }
 
   return {
@@ -185,21 +184,10 @@ function compareHybridCandidates(a: HybridRouteCandidate, b: HybridRouteCandidat
   return a.summary.walkDistanceM - b.summary.walkDistanceM;
 }
 
-function computeAccessibilityStatus(legs: HybridRouteLeg[]): HybridAccessibilityStatus {
-  let hasPartialFallback = false;
-  for (const leg of legs) {
-    if (leg.type !== "walk") continue;
-    if (leg.source === "blocked") {
-      return "blocked";
-    }
-    if (leg.source === "google_fallback" && leg.reason !== "INDOOR_TRANSFER") {
-      hasPartialFallback = true;
-    }
-  }
-  return hasPartialFallback ? "partial" : "accessible";
-}
-
-function summarizeCandidate(legs: HybridRouteLeg[], waitDurationSec: number): HybridRouteSummary {
+function analyzeCandidateLegs(
+  legs: HybridRouteLeg[],
+  waitDurationSec: number,
+): { accessibilityStatus: HybridAccessibilityStatus; summary: HybridRouteSummary } {
   let walkDistanceM = 0;
   let walkDurationSec = 0;
   let transitDistanceM = 0;
@@ -211,6 +199,7 @@ function summarizeCandidate(legs: HybridRouteLeg[], waitDurationSec: number): Hy
   let stairWarningCount = 0;
   let unverifiedWalkLegCount = 0;
   let blockedWalkLegCount = 0;
+  let hasPartialFallback = false;
 
   for (const leg of legs) {
     if (leg.type === "transit") {
@@ -241,6 +230,9 @@ function summarizeCandidate(legs: HybridRouteLeg[], waitDurationSec: number): Hy
       walkDistanceM += leg.distanceM;
       walkDurationSec += leg.durationSec;
       unverifiedWalkLegCount += 1;
+      if (leg.reason !== "INDOOR_TRANSFER") {
+        hasPartialFallback = true;
+      }
     } else {
       walkDistanceM += leg.fallbackPreview.distanceM;
       walkDurationSec += leg.fallbackPreview.durationSec;
@@ -248,21 +240,27 @@ function summarizeCandidate(legs: HybridRouteLeg[], waitDurationSec: number): Hy
     }
   }
 
+  const accessibilityStatus: HybridAccessibilityStatus =
+    blockedWalkLegCount > 0 ? "blocked" : hasPartialFallback ? "partial" : "accessible";
+
   return {
-    totalDistanceM: walkDistanceM + transitDistanceM,
-    totalDurationSec: walkDurationSec + transitDurationSec + waitDurationSec,
-    walkDistanceM,
-    walkDurationSec,
-    transitDistanceM,
-    transitDurationSec,
-    waitDurationSec,
-    maxAbsGradePct,
-    totalClimbM,
-    totalDescentM,
-    stairWarningCount,
-    transferCount: Math.max(0, transitLegCount - 1),
-    unverifiedWalkLegCount,
-    blockedWalkLegCount,
+    accessibilityStatus,
+    summary: {
+      totalDistanceM: walkDistanceM + transitDistanceM,
+      totalDurationSec: walkDurationSec + transitDurationSec + waitDurationSec,
+      walkDistanceM,
+      walkDurationSec,
+      transitDistanceM,
+      transitDurationSec,
+      waitDurationSec,
+      maxAbsGradePct,
+      totalClimbM,
+      totalDescentM,
+      stairWarningCount,
+      transferCount: Math.max(0, transitLegCount - 1),
+      unverifiedWalkLegCount,
+      blockedWalkLegCount,
+    },
   };
 }
 
@@ -287,10 +285,11 @@ async function buildHybridCandidate(
     legs.push(await resolveWalkLeg(tileSource, leg, anchors, isTransferBetweenTransit, req));
   }
 
+  const { accessibilityStatus, summary } = analyzeCandidateLegs(legs, itinerary.waitDurationSec);
   return {
-    accessibilityStatus: computeAccessibilityStatus(legs),
+    accessibilityStatus,
     legs,
-    summary: summarizeCandidate(legs, itinerary.waitDurationSec),
+    summary,
   };
 }
 

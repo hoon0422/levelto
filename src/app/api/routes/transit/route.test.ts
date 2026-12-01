@@ -20,6 +20,7 @@ describe("POST /api/routes/transit", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -193,23 +194,45 @@ describe("POST /api/routes/transit", () => {
     const fetchMock = vi.fn(async () => Response.json({ routes: [] }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const res = await postTransit({
+    const depRes = await postTransit({
+      origin,
+      destination,
+      departureTime: "2026-12-01T14:00:00Z",
+      routingPreference: "LESS_WALKING",
+      allowedTravelModes: ["RAIL"],
+    });
+    expect(depRes.status).toBe(200);
+
+    const [, depInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const depBody = JSON.parse(depInit.body as string) as Record<string, unknown>;
+    expect(depBody).toMatchObject({
+      departureTime: "2026-12-01T14:00:00Z",
+      transitPreferences: {
+        routingPreference: "LESS_WALKING",
+        allowedTravelModes: ["RAIL"],
+      },
+    });
+    expect(depBody).not.toHaveProperty("arrivalTime");
+
+    const arrRes = await postTransit({
       origin,
       destination,
       arrivalTime: "2026-12-01T15:00:00Z",
       routingPreference: "FEWER_TRANSFERS",
       allowedTravelModes: ["SUBWAY", "BUS"],
     });
-    expect(res.status).toBe(200);
+    expect(arrRes.status).toBe(200);
 
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(JSON.parse(init.body as string)).toMatchObject({
+    const [, arrInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    const arrBody = JSON.parse(arrInit.body as string) as Record<string, unknown>;
+    expect(arrBody).toMatchObject({
       arrivalTime: "2026-12-01T15:00:00Z",
       transitPreferences: {
         routingPreference: "FEWER_TRANSFERS",
         allowedTravelModes: ["SUBWAY", "BUS"],
       },
     });
+    expect(arrBody).not.toHaveProperty("departureTime");
   });
 
   it("merges consecutive WALK steps, computes waitDurationSec, and drops walk-only Google routes", async () => {
@@ -360,6 +383,46 @@ describe("POST /api/routes/transit", () => {
     expect(await upstreamErr.json()).toMatchObject({ error: { code: "UPSTREAM_ERROR" } });
   });
 
+  it("maps HTTP 200 with invalid JSON or non-object JSON to 502 UPSTREAM_ERROR without throwing", async () => {
+    const badResponses = [
+      () =>
+        new Response("<html>bad gateway</html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        }),
+      () => Response.json([]),
+      () => Response.json("bad"),
+      () => Response.json(null),
+      () => Response.json({ routes: "not-an-array" }),
+    ];
+
+    const { createGoogleTransitProvider } = await import("@/lib/google/routes");
+    const provider = createGoogleTransitProvider();
+
+    for (const makeRes of badResponses) {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => makeRes()),
+      );
+
+      const routeRes = await postTransit({ origin, destination });
+      expect(routeRes.status).toBe(502);
+      expect(await routeRes.json()).toEqual({
+        error: {
+          code: "UPSTREAM_ERROR",
+          message: "Google Routes returned an invalid response.",
+        },
+      });
+
+      const providerRes = await provider.getTransitItineraries({ origin, destination });
+      expect(providerRes).toEqual({
+        status: "UNAVAILABLE",
+        code: "UPSTREAM_ERROR",
+        message: "Google Routes returned an invalid response.",
+      });
+    }
+  });
+
   it("enforces the 300/day quota and returns 429 DAILY_LIMIT without calling Google", async () => {
     const fetchMock = vi.fn(async () => Response.json({ routes: [] }));
     vi.stubGlobal("fetch", fetchMock);
@@ -384,6 +447,38 @@ describe("POST /api/routes/transit", () => {
     expect(blocked.status).toBe(429);
     expect(await blocked.json()).toMatchObject({ error: { code: "DAILY_LIMIT" } });
     expect(fetchMock).toHaveBeenCalledTimes(300);
+  });
+
+  it("enforces the 9,000/month quota across UTC days and returns 429 DAILY_LIMIT without calling Google", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => Response.json({ routes: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { POST } = await import("./route");
+    const payload = JSON.stringify({ origin, destination });
+
+    for (let day = 1; day <= 30; day++) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 2, day, 12, 0, 0)));
+      for (let i = 0; i < 300; i++) {
+        const res = await POST(
+          new Request("http://localhost/api/routes/transit", {
+            method: "POST",
+            body: payload,
+          }),
+        );
+        expect(res.status).toBe(200);
+      }
+    }
+
+    vi.setSystemTime(new Date(Date.UTC(2026, 2, 31, 12, 0, 0)));
+    const blocked = await POST(
+      new Request("http://localhost/api/routes/transit", {
+        method: "POST",
+        body: payload,
+      }),
+    );
+    expect(blocked.status).toBe(429);
+    expect(await blocked.json()).toMatchObject({ error: { code: "DAILY_LIMIT" } });
+    expect(fetchMock).toHaveBeenCalledTimes(9000);
   });
 
   it("createGoogleTransitProvider shares normalization, error mapping, and quota with the route", async () => {
