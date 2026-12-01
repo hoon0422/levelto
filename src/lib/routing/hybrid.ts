@@ -10,6 +10,8 @@ import type {
   RawWalkLeg,
   TransitItinerary,
   TransitItineraryLeg,
+  TransitLeg,
+  TransitProviderError,
   WalkLeg,
 } from "./hybrid-types";
 import { routeWalk } from "./route-walk";
@@ -27,6 +29,31 @@ interface WalkLegAnchors {
 
 function hasTransitLeg(itinerary: TransitItinerary): boolean {
   return itinerary.legs.some((leg) => leg.type === "transit");
+}
+
+function buildItineraryDedupKey(itinerary: TransitItinerary): string {
+  const transitTuples = itinerary.legs
+    .filter((leg): leg is TransitLeg => leg.type === "transit")
+    .map((leg) => [
+      leg.line.shortName || leg.line.name,
+      leg.departureStop.name,
+      leg.arrivalStop.name,
+      leg.departureStop.timeIso ?? "",
+    ]);
+  return JSON.stringify(transitTuples);
+}
+
+function deduplicateItineraries(itineraries: TransitItinerary[]): TransitItinerary[] {
+  const seen = new Set<string>();
+  const unique: TransitItinerary[] = [];
+  for (const itinerary of itineraries) {
+    const key = buildItineraryDedupKey(itinerary);
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(itinerary);
+    }
+  }
+  return unique;
 }
 
 function resolveWalkLegAnchors(
@@ -56,6 +83,22 @@ function resolveWalkLegAnchors(
   return { origin, destination };
 }
 
+function runRecommendedWalk(
+  tileSource: TileSource,
+  origin: LatLng,
+  destination: LatLng,
+  req: PlanRouteRequest,
+) {
+  return routeWalk(tileSource, {
+    origin,
+    destination,
+    preset: req.preset,
+    mode: "recommended",
+    gradeLimitPct: req.gradeLimitPct,
+    snapRadiusM: req.snapRadiusM,
+  });
+}
+
 async function resolveWalkLeg(
   tileSource: TileSource,
   rawWalk: RawWalkLeg,
@@ -80,14 +123,7 @@ async function resolveWalkLeg(
     };
   }
 
-  const walkResult = await routeWalk(tileSource, {
-    origin: anchors.origin,
-    destination: anchors.destination,
-    preset: req.preset,
-    mode: "recommended",
-    gradeLimitPct: req.gradeLimitPct,
-    snapRadiusM: req.snapRadiusM,
-  });
+  const walkResult = await runRecommendedWalk(tileSource, anchors.origin, anchors.destination, req);
 
   if (walkResult.status === "OK") {
     return {
@@ -126,6 +162,27 @@ async function resolveWalkLeg(
       points: rawWalk.points,
     },
   };
+}
+
+const ACCESSIBILITY_RANK: Record<HybridAccessibilityStatus, number> = {
+  accessible: 0,
+  partial: 1,
+  blocked: 2,
+};
+
+function compareHybridCandidates(a: HybridRouteCandidate, b: HybridRouteCandidate): number {
+  const tierDiff =
+    ACCESSIBILITY_RANK[a.accessibilityStatus] - ACCESSIBILITY_RANK[b.accessibilityStatus];
+  if (tierDiff !== 0) return tierDiff;
+
+  const aHasStairs = a.summary.stairWarningCount > 0 ? 1 : 0;
+  const bHasStairs = b.summary.stairWarningCount > 0 ? 1 : 0;
+  if (aHasStairs !== bHasStairs) return aHasStairs - bHasStairs;
+
+  const durationDiff = a.summary.totalDurationSec - b.summary.totalDurationSec;
+  if (durationDiff !== 0) return durationDiff;
+
+  return a.summary.walkDistanceM - b.summary.walkDistanceM;
 }
 
 function computeAccessibilityStatus(legs: HybridRouteLeg[]): HybridAccessibilityStatus {
@@ -237,6 +294,32 @@ async function buildHybridCandidate(
   };
 }
 
+async function resolveTransitFallback(
+  tileSource: TileSource,
+  req: PlanRouteRequest,
+  straightDistanceM: number,
+  reason: "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE",
+  transitError?: TransitProviderError,
+): Promise<PlanRouteResult> {
+  if (straightDistanceM <= WALK_FALLBACK_MAX_STRAIGHT_M) {
+    const walk = await runRecommendedWalk(tileSource, req.origin, req.destination, req);
+    return {
+      kind: "walk_only",
+      reason,
+      straightDistanceM,
+      walk,
+      ...(transitError ? { transitError } : {}),
+    };
+  }
+
+  return {
+    kind: "unavailable",
+    reason,
+    straightDistanceM,
+    ...(transitError ? { transitError } : {}),
+  };
+}
+
 /**
  * Plan an accessible route combining Pedestrian Network walking routes and public transit.
  */
@@ -247,14 +330,7 @@ export async function planRoute(
   const straightDistanceM = haversineM(req.origin, req.destination);
 
   if (straightDistanceM < HYBRID_THRESHOLD_M) {
-    const walk = await routeWalk(deps.tileSource, {
-      origin: req.origin,
-      destination: req.destination,
-      preset: req.preset,
-      mode: "recommended",
-      gradeLimitPct: req.gradeLimitPct,
-      snapRadiusM: req.snapRadiusM,
-    });
+    const walk = await runRecommendedWalk(deps.tileSource, req.origin, req.destination, req);
     return {
       kind: "walk_only",
       reason: "UNDER_THRESHOLD",
@@ -273,17 +349,27 @@ export async function planRoute(
   });
 
   if (transitResult.status !== "OK") {
-    throw new Error(`Transit status ${transitResult.status} handling is outside Ticket 01 scope`);
+    return resolveTransitFallback(deps.tileSource, req, straightDistanceM, "TRANSIT_UNAVAILABLE", {
+      code: transitResult.code,
+      message: transitResult.message,
+    });
   }
 
   const validItineraries = transitResult.itineraries.filter(hasTransitLeg);
   if (validItineraries.length === 0) {
-    throw new Error("No valid transit itineraries fallback handling is outside Ticket 01 scope");
+    return resolveTransitFallback(deps.tileSource, req, straightDistanceM, "NO_TRANSIT_FOUND");
   }
 
-  const candidates = await Promise.all(
-    validItineraries.map((itinerary) => buildHybridCandidate(deps.tileSource, itinerary, req)),
+  const deduplicatedItineraries = deduplicateItineraries(validItineraries).slice(
+    0,
+    MAX_HYBRID_CANDIDATES,
   );
+  const candidates = await Promise.all(
+    deduplicatedItineraries.map((itinerary) =>
+      buildHybridCandidate(deps.tileSource, itinerary, req),
+    ),
+  );
+  candidates.sort(compareHybridCandidates);
 
   return {
     kind: "hybrid",
