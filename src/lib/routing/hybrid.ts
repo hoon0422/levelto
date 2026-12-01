@@ -60,8 +60,26 @@ async function resolveWalkLeg(
   tileSource: TileSource,
   rawWalk: RawWalkLeg,
   anchors: WalkLegAnchors,
+  isTransferBetweenTransit: boolean,
   req: PlanRouteRequest,
 ): Promise<WalkLeg> {
+  if (
+    isTransferBetweenTransit &&
+    haversineM(anchors.origin, anchors.destination) < INDOOR_TRANSFER_MAX_STRAIGHT_M
+  ) {
+    return {
+      type: "walk",
+      source: "google_fallback",
+      reason: "INDOOR_TRANSFER",
+      origin: anchors.origin,
+      destination: anchors.destination,
+      distanceM: rawWalk.distanceM,
+      durationSec: rawWalk.durationSec,
+      points: rawWalk.points,
+      instructions: rawWalk.instructions,
+    };
+  }
+
   const walkResult = await routeWalk(tileSource, {
     origin: anchors.origin,
     destination: anchors.destination,
@@ -81,7 +99,33 @@ async function resolveWalkLeg(
     };
   }
 
-  throw new Error(`Walk leg status ${walkResult.status} handling is outside Ticket 01 scope`);
+  if (walkResult.status === "OUT_OF_COVERAGE" || walkResult.status === "DISCONNECTED") {
+    return {
+      type: "walk",
+      source: "google_fallback",
+      reason: walkResult.status,
+      origin: anchors.origin,
+      destination: anchors.destination,
+      distanceM: rawWalk.distanceM,
+      durationSec: rawWalk.durationSec,
+      points: rawWalk.points,
+      instructions: rawWalk.instructions,
+    };
+  }
+
+  return {
+    type: "walk",
+    source: "blocked",
+    reason: walkResult.reason,
+    origin: anchors.origin,
+    destination: anchors.destination,
+    diagnostic: walkResult.diagnostic,
+    fallbackPreview: {
+      distanceM: rawWalk.distanceM,
+      durationSec: rawWalk.durationSec,
+      points: rawWalk.points,
+    },
+  };
 }
 
 function computeAccessibilityStatus(legs: HybridRouteLeg[]): HybridAccessibilityStatus {
@@ -178,7 +222,12 @@ async function buildHybridCandidate(
       continue;
     }
     const anchors = resolveWalkLegAnchors(itinerary.legs, i, leg, req.origin, req.destination);
-    legs.push(await resolveWalkLeg(tileSource, leg, anchors, req));
+    const isTransferBetweenTransit =
+      i > 0 &&
+      i < itinerary.legs.length - 1 &&
+      itinerary.legs[i - 1]?.type === "transit" &&
+      itinerary.legs[i + 1]?.type === "transit";
+    legs.push(await resolveWalkLeg(tileSource, leg, anchors, isTransferBetweenTransit, req));
   }
 
   return {
