@@ -1,5 +1,9 @@
 export { compareWalkRoutes, routeWalkWithComparison } from "./compare";
 export {
+  createHttpTransitProvider,
+  type HttpTransitProviderOptions,
+} from "./http-transit-provider";
+export {
   HYBRID_THRESHOLD_M,
   INDOOR_TRANSFER_MAX_STRAIGHT_M,
   MAX_HYBRID_CANDIDATES,
