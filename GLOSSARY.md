@@ -67,3 +67,17 @@ _Avoid_: leg, direction
 
 **Unroutable Under Preset**:
 The outcome when no Recommended Route exists because of the Grade Limit or Barriers.
+
+### Hybrid Routing
+
+**Hybrid Route**:
+A trip combining public transit with Pedestrian Network walking routes.
+_Avoid_: multimodal route, mixed route
+
+**Walk Leg**:
+A walking stretch within a Hybrid Route, either routed on the Pedestrian Network or kept as an unverified fallback.
+_Avoid_: walk segment, walk step
+
+**Transit Leg**:
+A single public transit ride within a Hybrid Route between a boarding stop and an alighting stop.
+_Avoid_: transit segment, transit step
