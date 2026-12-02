@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
@@ -152,6 +152,18 @@ export function AppShell() {
     Boolean(directions?.detail),
   );
   const navigating = nav.status !== "idle";
+  // "Start navigation" on a route card: open that route's Details screen, then start once it is there.
+  const startOnDetail = useRef(false);
+  const startNav = nav.start;
+  useEffect(() => {
+    if (!startOnDetail.current || !directions?.detail || !current) return;
+    startOnDetail.current = false;
+    startNav();
+  }, [directions?.detail, current, startNav]);
+  // Route under the mouse in the list; the map shows it as the chosen one until the pointer leaves.
+  const [previewId, setPreviewId] = useState<RouteId | null>(null);
+  const shownId =
+    !directions?.detail && readyRoutes.some((r) => r.id === previewId) ? previewId : current?.id;
   const tripRoute = nav.trip?.route ?? current?.result;
   const tripEndpoints = nav.trip?.endpoints ?? endpoints;
   const stepList = current ? stepRows(current.result) : [];
@@ -264,7 +276,17 @@ export function AppShell() {
                 selectedId={current?.id ?? null}
                 preset={preset}
                 optionsOpen={directions.optionsOpen}
-                onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
+                onSelect={(routeId) => patchDirections({ routeId })}
+                onPreview={setPreviewId}
+                onDetails={(routeId) => {
+                  setPreviewId(null);
+                  patchDirections({ routeId, detail: true, step: null });
+                }}
+                onStart={(routeId) => {
+                  setPreviewId(null);
+                  startOnDetail.current = true;
+                  patchDirections({ routeId, detail: true, step: null });
+                }}
                 onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
                 onStartChange={setStart}
                 onStopChange={(i, e) => setStops(rows.map((r, j) => (j === i ? e : r)))}
@@ -363,7 +385,7 @@ export function AppShell() {
           {directions && current && (
             <RouteMapLayer
               routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : readyRoutes}
-              selectedId={current.id}
+              selectedId={shownId ?? current.id}
               mode={directions.detail ? (activeRow ? "step" : "detail") : "choice"}
               activeStep={
                 activeRow && directions.step !== null

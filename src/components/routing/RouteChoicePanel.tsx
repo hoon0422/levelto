@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GripVertical, X } from "lucide-react";
+import { GripVertical, Navigation as NavigationIcon, X } from "lucide-react";
 import {
   isBlank,
   MAX_STOPS,
@@ -573,7 +573,10 @@ export function RouteChoicePanel({
   selectedId,
   preset,
   optionsOpen,
+  onSelect,
+  onPreview,
   onDetails,
+  onStart,
   onToggleOptions,
   onStartChange,
   onStopChange,
@@ -589,7 +592,13 @@ export function RouteChoicePanel({
   selectedId: RouteId | null;
   preset: MobilityPresetId;
   optionsOpen: boolean;
+  /** Tapping the card shows this route on the map. */
+  onSelect: (id: RouteId) => void;
+  /** A mouse resting on a card previews its route on the map; null when it leaves. */
+  onPreview: (id: RouteId | null) => void;
   onDetails: (id: RouteId) => void;
+  /** Opens the route's details and starts navigation at once. */
+  onStart: (id: RouteId) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
   /** `index` counts the stop rows, the destination being the last. */
@@ -671,16 +680,19 @@ export function RouteChoicePanel({
           const legCount = result.legs?.length ?? 0;
           return (
             <li key={id} className="border-b border-[#e3e3e3]">
-              {/* The whole card opens the route's details through one button laid over it; the content
-                  above lets clicks through, except the "Show legs" button, which has its own. */}
+              {/* The whole card shows its route on the map through one button laid over it (a mouse resting
+                  on the card previews it); the content above lets clicks through, except the buttons
+                  that have their own job: "Start navigation", "Details" and "Show legs". */}
               <div
+                onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
+                onPointerLeave={() => onPreview(null)}
                 className={`relative border-l-[6px] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb] ${selected ? "border-[#206ade]" : "border-white"}`}
               >
                 <button
                   type="button"
                   aria-current={selected ? "true" : undefined}
-                  aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
-                  onClick={() => onDetails(id)}
+                  aria-label={`Show ${via} on the map, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                  onClick={() => onSelect(id)}
                   className={`absolute inset-0 cursor-pointer ${focus}`}
                 />
                 <div className="pointer-events-none relative flex flex-col gap-2.5">
@@ -706,28 +718,39 @@ export function RouteChoicePanel({
                       </p>
                     </div>
                   </div>
-                  <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
-                    <li>Steepness {averageSteepnessPct(result).toFixed(1)}%</li>
-                    <li>{sidewalkLabel(result)}</li>
-                    <li className={stairs ? "text-[#757575]" : "font-bold"}>
-                      {stairs ? (
-                        <>
-                          <span className="font-bold">{stairs} </span>possible stair
-                          {stairs > 1 ? "s" : ""}
-                        </>
-                      ) : (
-                        "No stairs"
-                      )}
-                    </li>
-                  </ul>
+                  <div className="flex items-end justify-between gap-2 rounded-lg bg-[#f5f5f5] px-3 py-2.5">
+                    <ul className="flex min-w-0 flex-col gap-1.5 text-sm leading-5 font-medium text-[#655f5f]">
+                      <li>Steepness {averageSteepnessPct(result).toFixed(1)}%</li>
+                      <li>{sidewalkLabel(result)}</li>
+                      <li className={stairs ? "text-[#757575]" : "font-bold"}>
+                        {stairs ? (
+                          <>
+                            <span className="font-bold">{stairs} </span>possible stair
+                            {stairs > 1 ? "s" : ""}
+                          </>
+                        ) : (
+                          "No stairs"
+                        )}
+                      </li>
+                    </ul>
+                    <button
+                      type="button"
+                      aria-label={`Start navigation via ${via}`}
+                      onClick={() => onStart(id)}
+                      className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#206ade] px-2.5 text-[13px] leading-5 font-semibold text-white hover:bg-[#1b58b9] ${focus}`}
+                    >
+                      <NavigationIcon size={16} aria-hidden /> Start navigation
+                    </button>
+                  </div>
                   <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
-                  {/* Looks like a link; the overlay button is what opens the details. */}
-                  <span
-                    aria-hidden
-                    className="self-start text-sm leading-6 font-bold text-[#206ade]"
+                  <button
+                    type="button"
+                    aria-label={`Open details for ${via}`}
+                    onClick={() => onDetails(id)}
+                    className={`pointer-events-auto self-start ${link}`}
                   >
                     Details
-                  </span>
+                  </button>
                 </div>
               </div>
             </li>
