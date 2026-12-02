@@ -229,7 +229,7 @@ export function AppShell() {
       )}
       {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
       <div
-        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
+        className={`relative z-20 flex min-h-0 flex-col ${view === "home" ? "bg-bg" : "bg-white"} motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
       >
         <SheetHandle
           mode={sheetMode}
@@ -240,7 +240,7 @@ export function AppShell() {
         <section
           id="results-panel"
           aria-label="Results"
-          className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
+          className={`panel-scroll min-h-0 flex-1 overflow-y-auto ${view === "home" ? "bg-bg" : "bg-white"} ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
           {directions ? (
             directions.detail && current ? (

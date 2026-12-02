@@ -55,7 +55,7 @@ export function SheetHandle({
       }}
       className="flex h-7 w-full shrink-0 cursor-pointer touch-none items-start justify-center pt-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden"
     >
-      <span aria-hidden className="h-[5px] w-9 rounded-[3px] bg-[#d0d5dd]" />
+      <span aria-hidden className="h-[5px] w-9 rounded-[3px] bg-line" />
     </button>
   );
 }
