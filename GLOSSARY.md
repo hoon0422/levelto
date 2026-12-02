@@ -81,3 +81,11 @@ _Avoid_: walk segment, walk step
 **Transit Leg**:
 A single public transit ride within a Hybrid Route between a boarding stop and an alighting stop.
 _Avoid_: transit segment, transit step
+
+**Elevator Outage**:
+A live TTC accessibility alert reporting an out-of-service elevator at a station, warning riders and demoting affected Transit Legs without blocking the route.
+_Avoid_: escalator outage, service alert, disruption
+
+**Station Entrance**:
+A named street-level access point of a TTC station surfaced as a navigational hint without changing Walk Leg endpoints.
+_Avoid_: exit number, portal
