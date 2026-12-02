@@ -32,9 +32,9 @@ export function Stars({ rating, size = 12 }: { rating: number; size?: number }) 
         const fill = Math.min(1, Math.max(0, rating - i));
         return (
           <span key={i} className="relative" style={{ width: size, height: size }}>
-            <Star color="#d0d5dd" size={size} />
+            <Star color="#dadae4" size={size} />
             <Star
-              color="#fbbc04"
+              color="#f2be38"
               size={size}
               style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}
             />

@@ -10,7 +10,7 @@ const CLUSTER_PX = 38;
 
 /**
  * Numbered pin: filled = step-free entrance, dashed = no info, slashed gray = not accessible,
- * blue = selected. `sm` is the badge shown in the results list.
+ * dark purple = selected. `sm` is the badge shown in the results list.
  */
 export function Pin({
   n,
@@ -23,19 +23,21 @@ export function Pin({
   selected?: boolean;
   sm?: boolean;
 }) {
-  const size = sm ? "size-6 text-xs leading-4" : "size-[30px] text-[13px] leading-[18px]";
+  const size = sm ? "size-[22px] text-xs leading-4" : "size-[30px] text-[13px] leading-[18px]";
+  // In the list the badge has no white ring: it sits on a white card.
+  const ring = sm ? "border-transparent" : "border-white";
   if (selected)
     return (
-      <div className={`${pin} ${size} border-2 border-white bg-[#206ade] text-white`}>{n}</div>
+      <div className={`${pin} ${size} border-2 ${ring} bg-brand-pressed text-text-on-brand`}>
+        {n}
+      </div>
     );
   if (entrance === true)
-    return (
-      <div className={`${pin} ${size} border-2 border-white bg-[#101828] text-white`}>{n}</div>
-    );
+    return <div className={`${pin} ${size} border-2 ${ring} bg-brand text-text-on-brand`}>{n}</div>;
   if (entrance === false)
     return (
       <div
-        className={`${pin} ${size} relative border-2 border-[#667085] bg-[#f2f4f7] text-[#667085]`}
+        className={`${pin} ${size} relative border-2 border-line-control bg-surface-track text-text-secondary`}
       >
         {n}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -48,7 +50,7 @@ export function Pin({
     );
   return (
     <div
-      className={`${pin} ${size} border-2 border-dashed border-[#101828] bg-white text-[#101828]`}
+      className={`${pin} ${size} border-2 border-dashed border-line-control bg-surface text-text-secondary`}
     >
       {n}
     </div>
@@ -59,7 +61,7 @@ export function Pin({
 export function ClusterBadge({ count, sm }: { count: number | string; sm?: boolean }) {
   return (
     <div
-      className={`flex ${sm ? "size-[30px]" : "size-[38px]"} shrink-0 items-center justify-center rounded-full border-2 border-[#101828] bg-white text-sm leading-[18px] font-semibold text-[#101828]`}
+      className={`flex ${sm ? "size-[30px]" : "size-[38px]"} shrink-0 items-center justify-center rounded-full border-2 border-text bg-surface text-sm leading-[18px] font-semibold text-text`}
     >
       {count}
     </div>

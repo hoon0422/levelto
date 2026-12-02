@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, X } from "lucide-react";
 import { durationRangeMin, formatDistance } from "@/components/routing/format";
 import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
 import type { Access, RankedPlace } from "@/lib/scoring";
@@ -32,29 +31,25 @@ function Dot() {
 }
 
 const chipBase =
-  "flex items-center gap-1 overflow-hidden rounded-md border border-[#d0d5dd] px-2 py-1 text-xs leading-[18px] font-medium";
+  "flex items-center gap-1 overflow-hidden rounded-full px-2 py-[5px] text-[13px] leading-[normal] font-medium tracking-[-0.08px]";
 
-/** One Google accessibility fact as a chip: yes (check), unknown (help) or no (x). */
+/**
+ * One Google accessibility fact as a chip (Figma status chips): yes = teal with a check, no = red with
+ * a slash, unknown = outlined with a question mark. The label stays short; the answer is also spoken.
+ */
 export function Chip({ label, value }: { label: string; value: Access }) {
-  if (value === true)
-    return (
-      <span className={`${chipBase} bg-[#f2f4f7] text-[#101828]`}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/figma/icon-check.svg" alt="" width={14} height={14} />
-        {label}
-      </span>
-    );
+  const [style, icon, spoken] =
+    value === true
+      ? ["bg-status-yes-bg text-status-yes", "chip-check", ""]
+      : value === false
+        ? ["bg-status-no-bg pr-2.5 text-status-no", "chip-slash", ": no"]
+        : ["border border-line py-1 text-text-secondary", "chip-help", ": no info"];
   return (
-    <span className={`${chipBase} bg-white text-[#475467]`}>
-      {value === false ? (
-        <X aria-hidden className="size-3.5" />
-      ) : (
-        <span className="flex size-3.5 items-center justify-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/figma/icon-help-glyph.svg" alt="" width={11.6667} height={11.6667} />
-        </span>
-      )}
-      {label}: {value === false ? "no" : "no info"}
+    <span className={`${chipBase} ${style}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/figma/${icon}.svg`} alt="" width={14} height={14} className="shrink-0" />
+      {label}
+      {spoken && <span className="sr-only">{spoken}</span>}
     </span>
   );
 }
@@ -78,27 +73,27 @@ function Card({
   return (
     <li
       id={`place-${p.id}`}
-      className={`border-b border-[#e3e3e3] pt-2.5 pb-4 ${selected ? "bg-[#f5f8ff]" : ""}`}
+      className={`border-b border-line pt-2.5 pb-4 ${selected ? "bg-surface-selected" : ""}`}
     >
       <article aria-label={`${rank}. ${p.name}`} className="relative px-[25px] py-0.5">
         <div className="flex flex-col gap-4 py-2.5">
           <div className="flex items-start justify-between">
-            <div className="flex flex-col gap-1">
-              <h3 className="text-base leading-6 font-medium text-[#101828]">
+            <div className="flex flex-col gap-1.5">
+              <h3 className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
                 <button
                   type="button"
                   aria-pressed={selected}
                   onClick={onSelect}
-                  className="flex items-start gap-2 text-left after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                  className="flex items-start gap-2 text-left after:absolute after:inset-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus"
                 >
-                  <span className="mt-px shrink-0">
+                  <span className="shrink-0">
                     <Pin n={rank} entrance={place.entrance} selected={selected} sm />
                   </span>
                   {p.name}
                 </button>
               </h3>
               {(place.typeLabel || place.openText) && (
-                <p className="flex flex-wrap items-center gap-[5px] text-sm text-[#5e5e5e]">
+                <p className="flex flex-wrap items-center gap-[5px] text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
                   {place.typeLabel && <span className={trim}>{place.typeLabel}</span>}
                   {place.typeLabel && place.openText && <Dot />}
                   {place.openText && <span className={trim}>{place.openText}</span>}
@@ -107,26 +102,31 @@ function Card({
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <p
-                className="flex items-center gap-1 text-sm leading-6 font-semibold text-[#222]"
+                className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
                 aria-label={`About ${lo} to ${hi} minutes by wheelchair${p.walkIsEstimate ? ", estimate" : ""}`}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src="/figma/wheelchair.png"
-                  alt=""
-                  className="pointer-events-none h-[19.089px] w-[15.365px] object-cover"
-                />
+                <span aria-hidden className="flex size-5 items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/figma/wheelchair.svg" alt="" width={13.72} height={18} />
+                </span>
                 {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
               </p>
-              <p className={`${trim} text-sm font-medium text-[#655f5f]`}>
+              <p className={`${trim} text-[13px] tracking-[-0.23px] text-text-secondary`}>
                 {formatDistance(p.walk.distanceM ?? 0)}
               </p>
             </div>
           </div>
-          <details className="group relative z-10 w-fit text-sm leading-5 text-[#101828]">
-            <summary className="flex w-fit cursor-pointer list-none items-center gap-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]">
+          <details className="group relative z-10 w-fit text-[13px] tracking-[-0.08px] text-text-secondary">
+            <summary className="flex w-fit cursor-pointer list-none items-center gap-[5px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus">
               Slope and stairs
-              <ChevronDown aria-hidden className="size-4 transition group-open:rotate-180" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/figma/chev-down.svg"
+                alt=""
+                width={14}
+                height={14}
+                className="transition group-open:rotate-180"
+              />
             </summary>
             <p className="mt-1">
               {!p.walkIsEstimate && p.walk.maxAbsGradePct !== undefined ? (
@@ -148,11 +148,11 @@ function Card({
             <Chip label="Parking" value={place.parking} />
           </div>
           {place.rating !== null && (
-            <p className="flex items-center gap-1 text-xs leading-[18px] text-[#5e5e5e]">
+            <p className="flex items-center gap-1 text-xs leading-[normal] tracking-[-0.08px] text-text-secondary">
               <span>{place.rating.toFixed(1)}</span>
-              <Stars rating={place.rating} />
+              <Stars rating={place.rating} size={16} />
               {place.ratingCount !== null && (
-                <span>({place.ratingCount.toLocaleString("en-US")})</span>
+                <span>({place.ratingCount.toLocaleString("en-US")}) on Google</span>
               )}
               <span className="sr-only">Google rating out of 5</span>
             </p>
@@ -160,10 +160,10 @@ function Card({
           <button
             type="button"
             onClick={onDirections}
-            className="relative z-10 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[#e3ecfb] bg-[#e3ecfb] px-4 py-2.5 text-sm leading-5 font-semibold text-[#1b58b9] hover:bg-[#d2e2fa] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+            className="relative z-10 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-base leading-5 font-semibold tracking-[-0.0128px] text-text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus active:bg-brand-pressed"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/corner-up-right.svg" alt="" width={20} height={20} />
+            <img src="/figma/corner-up-right-white.svg" alt="" width={20} height={20} />
             Directions
           </button>
         </div>
@@ -172,7 +172,7 @@ function Card({
   );
 }
 
-/** P3 results: "Results" header, accessible-only switch and the ranked place cards (Figma 1:3850). */
+/** Results: accessible-only switch and the ranked place cards (Figma A3 desktop, M3 phone). */
 export function PlaceList({
   origin,
   state,
@@ -214,10 +214,13 @@ export function PlaceList({
 
   return (
     <div>
-      <div className="flex flex-col gap-4 border-b border-[#eaeaea] py-4">
-        <h2 className="px-[25px] text-base leading-6 font-medium text-black">Results</h2>
+      <div className="border-b border-line py-4">
+        <h2 className="sr-only">Results</h2>
         <div className="flex items-start justify-between px-[25px]">
-          <span id="accessible-only-label" className="text-sm leading-5 text-[#222]">
+          <span
+            id="accessible-only-label"
+            className="text-sm leading-5 tracking-[-0.08px] text-text"
+          >
             Show accessible locations only
           </span>
           <button
@@ -226,7 +229,7 @@ export function PlaceList({
             aria-checked={accessibleOnly}
             aria-labelledby="accessible-only-label"
             onClick={() => setAccessibleOnly((v) => !v)}
-            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${accessibleOnly ? "bg-[#206ade]" : "bg-[#d0d5dd]"}`}
+            className={`relative h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus ${accessibleOnly ? "bg-brand" : "bg-line"}`}
           >
             <span
               className={`absolute top-0.5 size-5 rounded-full bg-white shadow-[0_1px_2px_rgba(16,24,40,0.06),0_1px_3px_rgba(16,24,40,0.1)] transition-[left] ${accessibleOnly ? "left-[22px]" : "left-0.5"}`}
