@@ -70,17 +70,17 @@ const THUMB_FILLED =
   "M6 11H9L10.83 8.25C10.94 8.09 11 7.89 11 7.7V5C11 4.45 11.45 4 12 4H13C14.1 4 15 4.9 15 6V11H17.77C18.96 11 19.88 12.04 19.75 13.22L19.2 18.22C19.09 19.23 18.23 20 17.21 20H13.41C13.15 20 12.89 19.89 12.71 19.71L12.29 19.29C12.11 19.11 11.85 19 11.59 19H6C5.45 19 5 18.55 5 18V12C5 11.45 5.45 11 6 11Z";
 
 /**
- * Reviews block in Figma A4: the thumbs-up only. Writing reviews was dropped from scope.
+ * Reviews block in Figma A4, headed "Helpful?": the thumbs-up only, since writing reviews was dropped.
  * shortcut: the like lives in component state (resets on reload) and toggles 0/1; saving it needs a
  * Supabase table.
  */
-function ReviewsSection() {
+function HelpfulSection() {
   const [liked, setLiked] = useState(false);
   return (
-    <section aria-labelledby="place-reviews" className="border-b border-line px-[25px] pt-3 pb-4">
+    <section aria-labelledby="place-helpful" className="border-b border-line px-[25px] pt-3 pb-4">
       <div className="flex flex-col gap-2.5 pt-2.5">
-        <h3 id="place-reviews" className={heading}>
-          Reviews
+        <h3 id="place-helpful" className={heading}>
+          Helpful?
         </h3>
         <div className="flex items-center gap-2.5">
           <button
@@ -347,7 +347,7 @@ export function PlaceDetailsPanel({
               <span className="text-sm font-semibold text-brand">Report a problem</span>
             </p>
           </section>
-          <ReviewsSection key={place.id} />
+          <HelpfulSection key={place.id} />
         </div>
       )}
     </div>
