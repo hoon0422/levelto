@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  overallLimitPct,
+  summarizeOptions,
+  type RouteOptions,
+  type RoutePreference,
+} from "@/lib/routing/route-options";
 import { GripVertical, Navigation as NavigationIcon, X } from "lucide-react";
 import {
   isBlank,
@@ -13,7 +19,7 @@ import {
 } from "@/lib/routing-client/endpoints";
 import type { LatLng } from "@/lib/routing/types";
 import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
-import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
+import { presetBy } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
   legSummaries,
@@ -485,17 +491,33 @@ function Slider({
   );
 }
 
-/**
- * P6 Route options. shortcut: the choices are kept on screen only; routes ignore them until the
- * request type carries limits and preferences (WalkRouteRequest has only a preset).
- */
-function OptionsBlock({ limitPct }: { limitPct: number }) {
-  const [avoid, setAvoid] = useState({ stairs: false, roadWork: false, curbs: false });
-  const [prefer, setPrefer] = useState("shortest");
-  const [up, setUp] = useState<number>(limitPct);
-  const [down, setDown] = useState<number>(limitPct);
+/** P6 Route options: a controlled form; the choices live in AppShell and drive the routes. */
+function OptionsBlock({
+  options,
+  onChange,
+}: {
+  options: RouteOptions;
+  onChange: (o: RouteOptions) => void;
+}) {
+  const { prefer } = options;
+  const up = options.maxUpPct;
+  const down = options.maxDownPct;
+  const avoid = {
+    stairs: options.avoidStairs,
+    roadWork: options.avoidRoadWork,
+    curbs: options.avoidCurbs,
+  };
+  const setUp = (maxUpPct: number) => onChange({ ...options, maxUpPct });
+  const setDown = (maxDownPct: number) => onChange({ ...options, maxDownPct });
+  const setPrefer = (p: RoutePreference) => onChange({ ...options, prefer: p });
   const pct = (n: number) => `${Number(n.toFixed(2))}%`;
-  const toggle = (k: keyof typeof avoid) => setAvoid((a) => ({ ...a, [k]: !a[k] }));
+  const toggle = (k: keyof typeof avoid) =>
+    onChange({
+      ...options,
+      ...(k === "stairs" && { avoidStairs: !avoid.stairs }),
+      ...(k === "roadWork" && { avoidRoadWork: !avoid.roadWork }),
+      ...(k === "curbs" && { avoidCurbs: !avoid.curbs }),
+    });
   return (
     <>
       <div className="flex gap-4">
@@ -527,7 +549,7 @@ function OptionsBlock({ limitPct }: { limitPct: number }) {
               name="route-prefer"
               label={label}
               checked={prefer === id}
-              onChange={() => setPrefer(id)}
+              onChange={() => setPrefer(id as RoutePreference)}
             />
           ))}
         </fieldset>
@@ -558,6 +580,8 @@ export function RouteChoicePanel({
   state,
   selectedId,
   preset,
+  options,
+  onOptionsChange,
   optionsOpen,
   onSelect,
   onPreview,
@@ -577,6 +601,8 @@ export function RouteChoicePanel({
   state: WalkRoutesState;
   selectedId: RouteId | null;
   preset: MobilityPresetId;
+  options: RouteOptions;
+  onOptionsChange: (o: RouteOptions) => void;
   optionsOpen: boolean;
   /** Tapping the card shows this route on the map. */
   onSelect: (id: RouteId) => void;
@@ -598,7 +624,7 @@ export function RouteChoicePanel({
 }) {
   const stops = stopRows(endpoints);
   const placeNames = [endpoints.origin.name, ...stops.map((e) => e.name)];
-  const limit = presetLimitPct(preset);
+  const summary = summarizeOptions(options);
   const routes = state.status === "ready" ? state.routes : [];
   return (
     <div>
@@ -650,23 +676,24 @@ export function RouteChoicePanel({
           </button>
         </div>
         {optionsOpen ? (
-          <OptionsBlock limitPct={limit} />
+          <OptionsBlock options={options} onChange={onOptionsChange} />
         ) : (
           <div className="flex flex-col gap-2.5 rounded bg-surface-neutral p-4 text-sm leading-5 text-text-secondary">
-            <p className={trim}>
-              Up to {limit}% uphill and {limit}% downhill
-            </p>
+            <p className={trim}>{summary.slopes}</p>
             <p className={`${trim} flex items-center gap-[5px]`}>
-              Sidewalks only
-              {img("/figma/dot.svg", 3)}
-              No stairs
+              {summary.chips.map((chip, i) => (
+                <Fragment key={chip}>
+                  {i > 0 && img("/figma/dot.svg", 3)}
+                  {chip}
+                </Fragment>
+              ))}
             </p>
           </div>
         )}
       </div>
 
       {state.status !== "ready" && (
-        <RouteMessage state={state} limitPct={limit} placeNames={placeNames} />
+        <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
       )}
       <ul aria-label="Routes">
         {routes.map(({ id, result }) => {

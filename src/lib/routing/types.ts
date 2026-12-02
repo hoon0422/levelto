@@ -1,3 +1,5 @@
+import type { RouteOptions } from "./route-options";
+
 export type MobilityPresetId = "manual" | "power" | "mobility_aid";
 
 export interface LatLng {
@@ -85,6 +87,8 @@ export interface WalkRouteRequest {
    * Values above 10% are clamped to 10%; negative values are clamped to 0%.
    */
   gradeLimitPct?: number;
+  /** Route options from the panel; applies to the recommended mode only. */
+  options?: RouteOptions;
 }
 
 export type SlopeTier = "flat" | "gentle" | "steep" | "very_steep" | "inaccessible";

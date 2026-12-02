@@ -17,6 +17,7 @@ import {
   PRESETS,
   resolveGradeLimitPct,
 } from "./presets";
+import { optionEdgeCost, overallLimitPct } from "./route-options";
 import { buildRouteSteps } from "./steps";
 import type {
   LatLng,
@@ -259,7 +260,8 @@ export async function routeWalk(
 
   const mode = req.mode ?? "recommended";
   const preset = PRESETS[req.preset];
-  const gradeLimitPct = resolveGradeLimitPct(req.gradeLimitPct);
+  const opts = mode === "recommended" ? req.options : undefined;
+  const gradeLimitPct = opts ? overallLimitPct(opts) : resolveGradeLimitPct(req.gradeLimitPct);
   const { startNodeId, goalNodeId } = applySnapSplits(graph, originSnap, destSnap);
   const ctx: SearchContext = {
     graph,
@@ -275,8 +277,10 @@ export async function routeWalk(
     ctx,
     mode === "shortest"
       ? (edge) => edge.len
-      : (edge) => computeRecommendedEdgeCost(edge, preset, gradeLimitPct),
-    mode === "shortest" ? 1 : preset.vmaxMs,
+      : opts
+        ? (edge) => optionEdgeCost(edge, preset, opts)
+        : (edge) => computeRecommendedEdgeCost(edge, preset, gradeLimitPct),
+    mode === "shortest" || opts?.prefer === "shortest" ? 1 : preset.vmaxMs,
   );
   if (!path) {
     if (mode === "recommended") {

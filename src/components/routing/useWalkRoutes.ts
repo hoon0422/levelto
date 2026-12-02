@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { getWalkRoute } from "@/lib/routing-client/getWalkRoute";
 import { isOk, type OkRoute } from "@/lib/routing-client/routeView";
 import { firstFailedLeg, joinWalkLegs } from "@/lib/routing/multi-stop";
+import type { RouteOptions } from "@/lib/routing/route-options";
 import type { LatLng, MobilityPresetId, WalkRouteResult } from "@/lib/routing/types";
 
 export type RouteId = "recommended" | "shortest";
@@ -54,7 +55,7 @@ export type TripStop = { name: string; location: LatLng };
 /**
  * Alternatives for one trip: "recommended" (avoids stairs, limited by the preset) and "shortest".
  * Both go through getWalkRoute. With more than one stop the trip is routed leg by leg instead (see
- * combineLegs). Nothing runs while `enabled` is false; changing the trip or the preset starts over from
+ * combineLegs). Nothing runs while `enabled` is false; changing the trip, the preset or the options starts over from
  * "loading". All routing happens in the browser over the static tiles; no server call is made.
  */
 export function useWalkRoutes(
@@ -62,17 +63,29 @@ export function useWalkRoutes(
   origin: LatLng,
   stops: TripStop[],
   preset: MobilityPresetId,
+  options?: RouteOptions,
 ): WalkRoutesState {
   // The trip as one string, so the effect depends on what the trip is and not on array identity.
-  const key = JSON.stringify([origin, stops.map((s) => [s.name, s.location]), preset]);
+  const key = JSON.stringify([origin, stops.map((s) => [s.name, s.location]), preset, options]);
   const [loaded, setLoaded] = useState<{ key: string; state: WalkRoutesState } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const [from, tripStops, mode]: [LatLng, [string, LatLng][], MobilityPresetId] = JSON.parse(key);
+    const [from, tripStops, mode, opts]: [
+      LatLng,
+      [string, LatLng][],
+      MobilityPresetId,
+      RouteOptions | undefined,
+    ] = JSON.parse(key);
     const points = [from, ...tripStops.map(([, location]) => location)];
     const request = (i: number, kind: RouteId) =>
-      getWalkRoute({ origin: points[i], destination: points[i + 1], preset: mode, mode: kind });
+      getWalkRoute({
+        origin: points[i],
+        destination: points[i + 1],
+        preset: mode,
+        mode: kind,
+        options: opts,
+      });
     const answer =
       tripStops.length === 1
         ? Promise.all([request(0, "recommended"), request(0, "shortest")]).then(([rec, short]) =>

@@ -45,7 +45,11 @@ import {
   withStops,
   type RouteEndpoint,
 } from "@/lib/routing-client/endpoints";
-import { presetLimitPct } from "@/lib/routing-client/presetOptions";
+import {
+  DEFAULT_ROUTE_OPTIONS,
+  overallLimitPct,
+  type RouteOptions,
+} from "@/lib/routing/route-options";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
@@ -84,6 +88,7 @@ export function AppShell() {
   // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
   const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
   const preset: MobilityPresetId = "manual"; // Wheelchair only for now
+  const [routeOptions, setRouteOptions] = useState<RouteOptions>(DEFAULT_ROUTE_OPTIONS);
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
@@ -130,6 +135,7 @@ export function AppShell() {
     start?.location ?? origin,
     rows,
     preset,
+    routeOptions,
   );
   const walk: WalkRoutesState = !start
     ? { status: "no_start" }
@@ -143,7 +149,7 @@ export function AppShell() {
   const current = directions
     ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
     : undefined;
-  const limitPct = presetLimitPct(preset);
+  const limitPct = overallLimitPct(routeOptions);
   // Live navigation runs on the Details screen only. After a reroute it follows its own, newer route.
   const nav = useNavigation(
     current?.result ?? null,
@@ -286,6 +292,8 @@ export function AppShell() {
                 state={walk}
                 selectedId={current?.id ?? null}
                 preset={preset}
+                options={routeOptions}
+                onOptionsChange={setRouteOptions}
                 optionsOpen={directions.optionsOpen}
                 onSelect={(routeId) => patchDirections({ routeId })}
                 onPreview={setPreviewId}
