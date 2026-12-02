@@ -431,20 +431,11 @@ function Checkbox({
         />
         <span
           aria-hidden
-          className={`relative block size-4 border border-line-control bg-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-lg" : "rounded"} ${checked ? (radio ? "border-transparent bg-transparent" : "border-brand bg-brand") : ""}`}
+          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
         >
-          {checked && radio && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src="/figma/r-p6-radio-checked.svg"
-              alt=""
-              className="absolute -inset-px size-[calc(100%+2px)]"
-            />
-          )}
+          {checked && radio && <span className="size-1.5 rounded-full bg-brand" />}
           {checked && !radio && (
-            <span className="absolute inset-0 flex items-center justify-center text-[11px] leading-none font-bold text-white">
-              ✓
-            </span>
+            <span className="text-[11px] leading-none font-bold text-white">✓</span>
           )}
         </span>
       </span>
@@ -509,7 +500,7 @@ function OptionsBlock({ limitPct }: { limitPct: number }) {
     <>
       <div className="flex gap-4">
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
-          <legend className="text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
+          <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
             Avoid
           </legend>
           <Checkbox label="Stairs" checked={avoid.stairs} onChange={() => toggle("stairs")} />
@@ -521,7 +512,7 @@ function OptionsBlock({ limitPct }: { limitPct: number }) {
           <Checkbox label="Raised curbs" checked={avoid.curbs} onChange={() => toggle("curbs")} />
         </fieldset>
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
-          <legend className="text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
+          <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
             Prefer
           </legend>
           {[
@@ -627,17 +618,20 @@ export function RouteChoicePanel({
         </button>
       </div>
       <h2 className="sr-only">Directions</h2>
-      <Fields
-        origin={endpoints.origin}
-        stops={stops}
-        canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
-        onStartChange={onStartChange}
-        onStopChange={onStopChange}
-        onAddStop={onAddStop}
-        onRemoveStop={onRemoveStop}
-        onReorderStop={onReorderStop}
-        onSwap={onSwap}
-      />
+      {/* Phone (Figma M6): with the options open the sheet starts at "Route options"; the fields come back on Close. */}
+      <div className={optionsOpen ? "max-md:hidden" : undefined}>
+        <Fields
+          origin={endpoints.origin}
+          stops={stops}
+          canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
+          onStartChange={onStartChange}
+          onStopChange={onStopChange}
+          onAddStop={onAddStop}
+          onRemoveStop={onRemoveStop}
+          onReorderStop={onReorderStop}
+          onSwap={onSwap}
+        />
+      </div>
 
       <div
         className={`flex flex-col gap-4 ${optionsOpen ? "border-b border-line px-[25px] pt-2.5 pb-[25px]" : "border-b-8 border-bg p-4"}`}
