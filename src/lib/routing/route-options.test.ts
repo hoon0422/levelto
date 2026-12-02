@@ -169,3 +169,28 @@ describe("routeWalk with options", () => {
     expect(await ids(source({ gFwd: 3 }))).toEqual(["direct"]);
   });
 });
+
+describe("routeWalk avoiding road work", () => {
+  // A zone along the direct edge.
+  const zone: [number, number][] = [
+    [43.651, -79.395],
+    [43.6519, -79.395],
+  ];
+  const run = (workZones?: [number, number][][]) =>
+    routeWalk(source({}), {
+      ...ends,
+      options: opts({ prefer: "shortest", avoidRoadWork: true }),
+      workZones,
+    });
+
+  it("detours around a reported zone", async () => {
+    const r = await run([zone]);
+    expect(r.status === "OK" && r.segments.map((s) => s.edgeId)).toEqual(["a", "b"]);
+    expect(r.status === "OK" && r.roadWork).toBe("checked");
+  });
+  it("says so when the data could not be loaded", async () => {
+    const r = await run(undefined);
+    expect(r.status === "OK" && r.segments.map((s) => s.edgeId)).toEqual(["direct"]);
+    expect(r.status === "OK" && r.roadWork).toBe("unavailable");
+  });
+});

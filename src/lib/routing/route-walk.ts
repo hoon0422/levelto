@@ -17,6 +17,7 @@ import {
   PRESETS,
   resolveGradeLimitPct,
 } from "./presets";
+import { runsAlongWorkZone } from "./road-work";
 import { optionEdgeCost, overallLimitPct } from "./route-options";
 import { buildRouteSteps } from "./steps";
 import type {
@@ -30,6 +31,8 @@ import { buildRouteWarnings } from "./warnings";
 
 const DEFAULT_SNAP_RADIUS_M = 100;
 const DETOUR_ELLIPSE_CAP_M = 2000;
+/** Walking along a reported work zone costs this much more: avoided when there is another way. */
+const ROAD_WORK_PENALTY = 8;
 
 interface AStarEntry {
   nodeId: string;
@@ -208,7 +211,11 @@ async function findMinimaxDiagnostic(
   return null;
 }
 
-function buildRouteSegments(path: DirectedEdge[], gradeLimitPct: number): WalkRouteSegment[] {
+function buildRouteSegments(
+  path: DirectedEdge[],
+  gradeLimitPct: number,
+  alongWork: (edge: DirectedEdge) => boolean,
+): WalkRouteSegment[] {
   return path.map((edge) => ({
     edgeId: edge.edgeId,
     streetName: edge.name,
@@ -223,6 +230,7 @@ function buildRouteSegments(path: DirectedEdge[], gradeLimitPct: number): WalkRo
       apsSignal: edge.aps,
       unpavedPossible: edge.trail,
       laneway: edge.laneway,
+      ...(alongWork(edge) && { roadWork: true }),
     },
   }));
 }
@@ -273,12 +281,25 @@ export async function routeWalk(
     maxEllipseDistM: haversineM(req.origin, req.destination) + DETOUR_ELLIPSE_CAP_M,
   };
 
+  const zones = req.options?.avoidRoadWork ? req.workZones : undefined;
+  const seen = new Map<string, boolean>();
+  const alongWork = (edge: DirectedEdge) => {
+    if (!zones) return false;
+    let hit = seen.get(edge.edgeId);
+    if (hit === undefined) seen.set(edge.edgeId, (hit = runsAlongWorkZone(edge.points, zones)));
+    return hit;
+  };
+  const optionCost = (edge: DirectedEdge) => {
+    const cost = optionEdgeCost(edge, preset, opts!);
+    return cost !== null && alongWork(edge) ? cost * ROAD_WORK_PENALTY : cost;
+  };
+
   const path = await findPathWithAStar(
     ctx,
     mode === "shortest"
       ? (edge) => edge.len
       : opts
-        ? (edge) => optionEdgeCost(edge, preset, opts)
+        ? optionCost
         : (edge) => computeRecommendedEdgeCost(edge, preset, gradeLimitPct),
     mode === "shortest" || opts?.prefer === "shortest" ? 1 : preset.vmaxMs,
   );
@@ -296,7 +317,7 @@ export async function routeWalk(
     return { status: "DISCONNECTED" };
   }
 
-  const segments = buildRouteSegments(path, gradeLimitPct);
+  const segments = buildRouteSegments(path, gradeLimitPct, alongWork);
   let distanceM = 0;
   let durationSec = 0;
   let maxAbsGradePct = 0;
@@ -322,6 +343,7 @@ export async function routeWalk(
 
   return {
     status: "OK",
+    ...(req.options?.avoidRoadWork && { roadWork: zones ? "checked" : "unavailable" }),
     summary: {
       distanceM,
       durationSec,

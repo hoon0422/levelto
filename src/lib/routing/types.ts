@@ -1,3 +1,4 @@
+import type { WorkZone } from "./road-work";
 import type { RouteOptions } from "./route-options";
 
 export type MobilityPresetId = "manual" | "power" | "mobility_aid";
@@ -87,8 +88,10 @@ export interface WalkRouteRequest {
    * Values above 10% are clamped to 10%; negative values are clamped to 0%.
    */
   gradeLimitPct?: number;
-  /** Route options from the panel; applies to the recommended mode only. */
+  /** Route options from the panel; the cost choices apply to the recommended mode only. */
   options?: RouteOptions;
+  /** Reported work zones for `options.avoidRoadWork`; absent when they could not be loaded. */
+  workZones?: WorkZone[];
 }
 
 export type SlopeTier = "flat" | "gentle" | "steep" | "very_steep" | "inaccessible";
@@ -103,6 +106,8 @@ export interface WalkRouteSegment {
   slopeTier: SlopeTier;
   sidewalk: SidewalkType;
   flags: {
+    /** Runs along a reported work zone; set only while road work is being avoided. */
+    roadWork?: boolean;
     stairsSuspected: boolean;
     apsSignal: boolean;
     unpavedPossible: boolean;
@@ -153,6 +158,8 @@ export interface WalkRouteLeg {
 export type WalkRouteResult =
   | {
       status: "OK";
+      /** Set only while road work is being avoided: whether the City data could be checked. */
+      roadWork?: "checked" | "unavailable";
       summary: {
         distanceM: number;
         durationSec: number;

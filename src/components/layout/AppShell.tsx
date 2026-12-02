@@ -151,6 +151,7 @@ export function AppShell() {
     endpoints,
     preset,
     Boolean(directions?.detail),
+    routeOptions,
   );
   const navigating = nav.status !== "idle";
   // "Start navigation" on a route card: open that route's Details screen, then start once it is there.
