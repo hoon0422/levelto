@@ -17,12 +17,18 @@ from typing import Any
 
 _TOWARDS_RE = re.compile(r"\btowards\b.*$")
 _DIRECTION_PLATFORM_RE = re.compile(
-    r"\b(?:(?:northbound|southbound|eastbound|westbound|subway)\s+)?platform\b"
+    r"\b(?:(?:line\s+\d+|northbound|southbound|eastbound|westbound|subway)\s+)*platform\b"
 )
 _STATION_SUFFIX_RE = re.compile(r"\b(?:subway\s+)?station\b")
 _PUNCTUATION_RE = re.compile(r"[^a-z0-9\s]")
 _GENERIC_ENTRANCE_LABELS = frozenset({"entrance", "exit", "entrance/exit", "exit/entrance"})
 _GTFS_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
+
+WHEELCHAIR_BOARDING_UNKNOWN = 0
+WHEELCHAIR_BOARDING_ACCESSIBLE = 1
+WHEELCHAIR_BOARDING_NOT_ACCESSIBLE = 2
+GTFS_ROUTE_TYPE_SUBWAY = 1
+GTFS_ROUTE_TYPE_BUS = 3
 
 
 def normalize_stop_name(name: str) -> str:
@@ -61,11 +67,11 @@ def _parse_coord(raw_lat: str | None, raw_lon: str | None) -> tuple[float, float
 
 def _parse_wheelchair_boarding(raw: str | None) -> int:
     val = (raw or "").strip()
-    if val == "1":
-        return 1
-    if val == "2":
-        return 2
-    return 0
+    if val == str(WHEELCHAIR_BOARDING_ACCESSIBLE):
+        return WHEELCHAIR_BOARDING_ACCESSIBLE
+    if val == str(WHEELCHAIR_BOARDING_NOT_ACCESSIBLE):
+        return WHEELCHAIR_BOARDING_NOT_ACCESSIBLE
+    return WHEELCHAIR_BOARDING_UNKNOWN
 
 
 def _parse_direction_id(raw: str | None) -> int | None:
@@ -204,9 +210,9 @@ def _extract_routes(
         short_name = (row.get("route_short_name") or "").strip().upper() or route_id
         long_name = (row.get("route_long_name") or "").strip()
         try:
-            route_type = int((row.get("route_type") or "").strip() or "3")
+            route_type = int((row.get("route_type") or "").strip() or str(GTFS_ROUTE_TYPE_BUS))
         except ValueError:
-            route_type = 3
+            route_type = GTFS_ROUTE_TYPE_BUS
 
         route_id_to_short[route_id] = short_name
         existing = route_meta.get(short_name)
@@ -365,14 +371,15 @@ def extract_ttc_gtfs(zip_path: Path, out_dir: Path) -> dict[str, Path]:
     for route in routes_out.values():
         patterns = route["patterns"]
         total_patterns += len(patterns)
-        if route["routeType"] == 1:
+        if route["routeType"] == GTFS_ROUTE_TYPE_SUBWAY:
             for pattern in patterns:
                 subway_stop_ids.update(pattern["stopIds"])
 
     subway_inaccessible_count = sum(
         1
         for stop_id in subway_stop_ids
-        if stop_id in stops and stops[stop_id]["wheelchairBoarding"] == 2
+        if stop_id in stops
+        and stops[stop_id]["wheelchairBoarding"] == WHEELCHAIR_BOARDING_NOT_ACCESSIBLE
     )
     entrance_count = sum(len(parent["entrances"]) for parent in parents.values())
 

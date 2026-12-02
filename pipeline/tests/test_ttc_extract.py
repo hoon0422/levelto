@@ -7,7 +7,7 @@ import pytest
 
 from levelto_pipeline.fetch.sources import CKAN_PACKAGE_SHOW_URL
 from levelto_pipeline.ttc.__main__ import build_parser, run_cli
-from levelto_pipeline.ttc.extract import extract_ttc_gtfs
+from levelto_pipeline.ttc.extract import extract_ttc_gtfs, normalize_stop_name
 from levelto_pipeline.ttc.fetch import (
     TTC_GTFS_PACKAGE_SLUG,
     TTC_GTFS_RESOURCE_ID,
@@ -497,3 +497,14 @@ def test_ttc_cli_supports_gtfs_zip_skip_fetch_force_refresh_and_out_dir(
         build_parser().parse_args(["--force-refresh", "--skip-fetch"])
     with pytest.raises(SystemExit):
         build_parser().parse_args(["--gtfs-zip", str(zip_path), "--force-refresh"])
+
+
+def test_normalize_stop_name_strips_line_and_stacked_platform_modifiers() -> None:
+    assert normalize_stop_name("Spadina Station - Line 1 Northbound Platform") == "spadina"
+    assert (
+        normalize_stop_name(
+            "Union Station - Line 1 Subway Northbound Platform Towards Vaughan Metropolitan Centre"
+        )
+        == "union"
+    )
+    assert normalize_stop_name("Bloor-Yonge Station - Line 2 Eastbound Platform") == "bloor yonge"

@@ -1,8 +1,15 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  createTtlCachedLoader,
+  FetchTimeoutError,
+  fetchWithTimeout,
+  resolveFetch,
+  type FetchLike,
+} from "./fetch-cache";
 import type { StaticPatternsFile, StaticStopsFile } from "./types";
 
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type { FetchLike } from "./fetch-cache";
 export type ReadFileLike = (filePath: string) => Promise<string>;
 
 export const DEFAULT_STATIC_STORE_TTL_MS = 3_600_000;
@@ -96,19 +103,6 @@ function resolveBaseUrl(raw?: string): string {
   return candidate.trim().replace(/\/+$/, "");
 }
 
-function resolveFetch(fetchOpt?: FetchLike): FetchLike {
-  if (fetchOpt) {
-    return fetchOpt;
-  }
-  if (typeof globalThis.fetch !== "function") {
-    throw new StaticStoreLoadError(
-      "FETCH_ERROR",
-      "Fetch implementation is unavailable in this environment",
-    );
-  }
-  return (input, init) => globalThis.fetch(input, init);
-}
-
 function parseJsonSafe(rawText: string, label: string): unknown {
   try {
     return JSON.parse(rawText);
@@ -169,51 +163,28 @@ async function loadRemotePair(
   baseUrl: string,
   timeoutMs: number,
 ): Promise<{ stopsRaw: unknown; patternsRaw: unknown }> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-
-  const timeoutPromise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-      reject(
-        new StaticStoreLoadError("TIMEOUT", `TTC static store timed out after ${timeoutMs}ms`),
-      );
-    }, timeoutMs);
-  });
-
-  const requestPromise = Promise.all([
-    fetchJsonWithSignal(fetchFn, `${baseUrl}/ttc/stops.json`, "stops.json", controller.signal),
-    fetchJsonWithSignal(
-      fetchFn,
-      `${baseUrl}/ttc/patterns.json`,
-      "patterns.json",
-      controller.signal,
-    ),
-  ]);
-
-  // Prevent unhandled rejection if timeout fires before fetchFn rejects on abort.
-  requestPromise.catch(() => {});
-
   try {
-    const [stopsRaw, patternsRaw] = await Promise.race([requestPromise, timeoutPromise]);
+    const [stopsRaw, patternsRaw] = await fetchWithTimeout(
+      timeoutMs,
+      `TTC static store timed out after ${timeoutMs}ms`,
+      (signal) =>
+        Promise.all([
+          fetchJsonWithSignal(fetchFn, `${baseUrl}/ttc/stops.json`, "stops.json", signal),
+          fetchJsonWithSignal(fetchFn, `${baseUrl}/ttc/patterns.json`, "patterns.json", signal),
+        ]),
+    );
     return { stopsRaw, patternsRaw };
   } catch (err) {
     if (err instanceof StaticStoreLoadError) {
       throw err;
     }
-    if (timedOut || (err instanceof Error && err.name === "AbortError")) {
-      throw new StaticStoreLoadError("TIMEOUT", `TTC static store timed out after ${timeoutMs}ms`);
+    if (err instanceof FetchTimeoutError) {
+      throw new StaticStoreLoadError("TIMEOUT", err.message);
     }
     throw new StaticStoreLoadError(
       "FETCH_ERROR",
       err instanceof Error ? err.message : "Failed to fetch TTC static index",
     );
-  } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
   }
 }
 
@@ -221,13 +192,9 @@ async function loadRemotePair(
  * Create a 1-hour TTL cached, in-flight-coalesced, fail-safe TTC static GTFS store.
  */
 export function createTtcStaticStore(options: TtcStaticStoreOptions = {}): TtcStaticStore {
-  const now = options.now ?? (() => Date.now());
   const ttlMs = options.ttlMs ?? DEFAULT_STATIC_STORE_TTL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_STATIC_STORE_TIMEOUT_MS;
   const readFileFn: ReadFileLike = options.readFileFn ?? defaultReadFile;
-
-  let cached: { expiresAtMs: number; data: TtcStaticData } | null = null;
-  let inFlight: Promise<TtcStaticStoreResult> | null = null;
 
   async function loadUncached(): Promise<TtcStaticStoreResult> {
     try {
@@ -246,7 +213,6 @@ export function createTtcStaticStore(options: TtcStaticStoreOptions = {}): TtcSt
         patterns,
         routeStopIds: buildRouteStopIds(patterns),
       };
-      cached = { expiresAtMs: now() + ttlMs, data };
       return { status: "OK", data };
     } catch (err) {
       if (err instanceof StaticStoreLoadError) {
@@ -264,26 +230,16 @@ export function createTtcStaticStore(options: TtcStaticStoreOptions = {}): TtcSt
     }
   }
 
+  const loader = createTtlCachedLoader({
+    ttlMs,
+    now: options.now,
+    load: loadUncached,
+  });
+
   return {
-    async getData(): Promise<TtcStaticStoreResult> {
-      if (cached && now() < cached.expiresAtMs) {
-        return { status: "OK", data: cached.data };
-      }
-
-      if (inFlight) {
-        return inFlight;
-      }
-
-      const pending = loadUncached().finally(() => {
-        if (inFlight === pending) {
-          inFlight = null;
-        }
-      });
-      inFlight = pending;
-      return pending;
-    },
+    getData: () => loader.get(),
     clearCache(): void {
-      cached = null;
+      loader.clear();
     },
   };
 }

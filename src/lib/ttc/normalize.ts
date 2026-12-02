@@ -57,12 +57,12 @@ export function getStationNameAliases(nameOrNormalized: string): string[] {
  * Check whether two stop/station names match directly or through an official TTC alias.
  */
 export function areStationNamesEquivalent(a: string, b: string): boolean {
-  const normA = normalizeStopName(a);
-  const normB = normalizeStopName(b);
-  if (!normA || !normB) return false;
-  if (normA === normB) return true;
-  const aliasesA = STATION_ALIAS_MAP[normA];
-  return Boolean(aliasesA && aliasesA.includes(normB));
+  const aliasesA = getStationNameAliases(a);
+  if (aliasesA.length === 0) return false;
+  const aliasesB = getStationNameAliases(b);
+  if (aliasesB.length === 0) return false;
+  const setB = new Set(aliasesB);
+  return aliasesA.some((alias) => setB.has(alias));
 }
 
 /**

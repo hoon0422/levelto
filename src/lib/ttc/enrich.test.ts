@@ -1711,4 +1711,105 @@ describe("enrichTransitItineraries", () => {
       ]);
     }
   });
+
+  it("applies 300m subway/LRT radius to TTC Line 5/6 LRT routes even when routeType is 0 (TRAM)", async () => {
+    const stops: StaticStopsFile = {
+      schemaVersion: 1,
+      parents: {
+        "parent-eglinton-lrt": {
+          name: "Eglinton Station",
+          normalizedName: "eglinton",
+          lat: 43.7066,
+          lng: -79.3983,
+          entrances: [],
+        },
+        "parent-mount-dennis": {
+          name: "Mount Dennis Station",
+          normalizedName: "mount dennis",
+          lat: 43.6881,
+          lng: -79.4867,
+          entrances: [],
+        },
+      },
+      stops: {
+        "stop-eglinton-lrt": {
+          name: "Eglinton Station - Westbound Platform",
+          normalizedName: "eglinton",
+          lat: 43.7066,
+          lng: -79.3983,
+          wheelchairBoarding: 1,
+          parentStationId: "parent-eglinton-lrt",
+        },
+        "stop-mount-dennis": {
+          name: "Mount Dennis Station - Westbound Platform",
+          normalizedName: "mount dennis",
+          lat: 43.6881,
+          lng: -79.4867,
+          wheelchairBoarding: 1,
+          parentStationId: "parent-mount-dennis",
+        },
+      },
+    };
+    const patterns: StaticPatternsFile = {
+      schemaVersion: 1,
+      routes: {
+        "5": {
+          routeType: 0,
+          routeLongName: "Line 5 (Eglinton)",
+          patterns: [
+            {
+              directionId: 0,
+              headsigns: ["Mount Dennis"],
+              stopIds: ["stop-eglinton-lrt", "stop-mount-dennis"],
+            },
+          ],
+        },
+      },
+    };
+
+    const res = await enrichTransitItineraries(
+      [
+        {
+          legs: [
+            {
+              type: "transit",
+              departureStop: {
+                name: "Eglinton Station",
+                // ~222m north of stop-eglinton-lrt (outside 150m surface radius, inside 300m LRT radius)
+                location: { lat: 43.7086, lng: -79.3983 },
+              },
+              arrivalStop: {
+                name: "Mount Dennis Station",
+                location: { lat: 43.6881, lng: -79.4867 },
+              },
+              line: {
+                name: "Line 5 Eglinton",
+                shortName: "5",
+                vehicleType: "TRAM",
+                agencyName: "TTC",
+              },
+              stopCount: 1,
+              distanceM: 7500,
+              durationSec: 900,
+              points: [],
+              accessibility: "unknown",
+            },
+          ],
+          waitDurationSec: 0,
+          totalDistanceM: 7500,
+          totalDurationSec: 900,
+        },
+      ],
+      {
+        staticStore: makeOkStaticStore(makeStaticData(stops, patterns)),
+        liveAlertsClient: makeOkAlerts([]),
+      },
+    );
+
+    const leg = res[0].legs[0];
+    expect(leg.type).toBe("transit");
+    if (leg.type === "transit") {
+      expect(leg.accessibility).toBe("accessible");
+    }
+  });
 });
