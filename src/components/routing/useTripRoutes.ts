@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createHttpTransitProvider, type TransitProvider } from "@/lib/routing";
+import type { RouteOptions } from "@/lib/routing/route-options";
+import { getWorkZones } from "@/lib/routing-client/getWalkRoute";
 import {
   buildTripKey,
   resolveTripRoutes,
@@ -29,25 +31,27 @@ export function useTripRoutes(
   origin: LatLng,
   stops: TripStop[],
   preset: MobilityPresetId,
+  options?: RouteOptions,
 ): TripRoutesState {
-  const tripKey = buildTripKey(origin, stops, preset);
+  const tripKey = buildTripKey(origin, stops, preset, options);
   const [loaded, setLoaded] = useState<{ key: string; state: TripRoutesState } | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const [from, tripStops, tripPreset] = JSON.parse(tripKey) as [
+    const [from, tripStops, tripPreset, opts] = JSON.parse(tripKey) as [
       LatLng,
       [string, LatLng][],
       MobilityPresetId,
+      RouteOptions | undefined,
     ];
     const parsedStops: TripStop[] = tripStops.map(([name, location]) => ({ name, location }));
 
-    getSharedTileSource()
-      .then((tileSource) =>
+    Promise.all([getSharedTileSource(), opts?.avoidRoadWork ? getWorkZones() : undefined])
+      .then(([tileSource, workZones]) =>
         resolveTripRoutes(
           { tileSource, transitProvider: getSharedTransitProvider() },
-          { origin: from, stops: parsedStops, preset: tripPreset },
+          { origin: from, stops: parsedStops, preset: tripPreset, options: opts, workZones },
           tripKey,
         ),
       )

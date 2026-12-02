@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TransitProvider } from "@/lib/routing";
 import { createFixtureSource, makeEdge } from "@/lib/routing/hybrid-test-fixtures";
+import { DEFAULT_ROUTE_OPTIONS } from "@/lib/routing/route-options";
 import type { GraphTile } from "@/lib/routing/types";
 import { buildTripKey, resolveTripRoutes } from "./resolveTripRoutes";
 
@@ -430,5 +431,89 @@ describe("resolveTripRoutes", () => {
       expect(state.routes[0]?.result.legs).toHaveLength(2);
       expect(state.routes[0]?.result.summary.distanceM).toBe(1560);
     }
+  });
+
+  it("forwards RouteOptions and workZones for both single-stop walk and multi-stop trips without calling transitProvider", async () => {
+    const origin = { lat: 43.651, lng: -79.395 };
+    const stop1 = { lat: 43.654, lng: -79.395 };
+    const stop2 = { lat: 43.657, lng: -79.395 };
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        n1: { ...origin, z: 80 },
+        n2: { ...stop1, z: 80 },
+        n3: { ...stop2, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e1",
+          u: "n1",
+          v: "n2",
+          len: 334,
+          gFwd: 7.5,
+          maxG: 7.5,
+          name: "College St",
+          pts: [
+            [origin.lat, origin.lng],
+            [stop1.lat, stop1.lng],
+          ],
+        }),
+        makeEdge({
+          id: "e2",
+          u: "n2",
+          v: "n3",
+          len: 334,
+          name: "College St",
+          pts: [
+            [stop1.lat, stop1.lng],
+            [stop2.lat, stop2.lng],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+    const transitProvider: TransitProvider = { getTransitItineraries: vi.fn() };
+    const strictOptions = { ...DEFAULT_ROUTE_OPTIONS, maxUpPct: 5, avoidRoadWork: true };
+    const workZones: [number, number][][] = [
+      [
+        [origin.lat, origin.lng],
+        [stop1.lat, stop1.lng],
+      ],
+    ];
+
+    const singleBlocked = await resolveTripRoutes(
+      { tileSource: source, transitProvider },
+      {
+        origin,
+        stops: [{ name: "Stop 1", location: stop1 }],
+        preset: "manual",
+        options: strictOptions,
+        workZones,
+      },
+    );
+    expect(transitProvider.getTransitItineraries).not.toHaveBeenCalled();
+    expect(singleBlocked.status).toBe("blocked");
+
+    const multiReady = await resolveTripRoutes(
+      { tileSource: source, transitProvider },
+      {
+        origin,
+        stops: [
+          { name: "Stop 1", location: stop1 },
+          { name: "Stop 2", location: stop2 },
+        ],
+        preset: "manual",
+        options: { ...DEFAULT_ROUTE_OPTIONS, avoidRoadWork: true },
+        workZones,
+      },
+    );
+    expect(multiReady.status).toBe("ready");
+    if (multiReady.status === "ready") {
+      expect(multiReady.routes[0]?.result.roadWork).toBe("checked");
+      expect(multiReady.routes[0]?.result.segments[0]?.flags.roadWork).toBe(true);
+    }
+    expect(
+      buildTripKey(origin, [{ name: "Stop 1", location: stop1 }], "manual", strictOptions),
+    ).not.toBe(buildTripKey(origin, [{ name: "Stop 1", location: stop1 }], "manual"));
   });
 });

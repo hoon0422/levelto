@@ -7,7 +7,7 @@ const ZONES_TTL_MS = 10 * 60 * 1000;
 let zones: { at: number; load: Promise<WorkZone[] | undefined> } | null = null;
 
 /** Reported work zones from our API, shared by the requests of one trip; undefined when unavailable. */
-function getWorkZones(): Promise<WorkZone[] | undefined> {
+export function getWorkZones(): Promise<WorkZone[] | undefined> {
   if (zones && Date.now() - zones.at < ZONES_TTL_MS) return zones.load;
   const load = fetch("/api/road-work")
     .then(async (res) => {

@@ -34,6 +34,7 @@ import {
 } from "@/components/routing/directionsState";
 import { useNavigation } from "@/components/routing/useNavigation";
 import { useTripRoutes } from "@/components/routing/useTripRoutes";
+import type { RouteId } from "@/components/routing/useWalkRoutes";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import {
   BLOOR_YONGE,
@@ -607,6 +608,7 @@ export function AppShell() {
             showUnverifiedWalk={hybridLegend.hasFallbackWalk}
             showStairs={hybridLegend.hasStairs}
             showBlocked={hybridLegend.hasBlocked}
+            shiftForMobileBack={directionsView.screen === "choice"}
           />
         ) : (
           directionsView &&
@@ -615,6 +617,7 @@ export function AppShell() {
               showYourRoute={directionsView.screen !== "walk_detail" && readyRoutes.length > 1}
               showStairs={readyRoutes.some((r) => stairCount(r.result) > 0)}
               limitPct={limitPct}
+              shiftForMobileBack={directionsView.screen === "choice"}
             />
           )
         )}

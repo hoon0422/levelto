@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { HybridRouteCandidate } from "@/lib/routing";
+import { DEFAULT_ROUTE_OPTIONS } from "@/lib/routing/route-options";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import { RouteChoicePanel } from "./RouteChoicePanel";
@@ -77,8 +78,13 @@ describe("RouteChoicePanel", () => {
       state: trip,
       selectedId: null,
       preset: "manual" as const,
+      options: DEFAULT_ROUTE_OPTIONS,
+      onOptionsChange: vi.fn(),
       optionsOpen: false,
+      onSelect: vi.fn(),
+      onPreview: vi.fn(),
       onDetails: vi.fn(),
+      onStart: vi.fn(),
       onOpenHybridDetail: vi.fn(),
       onToggleOptions: vi.fn(),
       onStartChange: vi.fn(),

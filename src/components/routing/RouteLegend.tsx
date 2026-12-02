@@ -17,6 +17,7 @@ export interface RouteLegendProps {
   showStairs?: boolean;
   showBlocked?: boolean;
   defaultMobileOpen?: boolean;
+  shiftForMobileBack?: boolean;
 }
 
 function LegendLineSwatch({
@@ -59,13 +60,16 @@ export function RouteLegend({
   showStairs = false,
   showBlocked = false,
   defaultMobileOpen = false,
+  shiftForMobileBack = false,
 }: RouteLegendProps) {
   const [mobileOpen, setMobileOpen] = useState(defaultMobileOpen);
   const panelId = useId();
   const showWalkExtras = mode === "walk" && (showYourRoute || showStairs);
 
   return (
-    <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-2 md:top-auto md:bottom-6 md:left-6">
+    <div
+      className={`pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-2 md:top-auto md:bottom-6 md:left-6 ${shiftForMobileBack ? "max-md:left-16" : ""}`}
+    >
       <button
         type="button"
         aria-expanded={mobileOpen}
