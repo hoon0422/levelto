@@ -60,17 +60,14 @@ const ACCESS_ROWS = [
 
 /** Place details (Figma A4 desktop, M4 phone): photo, summary, contact rows and the accessibility list. */
 /**
- * Place for the user reviews in Figma A4. Only the thumbs-up count and the button are in so far.
- * shortcut: the like lives in component state (resets on reload) and "Write a review" does nothing;
- * a person can like once, so this toggles 0/1; both need the Supabase reviews table, not built yet.
+ * Reviews block in Figma A4: the thumbs-up only. Writing reviews was dropped from scope.
+ * shortcut: the like lives in component state (resets on reload) and toggles 0/1; saving it needs a
+ * Supabase table.
  */
 function ReviewsSection() {
   const [liked, setLiked] = useState(false);
   return (
-    <section
-      aria-labelledby="place-reviews"
-      className="flex flex-col gap-4 border-b border-line px-[25px] pt-3 pb-4"
-    >
+    <section aria-labelledby="place-reviews" className="border-b border-line px-[25px] pt-3 pb-4">
       <div className="flex flex-col gap-2.5 pt-2.5">
         <h3 id="place-reviews" className={heading}>
           Reviews
@@ -104,12 +101,6 @@ function ReviewsSection() {
           </span>
         </div>
       </div>
-      <button
-        type="button"
-        className={`h-11 w-full cursor-pointer rounded-lg border border-line bg-surface px-4 text-base leading-5 font-semibold tracking-[-0.0128px] text-brand hover:bg-surface-selected ${focus}`}
-      >
-        Write a review
-      </button>
     </section>
   );
 }
