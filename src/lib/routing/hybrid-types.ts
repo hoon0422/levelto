@@ -8,11 +8,33 @@ export type TransitRoutingPreference = (typeof TRANSIT_ROUTING_PREFERENCES)[numb
 export const TRANSIT_TRAVEL_MODES = ["BUS", "SUBWAY", "TRAIN", "LIGHT_RAIL", "RAIL"] as const;
 export type TransitTravelMode = (typeof TRANSIT_TRAVEL_MODES)[number];
 
+export type TransitLegAccessibility =
+  "accessible" | "not_accessible" | "elevator_outage" | "unknown";
+
+export interface TransitStationEntrance {
+  name: string;
+  location: LatLng;
+  wheelchairBoarding?: "accessible" | "not_accessible" | "unknown";
+}
+
+export interface TransitIntermediateStop {
+  name: string;
+  location: LatLng;
+}
+
+export interface TransitElevatorAlert {
+  stationName: string;
+  headerText: string;
+  activePeriodStart?: number;
+  activePeriodEnd?: number;
+}
+
 export interface TransitStopInfo {
   name: string;
   location: LatLng | null;
   timeIso?: string;
   timeText?: string;
+  entrances?: TransitStationEntrance[];
 }
 
 export interface TransitLineInfo {
@@ -35,8 +57,10 @@ export interface TransitLeg {
   durationSec: number;
   /** Decoded path coordinates [lat, lng][], matching WalkRouteSegment.points. */
   points: [number, number][];
-  /** Always "unknown" in v1 (GTFS wheelchair_boarding and elevator outages are not yet integrated). */
-  accessibility: "unknown";
+  /** Wheelchair accessibility status of this Transit Leg (boarding, alighting, and live elevator status). */
+  accessibility: TransitLegAccessibility;
+  intermediateStops?: TransitIntermediateStop[];
+  elevatorAlerts?: TransitElevatorAlert[];
 }
 
 export interface RawWalkLeg {
@@ -137,6 +161,8 @@ export interface HybridRouteSummary {
   transferCount: number;
   unverifiedWalkLegCount: number;
   blockedWalkLegCount: number;
+  notAccessibleTransitLegCount: number;
+  elevatorOutageCount: number;
 }
 
 export interface HybridRouteCandidate {
