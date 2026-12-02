@@ -519,6 +519,8 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
         transferCount: 0,
         unverifiedWalkLegCount: 0,
         blockedWalkLegCount: 0,
+        notAccessibleTransitLegCount: 0,
+        elevatorOutageCount: 0,
       });
     }
   });
@@ -1190,5 +1192,254 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
         message: "Google Routes returned 502.",
       },
     });
+  });
+
+  it("integrates createHttpTransitProvider enriched TTC accessibility payloads with planRoute ranking and summary counts", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_acc: { lat: 43.6525, lng: -79.395, z: 80 },
+        s_ooc: { lat: 43.651, lng: -79.392, z: 80 },
+        s_blocked: { lat: 43.651, lng: -79.3975, z: 80 },
+        d_stop: { lat: 43.663, lng: -79.395, z: 80 },
+        d: { lat: 43.6645, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_acc",
+          u: "o",
+          v: "s_acc",
+          len: 167,
+          name: "Queen St W",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_ooc_access",
+          u: "o",
+          v: "s_ooc",
+          len: 200,
+          name: "McCaul St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+        }),
+        makeEdge({
+          id: "e_blocked_access",
+          u: "o",
+          v: "s_blocked",
+          len: 150,
+          name: "Beverley St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+        }),
+        makeEdge({
+          id: "e_egress",
+          u: "d_stop",
+          v: "d",
+          len: 167,
+          name: "Bloor St W",
+          pts: [
+            [43.663, -79.395],
+            [43.6645, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.6645, lng: -79.395 };
+
+    // Fastest (250s), but blocked by not_accessible TTC College Station
+    const blockedTransitItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.3975 },
+          distanceM: 150,
+          durationSec: 150,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+          instructions: ["Walk to College Station"],
+        },
+        {
+          type: "transit",
+          departureStop: { name: "College Station", location: { lat: 43.651, lng: -79.3975 } },
+          arrivalStop: { name: "Wellesley Station", location: { lat: 43.663, lng: -79.395 } },
+          line: { name: "Line 1", shortName: "1B", vehicleType: "SUBWAY", agencyName: "TTC" },
+          stopCount: 1,
+          distanceM: 1200,
+          durationSec: 100,
+          points: [
+            [43.651, -79.3975],
+            [43.663, -79.395],
+          ],
+          accessibility: "not_accessible",
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1350,
+      totalDurationSec: 250,
+    };
+
+    // Medium speed (400s), partial due to elevator_outage
+    const elevatorOutageItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 167,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk to Osgoode Station"],
+        },
+        {
+          type: "transit",
+          departureStop: {
+            name: "Osgoode Station",
+            location: { lat: 43.6525, lng: -79.395 },
+            entrances: [
+              {
+                name: "Queen & University NW Entrance",
+                location: { lat: 43.6526, lng: -79.3951 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          arrivalStop: { name: "St George Station", location: { lat: 43.663, lng: -79.395 } },
+          line: { name: "Line 1", shortName: "1E", vehicleType: "SUBWAY", agencyName: "TTC" },
+          stopCount: 3,
+          distanceM: 1500,
+          durationSec: 233,
+          points: [
+            [43.6525, -79.395],
+            [43.663, -79.395],
+          ],
+          accessibility: "elevator_outage",
+          intermediateStops: [
+            { name: "St Patrick Station", location: { lat: 43.6548, lng: -79.3883 } },
+            { name: "Queen's Park Station", location: { lat: 43.6599, lng: -79.3905 } },
+          ],
+          elevatorAlerts: [
+            {
+              stationName: "Osgoode Station",
+              headerText: "Osgoode: Elevator to concourse out of service.",
+              activePeriodStart: 1796130000,
+              activePeriodEnd: 0,
+            },
+          ],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1667,
+      totalDurationSec: 400,
+    };
+
+    // Slowest (600s), partial due to OUT_OF_COVERAGE egress walk (elevatorOutageCount: 0 -> ranks ahead of elevator_outage!)
+    const unverifiedWalkPartialItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.392 },
+          distanceM: 200,
+          durationSec: 200,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+          instructions: ["Walk to streetcar"],
+        },
+        {
+          type: "transit",
+          departureStop: { name: "McCaul St", location: { lat: 43.651, lng: -79.392 } },
+          arrivalStop: { name: "Remote Stop", location: { lat: 43.67, lng: -79.37 } },
+          line: { name: "510 Spadina", shortName: "510", vehicleType: "TRAM", agencyName: "TTC" },
+          stopCount: 5,
+          distanceM: 1800,
+          durationSec: 300,
+          points: [
+            [43.651, -79.392],
+            [43.67, -79.37],
+          ],
+          accessibility: "accessible",
+        },
+        {
+          type: "walk",
+          startLocation: { lat: 43.67, lng: -79.37 },
+          endLocation: destination,
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.67, -79.37],
+            [43.6645, -79.395],
+          ],
+          instructions: ["Walk outside coverage"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 2100,
+      totalDurationSec: 600,
+    };
+
+    const fetchFn = vi.fn<typeof fetch>(async () =>
+      Response.json({
+        itineraries: [
+          blockedTransitItinerary,
+          elevatorOutageItinerary,
+          unverifiedWalkPartialItinerary,
+        ],
+      }),
+    );
+
+    const transitProvider = createHttpTransitProvider({ fetchFn });
+    const result = await planRoute(
+      { tileSource: source, transitProvider },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates.map((c) => c.accessibilityStatus)).toEqual([
+        "partial",
+        "partial",
+        "blocked",
+      ]);
+      expect(
+        result.candidates.map((c) => {
+          const transit = c.legs.find((l) => l.type === "transit");
+          return transit?.type === "transit" ? transit.line.shortName : undefined;
+        }),
+      ).toEqual(["510", "1E", "1B"]);
+
+      expect(result.candidates[0]!.summary.elevatorOutageCount).toBe(0);
+      expect(result.candidates[0]!.summary.unverifiedWalkLegCount).toBe(1);
+
+      expect(result.candidates[1]!.summary.elevatorOutageCount).toBe(1);
+      const outageTransit = result.candidates[1]!.legs[1];
+      expect(outageTransit?.type).toBe("transit");
+      if (outageTransit?.type === "transit") {
+        expect(outageTransit.departureStop.entrances).toHaveLength(1);
+        expect(outageTransit.intermediateStops).toHaveLength(2);
+        expect(outageTransit.elevatorAlerts).toHaveLength(1);
+      }
+
+      expect(result.candidates[2]!.summary.notAccessibleTransitLegCount).toBe(1);
+      expect(result.candidates[2]!.summary.blockedWalkLegCount).toBe(0);
+    }
   });
 });
