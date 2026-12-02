@@ -148,17 +148,15 @@ export function PlaceDetailsPanel({
                   <div className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-2.5">
                       <h2 className="text-xl leading-6 font-semibold text-text">{place.name}</h2>
-                      {place.website && (
-                        <a
-                          href={place.website}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Open ${place.name} website (opens in a new tab)`}
-                          className={`block ${focus}`}
-                        >
-                          {img("/figma/link-external.svg", 16)}
-                        </a>
-                      )}
+                      <a
+                        href={`https://www.google.com/maps/place/?q=place_id:${encodeURIComponent(place.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Open ${place.name} in Google Maps (opens in a new tab)`}
+                        className={`block ${focus}`}
+                      >
+                        {img("/figma/link-external.svg", 16)}
+                      </a>
                     </div>
                     {place.typeLabel && (
                       <p className="text-[15px] leading-[normal] tracking-[-0.23px] text-text-secondary">
