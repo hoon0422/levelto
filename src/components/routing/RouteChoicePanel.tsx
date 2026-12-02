@@ -30,9 +30,12 @@ import {
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
+import { hybridReentrySummary } from "@/lib/routing-client/hybridView";
+import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
+import { walkFallbackNotice } from "./messageText";
 import { RouteMessage } from "./RouteMessage";
-import type { RouteId, WalkRoutesState } from "./useWalkRoutes";
+import type { RouteId } from "./useWalkRoutes";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
@@ -690,6 +693,7 @@ export function RouteChoicePanel({
   onPreview,
   onDetails,
   onStart,
+  onOpenHybridDetail,
   onToggleOptions,
   onStartChange,
   onStopChange,
@@ -701,7 +705,7 @@ export function RouteChoicePanel({
 }: {
   endpoints: RouteEndpoints;
   /** Routes to choose from, or the reason there are none. */
-  state: WalkRoutesState;
+  state: TripRoutesState;
   selectedId: RouteId | null;
   preset: MobilityPresetId;
   options: RouteOptions;
@@ -714,6 +718,7 @@ export function RouteChoicePanel({
   onDetails: (id: RouteId) => void;
   /** Opens the route's details and starts navigation at once. */
   onStart: (id: RouteId) => void;
+  onOpenHybridDetail?: () => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
   /** `index` counts the stop rows, the destination being the last. */
@@ -729,6 +734,14 @@ export function RouteChoicePanel({
   const placeNames = [endpoints.origin.name, ...stops.map((e) => e.name)];
   const summary = summarizeOptions(options);
   const routes = state.status === "ready" ? state.routes : [];
+  const fallback =
+    (state.status === "ready" || state.status === "blocked") && state.fallbackReason
+      ? walkFallbackNotice(state.fallbackReason, state.straightDistanceM)
+      : null;
+  const hybridSummary =
+    state.status === "hybrid" && state.candidates[0]
+      ? hybridReentrySummary(state.candidates[0], state.candidates.length)
+      : null;
   return (
     <div>
       {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
@@ -799,8 +812,59 @@ export function RouteChoicePanel({
         )}
       </div>
 
-      {state.status !== "ready" && (
+      {fallback && (
+        <div
+          role="status"
+          className="mx-4 mt-3 rounded-lg border border-line bg-bg px-3 py-2 text-xs leading-[18px] text-text-secondary"
+        >
+          <p className="font-semibold text-text">{fallback.title}</p>
+          <p>{fallback.detail}</p>
+        </div>
+      )}
+      {state.status !== "ready" && state.status !== "hybrid" && (
         <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
+      )}
+      {hybridSummary && (
+        <ul aria-label="Transit route summary">
+          <li className="border-b border-[#e3e3e3]">
+            <div className="relative border-l-[6px] border-[#5654c4] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb]">
+              <button
+                type="button"
+                aria-label={`Open details for ${hybridSummary.lineChain}, about ${hybridSummary.timeLabel.replace("–", " to ")}`}
+                onClick={() => onOpenHybridDetail?.()}
+                className={`absolute inset-0 cursor-pointer ${focus}`}
+              />
+              <div className="pointer-events-none relative flex flex-col gap-2.5">
+                <div className="flex items-start justify-between gap-3">
+                  <p className="min-w-px flex-1 text-base leading-6 font-semibold text-[#222]">
+                    {hybridSummary.lineChain}
+                  </p>
+                  <div className="flex shrink-0 flex-col items-end text-sm leading-6">
+                    <p className="flex items-center gap-1 font-semibold text-[#222]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/figma/wheelchair.png"
+                        alt=""
+                        className="h-[19.089px] w-[15.365px] object-cover"
+                      />
+                      {hybridSummary.timeLabel}
+                    </p>
+                    <p className="font-medium text-[#655f5f]">{hybridSummary.distanceLabel}</p>
+                  </div>
+                </div>
+                <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
+                  <li>{hybridSummary.accessibilityLabel}</li>
+                  {hybridSummary.candidateCountLabel && (
+                    <li>{hybridSummary.candidateCountLabel}</li>
+                  )}
+                </ul>
+                <span aria-hidden className="self-start text-sm leading-6 font-bold text-[#206ade]">
+                  Details
+                </span>
+              </div>
+            </div>
+          </li>
+        </ul>
       )}
       <ul aria-label="Routes">
         {routes.map(({ id, result }) => {
