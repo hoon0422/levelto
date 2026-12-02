@@ -13,30 +13,30 @@ How the Figma design system maps to this codebase. Read it before touching UI.
 
 Tokens are CSS variables on `:root` in `src/app/globals.css` and are exposed to Tailwind through `@theme inline`.
 
-| Role | Variable | Hex | Tailwind class | Used for |
-|---|---|---|---|---|
-| Primary | `--brand` | `#5654C4` | `bg-brand` `text-brand` | Primary button, links, toggle, selected bar |
-| Hover | `--brand-hover` | `#4946AD` | `hover:bg-brand-hover` | Primary button hover |
-| Pressed | `--brand-pressed` | `#353468` | `active:bg-brand-pressed` | Pressed, selected pin, route edge |
-| Focus ring | `--brand-focus` | `#7166D4` | `outline-brand-focus` | Keyboard focus outline |
-| Selected surface | `--surface-selected` | `#F1F0F9` | `bg-surface-selected` | Selected card, highlighted suggestion |
-| Text | `--text` | `#20202B` | `text-text` | Titles, body, icons |
-| Text secondary | `--text-secondary` | `#595968` | `text-text-secondary` | Meta, supporting lines |
-| Placeholder | `--text-placeholder` | `#686875` | `placeholder:text-text-placeholder` | Input placeholder |
-| On brand | `--text-on-brand` | `#FFFFFF` | `text-text-on-brand` | Text on primary |
-| Screen | `--bg` | `#F5F5F8` | `bg-bg` | Home sheet and panel |
-| Card | `--surface` | `#FFFFFF` | `bg-surface` | Sheets, cards, inputs |
-| Neutral surface | `--surface-neutral` | `#F0EFF5` | `bg-surface-neutral` | Icon buttons (save, share) |
-| Track | `--surface-track` | `#ECECF2` | `bg-surface-track` | Slider track, empty star |
-| Divider | `--border-ds` | `#DADAE4` | `border-line` | Dividers, outline button, chip outline, grabber |
-| Control border | `--border-control` | `#777785` | `border-line-control` | Inputs, checkbox, unselected radio |
-| Status yes | `--status-yes` / `-bg` | `#1F6F82` / `#DFEEF1` | `text-status-yes` `bg-status-yes-bg` | Accessible chip |
-| Status no | `--status-no` / `-bg` | `#B63C32` / `#FAE4E2` | `text-status-no` `bg-status-no-bg` | Not accessible chip, saved heart |
-| Status caution | `--status-caution` / `-bg` | `#80520C` / `#F0EAE2` | `text-status-caution` | "1 possible stair" chip |
-| Categories | `--cat-cafe` `-restaurant` `-pharmacy` `-washroom` `-library` `-transit` | `#C9782A` `#DB493B` `#199E6B` `#3476F6` `#895AD4` `#288CA3` | `bg-cat-*` | Category icon circles |
-| Rating star | `--rating` | `#F2BE38` | `text-rating` | Filled star (empty `#DADAE4`) |
-| Slope | `--slope-flat` `-gentle` `-steep` `-very-steep` | `#5654C4` `#FFB700` `#FF8A2A` `#DB493B` | — | Route line, legend, slope labels only |
-| Route | `--route-blocked` / `--route-other` | `#DB493B` / `#DBD8FA` | — | Not passable dashes / unselected route |
+| Role             | Variable                                                                 | Hex                                                         | Tailwind class                       | Used for                                        |
+| ---------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------ | ----------------------------------------------- |
+| Primary          | `--brand`                                                                | `#5654C4`                                                   | `bg-brand` `text-brand`              | Primary button, links, toggle, selected bar     |
+| Hover            | `--brand-hover`                                                          | `#4946AD`                                                   | `hover:bg-brand-hover`               | Primary button hover                            |
+| Pressed          | `--brand-pressed`                                                        | `#353468`                                                   | `active:bg-brand-pressed`            | Pressed, selected pin, route edge               |
+| Focus ring       | `--brand-focus`                                                          | `#7166D4`                                                   | `outline-brand-focus`                | Keyboard focus outline                          |
+| Selected surface | `--surface-selected`                                                     | `#F1F0F9`                                                   | `bg-surface-selected`                | Selected card, highlighted suggestion           |
+| Text             | `--text`                                                                 | `#20202B`                                                   | `text-text`                          | Titles, body, icons                             |
+| Text secondary   | `--text-secondary`                                                       | `#595968`                                                   | `text-text-secondary`                | Meta, supporting lines                          |
+| Placeholder      | `--text-placeholder`                                                     | `#686875`                                                   | `placeholder:text-text-placeholder`  | Input placeholder                               |
+| On brand         | `--text-on-brand`                                                        | `#FFFFFF`                                                   | `text-text-on-brand`                 | Text on primary                                 |
+| Screen           | `--bg`                                                                   | `#F5F5F8`                                                   | `bg-bg`                              | Home sheet and panel                            |
+| Card             | `--surface`                                                              | `#FFFFFF`                                                   | `bg-surface`                         | Sheets, cards, inputs                           |
+| Neutral surface  | `--surface-neutral`                                                      | `#F0EFF5`                                                   | `bg-surface-neutral`                 | Icon buttons (save, share)                      |
+| Track            | `--surface-track`                                                        | `#ECECF2`                                                   | `bg-surface-track`                   | Slider track, empty star                        |
+| Divider          | `--border-ds`                                                            | `#DADAE4`                                                   | `border-line`                        | Dividers, outline button, chip outline, grabber |
+| Control border   | `--border-control`                                                       | `#777785`                                                   | `border-line-control`                | Inputs, checkbox, unselected radio              |
+| Status yes       | `--status-yes` / `-bg`                                                   | `#1F6F82` / `#DFEEF1`                                       | `text-status-yes` `bg-status-yes-bg` | Accessible chip                                 |
+| Status no        | `--status-no` / `-bg`                                                    | `#B63C32` / `#FAE4E2`                                       | `text-status-no` `bg-status-no-bg`   | Not accessible chip, saved heart                |
+| Status caution   | `--status-caution` / `-bg`                                               | `#80520C` / `#F0EAE2`                                       | `text-status-caution`                | "1 possible stair" chip                         |
+| Categories       | `--cat-cafe` `-restaurant` `-pharmacy` `-washroom` `-library` `-transit` | `#C9782A` `#DB493B` `#199E6B` `#3476F6` `#895AD4` `#288CA3` | `bg-cat-*`                           | Category icon circles                           |
+| Rating star      | `--rating`                                                               | `#F2BE38`                                                   | `text-rating`                        | Filled star (empty `#DADAE4`)                   |
+| Slope            | `--slope-flat` `-gentle` `-steep` `-very-steep`                          | `#5654C4` `#FFB700` `#FF8A2A` `#DB493B`                     | —                                    | Route line, legend, slope labels only           |
+| Route            | `--route-blocked` / `--route-other`                                      | `#DB493B` / `#DBD8FA`                                       | —                                    | Not passable dashes / unselected route          |
 
 Contrast (from the spec): white on brand 6.1:1, secondary text 6.9:1, placeholder 5.5:1, status yes 4.8:1, status no 4.7:1.
 
@@ -45,22 +45,22 @@ Contrast (from the spec): white on brand 6.1:1, secondary text 6.9:1, placeholde
 Inter. Format: weight size/line-height, letter-spacing. Colour is `text-text` unless noted.
 There are no CSS variables for type yet; components use Tailwind utilities that match the table.
 
-| Token | Spec | Used for |
-|---|---|---|
-| title-lg | 600 20/24 | Place name |
-| title | 600 17/24, −0.08% | Card titles, route names, travel time |
-| heading | 500 16/auto, −0.45px | Section headings, search text |
-| button | 600 16/20 | Button labels |
-| input | 400 16/24 | Input text |
-| body-strong | 600 14/20, −0.08px | List and step titles, text links (brand) |
-| body | 500 14/24, −0.23%, secondary | Info rows, addresses |
-| body-regular | 400 14/20, −0.08px | Form and checkbox labels |
-| meta | 400 13/20, −0.23px, secondary | Supporting lines |
-| meta-strong | 500 13/20, −0.23px | Times in lists, slope values |
-| note | 600 13/20, −0.23px, brand | Notes under a step |
-| chip | 500 13/auto, −0.08px | Chips, category labels |
-| caption | 400 12/auto, secondary | Ratings, legend ranges, "Within 1 km" |
-| badge | 700 12/auto, white | List number badge |
+| Token        | Spec                          | Used for                                 |
+| ------------ | ----------------------------- | ---------------------------------------- |
+| title-lg     | 600 20/24                     | Place name                               |
+| title        | 600 17/24, −0.08%             | Card titles, route names, travel time    |
+| heading      | 500 16/auto, −0.45px          | Section headings, search text            |
+| button       | 600 16/20                     | Button labels                            |
+| input        | 400 16/24                     | Input text                               |
+| body-strong  | 600 14/20, −0.08px            | List and step titles, text links (brand) |
+| body         | 500 14/24, −0.23%, secondary  | Info rows, addresses                     |
+| body-regular | 400 14/20, −0.08px            | Form and checkbox labels                 |
+| meta         | 400 13/20, −0.23px, secondary | Supporting lines                         |
+| meta-strong  | 500 13/20, −0.23px            | Times in lists, slope values             |
+| note         | 600 13/20, −0.23px, brand     | Notes under a step                       |
+| chip         | 500 13/auto, −0.08px          | Chips, category labels                   |
+| caption      | 400 12/auto, secondary        | Ratings, legend ranges, "Within 1 km"    |
+| badge        | 700 12/auto, white            | List number badge                        |
 
 Gotcha: body line-height is inherited as 1.5. Where the spec says `auto`, add `leading-[normal]`.
 
@@ -78,22 +78,22 @@ Gotcha: body line-height is inherited as 1.5. Where the spec says `auto`, add `l
 
 Spec first, then where it lives in code.
 
-| Component | Spec | Code |
-|---|---|---|
-| Primary button | h50, r8, padding 10/16, `bg-brand`, 20px icon, gap 8. Hover/pressed/focus use the brand tokens | `PlaceList.tsx` (Directions), `PlaceDetailsPanel.tsx` |
-| Icon button | 50×50, r8, `surface-neutral`, 20px icon | `SaveShareButtons.tsx` |
-| Outline button | h44, r8, 1px `line`, label brand | not built yet (Write a review) |
-| Status chip | h26, full, 14px icon, gap 4. Yes/No/Caution tinted; no info = white with `line` outline | `Chip` in `PlaceList.tsx` |
-| Toggle | 44×24, on = brand | `PlaceList.tsx` |
-| Search | floating bar 358×48 full radius (phone); panel input h44 r8 `line-control` (desktop) | `HomePanel.tsx`, `SearchPanel.tsx` |
-| Category tile | 109×94, r16, 44px colour circle with 24px glyph | `HomePanel.tsx` |
-| List badge | 22×22 brand circle, badge type | `Pin` in `PlaceMarkers.tsx` |
-| Result card | padding 25/10/16, gap 16, 1px divider | `PlaceList.tsx` |
-| Suggestion list | r10, 1px `line`, row h64 padding 12/14, first row `surface-selected` | `SearchPanel.tsx` |
-| Info rows | 20px icon, gap 20, body type, rows 24 high gap 4 | `PlaceDetailsPanel.tsx` |
-| Route cards | selected: `surface-selected` + 6px brand bar, radio 24 | `RouteChoicePanel.tsx` |
-| Step list | active row `surface-selected` + 4px brand bar | `RouteStepsPanel.tsx` |
-| Place tooltip (desktop) | 317 wide, r8, padding 8/16/16/16 | `PlaceTooltip.tsx` |
+| Component               | Spec                                                                                           | Code                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Primary button          | h50, r8, padding 10/16, `bg-brand`, 20px icon, gap 8. Hover/pressed/focus use the brand tokens | `PlaceList.tsx` (Directions), `PlaceDetailsPanel.tsx` |
+| Icon button             | 50×50, r8, `surface-neutral`, 20px icon                                                        | `SaveShareButtons.tsx`                                |
+| Outline button          | h44, r8, 1px `line`, label brand                                                               | not built yet (Write a review)                        |
+| Status chip             | h26, full, 14px icon, gap 4. Yes/No/Caution tinted; no info = white with `line` outline        | `Chip` in `PlaceList.tsx`                             |
+| Toggle                  | 44×24, on = brand                                                                              | `PlaceList.tsx`                                       |
+| Search                  | floating bar 358×48 full radius (phone); panel input h44 r8 `line-control` (desktop)           | `HomePanel.tsx`, `SearchPanel.tsx`                    |
+| Category tile           | 109×94, r16, 44px colour circle with 24px glyph                                                | `HomePanel.tsx`                                       |
+| List badge              | 22×22 brand circle, badge type                                                                 | `Pin` in `PlaceMarkers.tsx`                           |
+| Result card             | padding 25/10/16, gap 16, 1px divider                                                          | `PlaceList.tsx`                                       |
+| Suggestion list         | r10, 1px `line`, row h64 padding 12/14, first row `surface-selected`                           | `SearchPanel.tsx`                                     |
+| Info rows               | 20px icon, gap 20, body type, rows 24 high gap 4                                               | `PlaceDetailsPanel.tsx`                               |
+| Route cards             | selected: `surface-selected` + 6px brand bar, radio 24                                         | `RouteChoicePanel.tsx`                                |
+| Step list               | active row `surface-selected` + 4px brand bar                                                  | `RouteStepsPanel.tsx`                                 |
+| Place tooltip (desktop) | 317 wide, r8, padding 8/16/16/16                                                               | `PlaceTooltip.tsx`                                    |
 
 ## 5. Map and route
 
@@ -126,16 +126,16 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 
 ## 8. Implementation status
 
-| Screen | Status |
-|---|---|
-| A1/M1 Home | Done |
-| A2/M2 Search suggestions | Done |
-| A3/M3 Results list | Done (Save and Share work) |
-| A4/M4 Place details | Done, except **Reviews** (needs Google review data) |
-| M5 Route choice, A6 Route options | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row |
-| A7 Step by step | Done (elevation chart and navigation controls kept; the design omits them) |
-| A8 Map + place details | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Map pins are teardrops (36×36, tip = the place, number in the head); the list badge stays round |
-| Sheets, map states, legend, Slope system | Not started |
+| Screen                                   | Status                                                                                                                                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1/M1 Home                               | Done                                                                                                                                                                                     |
+| A2/M2 Search suggestions                 | Done                                                                                                                                                                                     |
+| A3/M3 Results list                       | Done (Save and Share work)                                                                                                                                                               |
+| A4/M4 Place details                      | Done, except **Reviews** (needs Google review data)                                                                                                                                      |
+| M5 Route choice, A6 Route options        | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row                                                                                      |
+| A7 Step by step                          | Done (elevation chart and navigation controls kept; the design omits them)                                                                                                               |
+| A8 Map + place details                   | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Map pins are teardrops (36×36, tip = the place, number in the head); the list badge stays round |
+| Sheets, map states, legend, Slope system | Not started                                                                                                                                                                              |
 
 **Legacy styling still in the code** (old blue `#206ade`, `var(--primary)`, grey hex values). Migrate screen by screen, not all at once:
 
