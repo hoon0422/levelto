@@ -1,15 +1,28 @@
 "use client";
 
-import { AlertTriangle, Ban, ChevronDown, ChevronUp, Footprints } from "lucide-react";
+import { useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Ban,
+  ChevronDown,
+  ChevronUp,
+  Footprints,
+} from "lucide-react";
 import type { WalkLeg } from "@/lib/routing";
 import {
-  rangeLabel,
+  blockedWalkSummary,
+  googleFallbackSummary,
+  leveltoWalkLegSummary,
+  stepManeuverIcon,
+} from "@/lib/routing-client/hybridWalkView";
+import {
   stepGradeText,
   stepHasAps,
   stepRows,
   stepSidewalkLabel,
 } from "@/lib/routing-client/routeView";
-import { formatDistance } from "./format";
+import { ACTIVE_STEP_COLOR } from "./slopeStyle";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
@@ -22,6 +35,7 @@ export function HybridWalkLeg({
   activeStepIndex,
   onToggleExpand,
   onSelectStep,
+  defaultInstructionsOpen = false,
 }: {
   leg: WalkLeg;
   legIndex: number;
@@ -30,12 +44,13 @@ export function HybridWalkLeg({
   activeStepIndex: number | null;
   onToggleExpand: () => void;
   onSelectStep: (stepIndex: number | null) => void;
+  defaultInstructionsOpen?: boolean;
 }) {
+  const [instructionsOpen, setInstructionsOpen] = useState(defaultInstructionsOpen);
+
   if (leg.source === "levelto") {
-    const { summary, warnings } = leg.route;
+    const legSummary = leveltoWalkLegSummary(leg.route);
     const rows = stepRows(leg.route);
-    const stairWarnings = warnings.filter((w) => w.code === "STAIR_SUSPECTED").length;
-    const maxPct = Number(summary.maxAbsGradePct.toFixed(1));
     const listId = `hybrid-walk-steps-${legIndex}`;
 
     return (
@@ -49,15 +64,25 @@ export function HybridWalkLeg({
         >
           <div className="flex min-w-0 items-center gap-2.5">
             <Footprints size={18} aria-hidden className="shrink-0 text-[#595968]" />
-            <div className="flex min-w-0 flex-col">
+            <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm leading-5 font-semibold text-[#20202b]">
-                Walk {rangeLabel(summary.durationSec)} ({formatDistance(summary.distanceM)})
+                Walk {legSummary.timeRange} ({legSummary.distanceLabel})
               </span>
-              <span className="text-xs leading-4 text-[#595968]">
-                max {maxPct}%
-                {stairWarnings > 0
-                  ? ` · ${stairWarnings} possible stair${stairWarnings > 1 ? "s" : ""}`
-                  : ""}
+              <span className="flex flex-wrap items-center gap-1.5 text-xs leading-4 text-[#595968]">
+                <span>{legSummary.maxGradeLabel}</span>
+                {legSummary.stairBadgeLabel && (
+                  <span className="inline-flex items-center gap-1 rounded border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[11px] leading-none font-semibold text-[#b54708]">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/figma/r-stairs-glyph.svg"
+                      alt=""
+                      width={12}
+                      height={10}
+                      className="shrink-0"
+                    />
+                    {legSummary.stairBadgeLabel}
+                  </span>
+                )}
               </span>
             </div>
           </div>
@@ -84,31 +109,86 @@ export function HybridWalkLeg({
                   {active && (
                     <span
                       aria-hidden
-                      className="absolute top-0 bottom-0 left-0 w-1 rounded-l bg-[#5654c4]"
+                      className="absolute top-0 bottom-0 left-0 w-1 rounded-l"
+                      style={{ backgroundColor: ACTIVE_STEP_COLOR }}
                     />
                   )}
                   <button
                     type="button"
                     aria-pressed={active}
                     onClick={() => onSelectStep(active ? null : stepIdx)}
-                    className={`flex w-full cursor-pointer flex-col gap-1 rounded px-3 py-2 text-left ${
+                    className={`flex w-full cursor-pointer items-start gap-2.5 rounded px-3 py-2 text-left ${
                       active ? "bg-[#f1f0f9]" : "hover:bg-[#f9fafb]"
                     } ${focus}`}
                   >
-                    <span className="text-sm leading-5 font-medium text-[#20202b]">
-                      {row.step.instruction}
-                    </span>
-                    <span className="flex flex-wrap items-center gap-1.5 text-xs leading-4 text-[#595968]">
-                      <span>{Math.round(row.step.distanceM)} m</span>
-                      {surface && <span>· {surface}</span>}
-                      {aps && <span>· APS</span>}
-                      {grade && <span className="font-semibold text-[#20202b]">· {grade}</span>}
-                    </span>
-                    {row.notes.map((note) => (
-                      <span key={note} className="text-xs leading-4 text-[#595968]">
-                        {note}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={stepManeuverIcon(row.step)}
+                      alt=""
+                      width={18}
+                      height={18}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="text-sm leading-5 font-medium text-[#20202b]">
+                        {row.step.instruction}
                       </span>
-                    ))}
+                      <span className="flex flex-wrap items-center gap-1.5 text-xs leading-4 text-[#595968]">
+                        <span>{Math.round(row.step.distanceM)} m</span>
+                        {surface && <span>· {surface}</span>}
+                        {aps && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <abbr
+                              title="Accessible pedestrian signal"
+                              aria-label="Accessible pedestrian signal"
+                              className="font-bold no-underline"
+                            >
+                              APS
+                            </abbr>
+                          </>
+                        )}
+                        {grade && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#20202b]">
+                              <span
+                                aria-hidden
+                                className={
+                                  row.gradePct !== null && row.gradePct < 0 ? "-scale-y-100" : ""
+                                }
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src="/figma/r-icon-up.svg"
+                                  alt=""
+                                  width={9.5}
+                                  height={9.5}
+                                  className="shrink-0"
+                                />
+                              </span>
+                              <span>{grade}</span>
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      {row.notes.map((note) => (
+                        <span
+                          key={note}
+                          className="flex items-center gap-1.5 text-xs leading-4 text-[#595968]"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src="/figma/r-alert-circle.svg"
+                            alt=""
+                            width={14}
+                            height={14}
+                            className="shrink-0"
+                          />
+                          <span>{note}</span>
+                        </span>
+                      ))}
+                    </div>
                   </button>
                 </li>
               );
@@ -120,29 +200,54 @@ export function HybridWalkLeg({
   }
 
   if (leg.source === "google_fallback") {
-    const isIndoor = leg.reason === "INDOOR_TRANSFER";
-    const summaryText = isIndoor
-      ? `Indoor transfer · ~${formatDistance(leg.distanceM)} · accessibility not verified`
-      : leg.reason === "OUT_OF_COVERAGE"
-        ? `Unverified walk · ${formatDistance(leg.distanceM)} — outside LevelTO slope coverage`
-        : `Unverified walk · ${formatDistance(leg.distanceM)} — walking network gap`;
+    const summary = googleFallbackSummary(leg);
+    const instructionsId = `hybrid-walk-instructions-${legIndex}`;
 
     return (
       <li className="border-b border-[#dadae4] px-4 py-3">
-        <div className="flex items-start gap-2.5 rounded-lg border border-[#dadae4] bg-[#f9fafb] p-3 text-xs leading-[18px] text-[#595968]">
-          <AlertTriangle
-            size={16}
-            aria-hidden
-            className={`mt-0.5 shrink-0 ${isIndoor ? "text-[#595968]" : "text-[#b54708]"}`}
-          />
-          <div className="flex flex-col gap-1">
-            <p className="font-semibold text-[#20202b]">{summaryText}</p>
+        <div
+          className={`flex items-start gap-2.5 rounded-lg border p-3 text-xs leading-[18px] ${
+            summary.isIndoorTransfer
+              ? "border-[#dadae4] bg-[#f8f9fb] text-[#595968]"
+              : "border-[#fedf89] bg-[#fffaeb] text-[#595968]"
+          }`}
+        >
+          {summary.isIndoorTransfer ? (
+            <ArrowRightLeft size={16} aria-hidden className="mt-0.5 shrink-0 text-[#595968]" />
+          ) : (
+            <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0 text-[#b54708]" />
+          )}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="font-semibold text-[#20202b]">{summary.headline}</p>
+            <p className="text-[#595968]">{summary.detail}</p>
             {leg.instructions.length > 0 && (
-              <ul className="list-disc pl-4">
-                {leg.instructions.map((inst, i) => (
-                  <li key={i}>{inst}</li>
-                ))}
-              </ul>
+              <>
+                <button
+                  type="button"
+                  aria-expanded={instructionsOpen}
+                  aria-controls={instructionsId}
+                  onClick={() => setInstructionsOpen((open) => !open)}
+                  className={`mt-1 inline-flex w-fit cursor-pointer items-center gap-1 font-semibold text-[#5654c4] ${focus}`}
+                >
+                  {instructionsOpen ? (
+                    <>
+                      Hide directions <ChevronUp size={14} aria-hidden />
+                    </>
+                  ) : (
+                    <>
+                      Show directions ({leg.instructions.length}){" "}
+                      <ChevronDown size={14} aria-hidden />
+                    </>
+                  )}
+                </button>
+                {instructionsOpen && (
+                  <ol id={instructionsId} className="mt-1 list-disc space-y-1 pl-4 text-[#20202b]">
+                    {leg.instructions.map((inst, i) => (
+                      <li key={i}>{inst}</li>
+                    ))}
+                  </ol>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -150,16 +255,32 @@ export function HybridWalkLeg({
     );
   }
 
+  const blocked = blockedWalkSummary(leg, limitPct);
+
   return (
     <li className="border-b border-[#dadae4] px-4 py-3">
       <div className="flex items-start gap-2.5 rounded-lg border border-[#fecdca] bg-[#fef3f2] p-3 text-xs leading-[18px] text-[#912018]">
         <Ban size={16} aria-hidden className="mt-0.5 shrink-0" />
-        <div className="flex flex-col gap-1">
-          <p className="font-semibold">
-            Walk blocked — gentlest slope is {Number(leg.diagnostic.minRequiredGradePct.toFixed(1))}
-            % (exceeds your {limitPct}% limit)
-          </p>
-          <p>Approximate distance: {formatDistance(leg.fallbackPreview.distanceM)}</p>
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <p className="font-semibold">{blocked.headline}</p>
+          <dl className="grid grid-cols-2 gap-2 rounded bg-white/70 px-2.5 py-1.5 text-[#20202b]">
+            <div>
+              <dt className="text-[11px] leading-4 text-[#595968]">Minimum Required Grade</dt>
+              <dd className="font-semibold text-[#912018]">{blocked.minRequiredGradePct}%</dd>
+            </div>
+            <div>
+              <dt className="text-[11px] leading-4 text-[#595968]">Grade Limit</dt>
+              <dd className="font-semibold text-[#20202b]">{blocked.limitPct}%</dd>
+            </div>
+          </dl>
+          <p>{blocked.fallbackPreviewLabel}</p>
+          {blocked.blockingWarnings.length > 0 && (
+            <ul className="list-disc space-y-0.5 pl-4">
+              {blocked.blockingWarnings.map((warning, i) => (
+                <li key={i}>{warning}</li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
     </li>
