@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { FIXTURE_ROUTES } from "@/lib/routing/fixtures";
-import { SLOPE_STYLES, segmentLabel, segmentMidpoint } from "./slopeStyle";
+import {
+  ACTIVE_STEP_COLOR,
+  SLOPE_STYLES,
+  SLOPE_TIER_ORDER,
+  START_RING_COLOR,
+  TRANSIT_COLOR,
+  UNVERIFIED_WALK_COLOR,
+  fadeToWhite,
+  segmentLabel,
+  segmentMidpoint,
+} from "./slopeStyle";
 
 const ok = FIXTURE_ROUTES.ok;
 if (ok.status !== "OK") throw new Error("fixture");
@@ -22,6 +32,39 @@ describe("SLOPE_STYLES", () => {
     expect(s.repeatPx).toBeGreaterThan(v.repeatPx);
     expect(v.repeatPx).toBeGreaterThan(i.repeatPx);
     expect(new Set(Object.values(SLOPE_STYLES).map((t) => t.svgDash)).size).toBe(5);
+  });
+
+  it("uses the Figma 156:* 5-tier palette, labels, range descriptions, and shared map tokens", () => {
+    expect(SLOPE_TIER_ORDER).toEqual(["flat", "gentle", "steep", "very_steep", "inaccessible"]);
+    expect(SLOPE_STYLES.flat).toMatchObject({
+      label: "Flat",
+      range: "0–2%",
+      color: "#5654C4",
+    });
+    expect(SLOPE_STYLES.gentle).toMatchObject({
+      label: "Gentle",
+      range: "2–5%",
+      color: "#FFB700",
+    });
+    expect(SLOPE_STYLES.steep).toMatchObject({
+      label: "Steep",
+      range: "5–8%",
+      color: "#FF8A2A",
+    });
+    expect(SLOPE_STYLES.very_steep).toMatchObject({
+      label: "Very steep",
+      range: "8–10%",
+      color: "#DB493B",
+    });
+    expect(SLOPE_STYLES.inaccessible).toMatchObject({
+      label: "Inaccessible",
+      range: "10%+",
+      color: "#DB493B",
+    });
+    expect(TRANSIT_COLOR).toBe("#288CA3");
+    expect(UNVERIFIED_WALK_COLOR).toBe("#667085");
+    expect(START_RING_COLOR).toBe("#20202b");
+    expect(ACTIVE_STEP_COLOR).toBe("#5654c4");
   });
 });
 
@@ -57,5 +100,13 @@ describe("segmentMidpoint", () => {
         [5, 5],
       ]),
     ).toEqual({ lat: 1, lng: 1 });
+  });
+});
+
+describe("fadeToWhite", () => {
+  it("blends hex colors toward white with default keep=0.35 and clamped bounds", () => {
+    expect(fadeToWhite("#000000", 0)).toBe("#ffffff");
+    expect(fadeToWhite("#5654C4", 1)).toBe("#5654c4");
+    expect(fadeToWhite("#5654C4")).toBe("#c4c3ea");
   });
 });

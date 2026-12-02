@@ -1,50 +1,170 @@
-import { SLOPE_SCALE_GRADIENT } from "@/lib/routing-client/routeView";
+"use client";
 
-const row = "flex items-center gap-2.5 overflow-clip";
-const label = "text-[13px] leading-[18px] text-text";
+import { useId, useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
+import {
+  SLOPE_STYLES,
+  SLOPE_TIER_ORDER,
+  TRANSIT_COLOR,
+  UNVERIFIED_WALK_COLOR,
+} from "@/components/routing/slopeStyle";
 
-/** Map legend (Figma Map/Legend 1:2356 and 1:4539). The "Your route" row only shows while routes are being compared. */
-export function RouteLegend({
-  showYourRoute,
-  limitPct,
-}: {
-  showYourRoute: boolean;
+export interface RouteLegendProps {
+  showYourRoute?: boolean;
   limitPct: number;
+  mode?: "walk" | "hybrid";
+  showUnverifiedWalk?: boolean;
+  showStairs?: boolean;
+  showBlocked?: boolean;
+  defaultMobileOpen?: boolean;
+}
+
+function LegendLineSwatch({
+  color,
+  dash,
+  strokeWidth = 4,
+}: {
+  color: string;
+  dash?: string;
+  strokeWidth?: number;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Map legend"
-      className="absolute top-4 left-6 z-10 flex w-[362px] flex-col gap-3 rounded-xl border border-line bg-surface px-4 py-3.5"
+    <svg
+      aria-hidden="true"
+      width={36}
+      height={14}
+      viewBox="0 0 36 14"
+      fill="none"
+      className="shrink-0"
     >
-      {showYourRoute && (
-        <div className={row}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/figma/r-p5-legend-route.svg" alt="" width={36} height={16} />
-          <p className={label}>Your route</p>
+      <line
+        x1={0}
+        y1={7}
+        x2={36}
+        y2={7}
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeDasharray={dash}
+      />
+    </svg>
+  );
+}
+
+/** 5-tier WCAG 2.1 AA slope guide and route legend. */
+export function RouteLegend({
+  showYourRoute = false,
+  limitPct,
+  mode = "walk",
+  showUnverifiedWalk = false,
+  showStairs,
+  showBlocked = false,
+  defaultMobileOpen = false,
+}: RouteLegendProps) {
+  const [mobileOpen, setMobileOpen] = useState(defaultMobileOpen);
+  const panelId = useId();
+  const showWalkStairs = showStairs !== false;
+  const showHybridStairs = Boolean(showStairs);
+  const showWalkExtras = mode === "walk" && (showYourRoute || showWalkStairs);
+
+  return (
+    <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-2 md:top-auto md:bottom-6 md:left-6">
+      <button
+        type="button"
+        aria-expanded={mobileOpen}
+        aria-controls={panelId}
+        onClick={() => setMobileOpen((open) => !open)}
+        className="pointer-events-auto flex min-h-10 items-center gap-1.5 rounded-full border border-[#dadae4] bg-white px-3.5 py-2 text-[13px] leading-[18px] font-semibold text-[#20202b] shadow-[0_2px_8px_rgba(15,23,41,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5654c4] md:hidden"
+      >
+        <span>Slope guide</span>
+        {mobileOpen ? (
+          <ChevronUp className="size-4 text-[#595968]" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="size-4 text-[#595968]" aria-hidden="true" />
+        )}
+      </button>
+
+      <div
+        id={panelId}
+        role="group"
+        aria-label="Slope guide"
+        className={`pointer-events-auto w-[280px] flex-col gap-2.5 rounded-xl border border-[#dadae4] bg-white px-4 py-3.5 shadow-[0_2px_8px_rgba(15,23,41,0.12)] ${mobileOpen ? "flex" : "flex max-md:hidden"}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[13px] leading-[18px] font-semibold text-[#20202b]">Slope guide</p>
+          <span className="text-xs leading-4 text-[#595968]">Limit {limitPct}%</span>
         </div>
-      )}
-      <div className="flex flex-col gap-1 overflow-clip">
-        <p className="text-[13px] leading-[18px] font-medium text-text">Slope along the route</p>
-        <div
-          aria-hidden
-          className="h-2.5 w-[196px] rounded-[5px]"
-          style={{ backgroundImage: SLOPE_SCALE_GRADIENT }}
-        />
-        <div className="flex w-[196px] justify-between text-xs leading-4 whitespace-nowrap text-text-secondary">
-          <p>Flat</p>
-          <p>Your limit {limitPct}%</p>
-        </div>
-      </div>
-      <div className={row}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/figma/r-p5-legend-blocked.svg" alt="" width={36} height={16} />
-        <p className={label}>Possible stairs on the route</p>
-      </div>
-      <div className={row}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/figma/r-p5-legend-other.svg" alt="" width={36} height={16} />
-        <p className={label}>Other route</p>
+
+        <ul className="flex flex-col gap-1.5">
+          {SLOPE_TIER_ORDER.map((tier) => {
+            const style = SLOPE_STYLES[tier];
+            return (
+              <li key={tier} className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <LegendLineSwatch color={style.color} dash={style.svgDash} />
+                  <span className="text-[13px] leading-[18px] text-[#20202b]">{style.label}</span>
+                </div>
+                <span className="text-xs leading-4 font-medium text-[#595968] tabular-nums">
+                  {style.range}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+
+        {mode === "hybrid" ? (
+          <div className="flex flex-col gap-1.5 border-t border-[#dadae4] pt-2">
+            <div className="flex items-center gap-2.5">
+              <LegendLineSwatch color={TRANSIT_COLOR} />
+              <span className="text-[13px] leading-[18px] text-[#20202b]">Transit</span>
+            </div>
+            {showUnverifiedWalk && (
+              <div className="flex items-center gap-2.5">
+                <LegendLineSwatch color={UNVERIFIED_WALK_COLOR} dash="6 4" />
+                <span className="text-[13px] leading-[18px] text-[#20202b]">Unverified walk</span>
+              </div>
+            )}
+            {showHybridStairs && (
+              <div className="flex items-center gap-2.5">
+                <LegendLineSwatch color="#20202b" dash="4 4" />
+                <span className="text-[13px] leading-[18px] text-[#20202b]">Possible stairs</span>
+              </div>
+            )}
+            {showBlocked && (
+              <div className="flex items-center gap-2.5">
+                <LegendLineSwatch
+                  color={SLOPE_STYLES.inaccessible.color}
+                  dash={SLOPE_STYLES.inaccessible.svgDash}
+                />
+                <span className="text-[13px] leading-[18px] text-[#20202b]">Blocked walk</span>
+              </div>
+            )}
+          </div>
+        ) : (
+          showWalkExtras && (
+            <div className="flex flex-col gap-1.5 border-t border-[#dadae4] pt-2">
+              {showYourRoute && (
+                <>
+                  <div className="flex items-center gap-2.5">
+                    <LegendLineSwatch color={SLOPE_STYLES.flat.color} />
+                    <span className="text-[13px] leading-[18px] text-[#20202b]">Your route</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <LegendLineSwatch color="#98a2b3" />
+                    <span className="text-[13px] leading-[18px] text-[#20202b]">Other route</span>
+                  </div>
+                </>
+              )}
+              {showWalkStairs && (
+                <div className="flex items-center gap-2.5">
+                  <LegendLineSwatch color="#20202b" dash="4 4" />
+                  <span className="text-[13px] leading-[18px] text-[#20202b]">
+                    Possible stairs on the route
+                  </span>
+                </div>
+              )}
+            </div>
+          )
+        )}
       </div>
     </div>
   );
