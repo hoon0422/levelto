@@ -115,6 +115,8 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 3. **Desktop back and clear controls** stay in the results bar although the design omits them.
 4. Google Places data is shown, never stored. Only place ids are saved (the heart, `localStorage` key `levelto:saved-places`).
 
+5. Route options without data (Raised curbs, Prefer underground) are greyed out with a "Coming soon" note. Road work uses City of Toronto restrictions that mention sidewalks.
+
 ## 7. Open items in the design (from Figma section 6)
 
 1. Route line has two versions: M5 draws 12px with no edge, the Slope board specifies 8px body with an 11px edge. Follow the Slope board unless design says otherwise.

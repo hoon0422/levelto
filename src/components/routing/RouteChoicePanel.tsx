@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useId } from "react";
 import {
   overallLimitPct,
   summarizeOptions,
@@ -416,26 +416,36 @@ function Checkbox({
   onChange,
   radio,
   name,
+  comingSoon,
 }: {
   label: string;
   checked: boolean;
   onChange: () => void;
   radio?: boolean;
   name?: string;
+  /** Greyed out; hover, focus or tap says it comes later. */
+  comingSoon?: boolean;
 }) {
+  const tipId = useId();
   return (
-    <label className="flex cursor-pointer items-start gap-2">
+    // aria-disabled rather than disabled, so keyboard and screen reader users can still reach the note.
+    <label
+      tabIndex={comingSoon ? -1 : undefined}
+      className={`group relative flex items-start gap-2 ${comingSoon ? "cursor-not-allowed" : "cursor-pointer"}`}
+    >
       <span className="flex items-center justify-center pt-0.5">
         <input
           type={radio ? "radio" : "checkbox"}
           name={name}
           checked={checked}
-          onChange={onChange}
+          onChange={comingSoon ? () => {} : onChange}
+          aria-disabled={comingSoon || undefined}
+          aria-describedby={comingSoon ? tipId : undefined}
           className={`peer sr-only`}
         />
         <span
           aria-hidden
-          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
+          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${comingSoon ? "border-line bg-surface-track" : checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
         >
           {checked && radio && <span className="size-1.5 rounded-full bg-brand" />}
           {checked && !radio && (
@@ -443,7 +453,20 @@ function Checkbox({
           )}
         </span>
       </span>
-      <span className="text-sm leading-5 tracking-[-0.08px] text-text">{label}</span>
+      <span
+        className={`text-sm leading-5 tracking-[-0.08px] ${comingSoon ? "text-text-secondary opacity-60" : "text-text"}`}
+      >
+        {label}
+      </span>
+      {comingSoon && (
+        <span
+          id={tipId}
+          role="tooltip"
+          className="pointer-events-none absolute bottom-full left-0 z-10 mb-1 rounded-lg bg-text px-2 py-1 text-xs leading-4 whitespace-nowrap text-white opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100"
+        >
+          Coming soon
+        </span>
+      )}
     </label>
   );
 }
@@ -489,6 +512,25 @@ function Slider({
   );
 }
 
+/** Shown only while road work is being avoided; never claims more than the City data says. */
+function RoadWorkChip({ route }: { route: OkRoute }) {
+  if (!route.roadWork) return null;
+  const passes = route.segments.some((s) => s.flags.roadWork);
+  const clear = route.roadWork === "checked" && !passes;
+  return (
+    <span
+      className={`flex h-[26px] items-center gap-1 self-start rounded-full px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap ${clear ? "bg-status-yes-bg text-status-yes" : "bg-status-caution-bg text-status-caution"}`}
+    >
+      {img(clear ? "/figma/chip-check.svg" : "/figma/chip-alert.svg", 14)}
+      {route.roadWork === "unavailable"
+        ? "Road work not checked"
+        : passes
+          ? "Passes reported road work"
+          : "No reported road work"}
+    </span>
+  );
+}
+
 /** P6 Route options: a controlled form; the choices live in AppShell and drive the routes. */
 function OptionsBlock({
   options,
@@ -500,11 +542,7 @@ function OptionsBlock({
   const { prefer } = options;
   const up = options.maxUpPct;
   const down = options.maxDownPct;
-  const avoid = {
-    stairs: options.avoidStairs,
-    roadWork: options.avoidRoadWork,
-    curbs: options.avoidCurbs,
-  };
+  const avoid = { stairs: options.avoidStairs, roadWork: options.avoidRoadWork };
   const setUp = (maxUpPct: number) => onChange({ ...options, maxUpPct });
   const setDown = (maxDownPct: number) => onChange({ ...options, maxDownPct });
   const setPrefer = (p: RoutePreference) => onChange({ ...options, prefer: p });
@@ -514,7 +552,6 @@ function OptionsBlock({
       ...options,
       ...(k === "stairs" && { avoidStairs: !avoid.stairs }),
       ...(k === "roadWork" && { avoidRoadWork: !avoid.roadWork }),
-      ...(k === "curbs" && { avoidCurbs: !avoid.curbs }),
     });
   return (
     <>
@@ -529,7 +566,13 @@ function OptionsBlock({
             checked={avoid.roadWork}
             onChange={() => toggle("roadWork")}
           />
-          <Checkbox label="Raised curbs" checked={avoid.curbs} onChange={() => toggle("curbs")} />
+          <Checkbox label="Raised curbs" checked={false} onChange={() => {}} comingSoon />
+          {options.avoidRoadWork && (
+            <p className="text-xs leading-4 text-text-secondary">
+              Detours around City-reported work that mentions sidewalks. It may not list every
+              closure. Source: City of Toronto Open Data.
+            </p>
+          )}
         </fieldset>
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
           <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
@@ -548,6 +591,7 @@ function OptionsBlock({
               label={label}
               checked={prefer === id}
               onChange={() => setPrefer(id as RoutePreference)}
+              comingSoon={id === "underground"}
             />
           ))}
         </fieldset>
@@ -735,17 +779,20 @@ export function RouteChoicePanel({
                             {sidewalkLabel(result)}
                           </p>
                         </div>
-                        {stairs ? (
-                          <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
-                            {img("/figma/chip-alert.svg", 14)}
-                            {stairs} possible stair{stairs > 1 ? "s" : ""}
-                          </span>
-                        ) : (
-                          <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
-                            {img("/figma/chip-check.svg", 14)}
-                            No stairs
-                          </span>
-                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {stairs ? (
+                            <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
+                              {img("/figma/chip-alert.svg", 14)}
+                              {stairs} possible stair{stairs > 1 ? "s" : ""}
+                            </span>
+                          ) : (
+                            <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
+                              {img("/figma/chip-check.svg", 14)}
+                              No stairs
+                            </span>
+                          )}
+                          <RoadWorkChip route={result} />
+                        </div>
                       </div>
                       <div className="flex shrink-0 flex-col items-end justify-center gap-1">
                         <p

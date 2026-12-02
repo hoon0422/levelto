@@ -7,10 +7,15 @@ describe("parseRouteOptions", () => {
     const o = {
       ...DEFAULT_ROUTE_OPTIONS,
       prefer: "gentle" as const,
-      avoidCurbs: true,
+      avoidRoadWork: true,
       maxUpPct: 6,
     };
     expect(parseRouteOptions(JSON.stringify(o))).toEqual(o);
+  });
+  it("drops stored choices that are greyed out now", () => {
+    expect(parseRouteOptions('{"avoidCurbs":true,"prefer":"underground"}')).toEqual(
+      DEFAULT_ROUTE_OPTIONS,
+    );
   });
   it("falls back to the defaults for junk", () => {
     expect(parseRouteOptions("nope")).toEqual(DEFAULT_ROUTE_OPTIONS);

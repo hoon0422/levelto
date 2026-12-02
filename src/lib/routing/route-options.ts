@@ -10,11 +10,11 @@ export type RoutePreference = "shortest" | "gentle" | "sidewalk" | "underground"
 /** The "Route options" choices. The router applies what the pedestrian tiles have data for. */
 export interface RouteOptions {
   avoidStairs: boolean;
-  /** shortcut: the tiles carry no road work zones yet, so this is stored and shown but changes nothing. */
+  /** Detours around work zones the City reports (see road-work.ts). */
   avoidRoadWork: boolean;
-  /** shortcut: the tiles carry no curb data yet, so this is stored and shown but changes nothing. */
+  /** shortcut: no usable curb data, so the panel shows this greyed out. */
   avoidCurbs: boolean;
-  /** shortcut: "underground" has no tile data yet and routes like the default. */
+  /** shortcut: "underground" has no tile data, so the panel shows it greyed out. */
   prefer: RoutePreference;
   /** Steepest accepted uphill / downhill grade in percent (clamped to the 10% safety limit). */
   maxUpPct: number;

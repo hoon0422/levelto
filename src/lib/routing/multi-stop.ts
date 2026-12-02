@@ -68,6 +68,9 @@ export function joinWalkLegs(
 
   return {
     status: "OK",
+    ...(first.roadWork && {
+      roadWork: legs.some((l) => l.roadWork === "unavailable") ? "unavailable" : "checked",
+    }),
     summary: {
       distanceM,
       durationSec: sum((l) => l.summary.durationSec),

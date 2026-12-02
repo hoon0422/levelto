@@ -8,7 +8,8 @@ import {
 } from "@/lib/routing/route-options";
 
 const KEY = "levelto:route-options";
-const PREFERENCES: RoutePreference[] = ["shortest", "gentle", "sidewalk", "underground"];
+// "underground" and raised curbs are greyed out in the panel, so a stored choice of them is dropped.
+const PREFERENCES: RoutePreference[] = ["shortest", "gentle", "sidewalk"];
 const listeners = new Set<() => void>();
 
 // shortcut: kept on this device only, no account; upgrade when sign-in exists.
@@ -31,7 +32,7 @@ export function parseRouteOptions(raw: string): RouteOptions {
     return {
       avoidStairs: bool(v.avoidStairs, d.avoidStairs),
       avoidRoadWork: bool(v.avoidRoadWork, d.avoidRoadWork),
-      avoidCurbs: bool(v.avoidCurbs, d.avoidCurbs),
+      avoidCurbs: false,
       prefer: PREFERENCES.includes(v.prefer as RoutePreference)
         ? (v.prefer as RoutePreference)
         : d.prefer,

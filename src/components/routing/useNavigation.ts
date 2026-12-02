@@ -1,5 +1,6 @@
 "use client";
 
+import type { RouteOptions } from "@/lib/routing/route-options";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { failureFromCode, failureMessage, MY_LOCATION_LABEL } from "@/lib/location/geolocation";
 import { getWalkRoute } from "@/lib/routing-client/getWalkRoute";
@@ -66,11 +67,12 @@ export function useNavigation(
   endpoints: RouteEndpoints,
   preset: MobilityPresetId,
   enabled: boolean,
+  options?: RouteOptions,
 ): Navigation {
   const [state, setState] = useState(IDLE);
-  const latest = useRef({ route, endpoints, preset });
+  const latest = useRef({ route, endpoints, preset, options });
   useEffect(() => {
-    latest.current = { route, endpoints, preset };
+    latest.current = { route, endpoints, preset, options };
   });
   const watch = useRef<number | null>(null);
   // Bumped on every start and stop, so answers that arrive late (a reroute) can tell they are stale.
@@ -123,6 +125,7 @@ export function useNavigation(
             destination: points[i + 1],
             preset: latest.current.preset,
             mode: "recommended",
+            options: latest.current.options,
           }),
         ),
       );
