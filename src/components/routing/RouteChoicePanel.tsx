@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   overallLimitPct,
   summarizeOptions,
@@ -35,8 +35,6 @@ import type { RouteId, WalkRoutesState } from "./useWalkRoutes";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
-const trim = "[text-box:trim-both_cap_alphabetic]";
-/** Figma text boxes are cut to the cap height; the 1px border sits inside, so padding is 1px smaller. */
 const link = `cursor-pointer text-sm leading-5 font-semibold text-brand ${focus}`;
 
 const img = (src: string, size: number) => (
@@ -678,16 +676,20 @@ export function RouteChoicePanel({
         {optionsOpen ? (
           <OptionsBlock options={options} onChange={onOptionsChange} />
         ) : (
-          <div className="flex flex-col gap-2.5 rounded bg-surface-neutral p-4 text-sm leading-5 text-text-secondary">
-            <p className={trim}>{summary.slopes}</p>
-            <p className={`${trim} flex items-center gap-[5px]`}>
-              {summary.chips.map((chip, i) => (
-                <Fragment key={chip}>
-                  {i > 0 && img("/figma/dot.svg", 3)}
-                  {chip}
-                </Fragment>
-              ))}
+          <div className="flex flex-col gap-2 rounded bg-surface-neutral px-4 py-3 max-md:gap-1.5 max-md:py-2.5">
+            <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+              {summary.slopes}
             </p>
+            <ul aria-label="Selected options" className="flex flex-wrap gap-1.5">
+              {summary.chips.map((chip) => (
+                <li
+                  key={chip}
+                  className="rounded-full bg-surface px-2.5 py-0.5 text-[13px] leading-5 font-medium tracking-[-0.08px] text-text"
+                >
+                  {chip}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
