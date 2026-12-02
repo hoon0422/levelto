@@ -139,7 +139,7 @@ export function RouteStepsPanel({
 
   return (
     <div>
-      <div className="flex items-center gap-4 px-[25px] pt-[25px] pb-2.5">
+      <div className="flex items-center gap-4 px-[25px] pt-[25px] pb-2.5 max-md:pt-0">
         <button
           type="button"
           aria-label="Back to routes"
@@ -204,7 +204,7 @@ export function RouteStepsPanel({
         </div>
         <section
           aria-label="Elevation along the route"
-          className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-line bg-surface p-[13px]"
+          className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-line bg-surface p-[13px] max-md:hidden"
         >
           <div className="flex items-start gap-2 text-xs leading-[18px]">
             <p className="min-w-px flex-1 font-medium text-text">Elevation along the route</p>
