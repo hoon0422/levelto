@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { TransitLeg } from "@/lib/routing";
 import {
   classifyVehicleType,
+  pickAccessibleTextColor,
   selectEntranceHint,
   transitLineColors,
 } from "@/lib/routing-client/hybridTransitView";
 import { HybridTransitLeg } from "./HybridTransitLeg";
-import { TRANSIT_COLOR } from "./slopeStyle";
+import { TRANSIT_BADGE_FALLBACK_BG, TRANSIT_COLOR } from "./slopeStyle";
 
 function makeLeg(overrides: Partial<TransitLeg> = {}): TransitLeg {
   return {
@@ -52,9 +53,16 @@ describe("HybridTransitLeg", () => {
     expect(classifyVehicleType("RAIL")).toBe("subway_rail");
 
     expect(transitLineColors({ color: undefined, textColor: "" })).toEqual({
-      backgroundColor: TRANSIT_COLOR,
+      backgroundColor: TRANSIT_BADGE_FALLBACK_BG,
       textColor: "#ffffff",
     });
+    expect(transitLineColors({ color: "#FCBC00", textColor: undefined })).toEqual({
+      backgroundColor: "#FCBC00",
+      textColor: "#20202b",
+    });
+    expect(pickAccessibleTextColor("#FCBC00")).toBe("#20202b");
+    expect(pickAccessibleTextColor("#1F7488")).toBe("#ffffff");
+    expect(pickAccessibleTextColor("not-a-hex")).toBe("#ffffff");
 
     const streetcarHtml = renderToStaticMarkup(
       <HybridTransitLeg
@@ -75,7 +83,7 @@ describe("HybridTransitLeg", () => {
     );
 
     expect(streetcarHtml).toContain("lucide-tram-front");
-    expect(streetcarHtml).toContain(`background-color:${TRANSIT_COLOR}`);
+    expect(streetcarHtml).toContain(`background-color:${TRANSIT_BADGE_FALLBACK_BG}`);
     expect(streetcarHtml).toContain("color:#ffffff");
     expect(streetcarHtml).toContain(`border-color:${TRANSIT_COLOR}`);
     expect(streetcarHtml).toContain("Spadina Station");
@@ -149,6 +157,9 @@ describe("HybridTransitLeg", () => {
     );
     expect(collapsedHtml).toContain('aria-expanded="false"');
     expect(collapsedHtml).toContain('aria-controls="hybrid-transit-stops-2"');
+    expect(collapsedHtml).toContain("min-h-6");
+    expect(collapsedHtml).toContain("px-1.5");
+    expect(collapsedHtml).toContain("py-0.5");
     expect(collapsedHtml).toContain("lucide-chevron-down");
     expect(collapsedHtml).not.toContain("Wellesley Station");
 

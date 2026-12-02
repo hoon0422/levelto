@@ -1,5 +1,5 @@
 import { formatDistance } from "@/components/routing/format";
-import { TRANSIT_COLOR } from "@/components/routing/slopeStyle";
+import { TRANSIT_BADGE_FALLBACK_BG } from "@/components/routing/slopeStyle";
 import type {
   HybridAccessibilityStatus,
   HybridRouteCandidate,
@@ -22,14 +22,41 @@ export interface CandidateTabView {
   accessibilityStatus: HybridAccessibilityStatus;
 }
 
-/** Resolve badge background and foreground colors, falling back to TRANSIT_COLOR and white. */
+function relativeLuminance(r: number, g: number, b: number): number {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+}
+
+const DARK_INK_LUMINANCE = relativeLuminance(0x20, 0x20, 0x2b);
+
+/** Pick "#20202b" or "#ffffff" for >= 4.5:1 WCAG contrast on `bgHex` (fallback "#ffffff" on non-hex). */
+export function pickAccessibleTextColor(bgHex: string): "#20202b" | "#ffffff" {
+  const match = bgHex.trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i);
+  if (!match) return "#ffffff";
+  const raw = match[1]!;
+  const hex = raw.length === 3 ? raw.replace(/./g, (ch) => `${ch}${ch}`) : raw;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const bgLum = relativeLuminance(r, g, b);
+  const contrastWhite = 1.05 / (bgLum + 0.05);
+  const contrastDark =
+    (Math.max(bgLum, DARK_INK_LUMINANCE) + 0.05) / (Math.min(bgLum, DARK_INK_LUMINANCE) + 0.05);
+  return contrastDark >= contrastWhite ? "#20202b" : "#ffffff";
+}
+
+/** Resolve badge background and foreground colors, falling back to TRANSIT_BADGE_FALLBACK_BG and WCAG contrast text. */
 export function transitLineColors(line: Pick<TransitLineInfo, "color" | "textColor">): {
   backgroundColor: string;
   textColor: string;
 } {
+  const backgroundColor = line.color?.trim() || TRANSIT_BADGE_FALLBACK_BG;
   return {
-    backgroundColor: line.color?.trim() || TRANSIT_COLOR,
-    textColor: line.textColor?.trim() || "#ffffff",
+    backgroundColor,
+    textColor: line.textColor?.trim() || pickAccessibleTextColor(backgroundColor),
   };
 }
 

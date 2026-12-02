@@ -36,7 +36,7 @@ export function useTripRoutes(
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    const [from, tripStops, mode] = JSON.parse(tripKey) as [
+    const [from, tripStops, tripPreset] = JSON.parse(tripKey) as [
       LatLng,
       [string, LatLng][],
       MobilityPresetId,
@@ -47,7 +47,7 @@ export function useTripRoutes(
       .then((tileSource) =>
         resolveTripRoutes(
           { tileSource, transitProvider: getSharedTransitProvider() },
-          { origin: from, stops: parsedStops, preset: mode },
+          { origin: from, stops: parsedStops, preset: tripPreset },
           tripKey,
         ),
       )

@@ -103,6 +103,67 @@ export function SlopeSegmentPolyline({
   );
 }
 
+/** White-cased segment polyline (solid or dashed) used across hybrid route layers. */
+export function CasedSegmentPolyline({
+  segmentPath,
+  color,
+  weight,
+  casingWeight,
+  dash,
+  zIndex,
+}: {
+  segmentPath: google.maps.LatLngLiteral[];
+  color: string;
+  weight: number;
+  casingWeight: number;
+  dash: { scale: number; repeatPx: number } | null;
+  zIndex: number;
+}) {
+  return (
+    <>
+      <Polyline path={segmentPath} strokeColor="#ffffff" strokeWeight={casingWeight} zIndex={1} />
+      <SlopeSegmentPolyline
+        segmentPath={segmentPath}
+        color={color}
+        weight={weight}
+        dash={dash}
+        zIndex={zIndex}
+      />
+    </>
+  );
+}
+
+/** Circular transit stop marker (boarding/alighting endpoints or expanded intermediate stops). */
+export function TransitStopDot({
+  position,
+  color,
+  size = "endpoint",
+  title,
+}: {
+  position: google.maps.LatLngLiteral;
+  color: string;
+  size?: "endpoint" | "intermediate";
+  title?: string;
+}) {
+  const sizeClass =
+    size === "intermediate"
+      ? "size-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.25)]"
+      : "size-3.5 shadow-[0_1px_2px_rgba(16,24,40,0.3)]";
+  return (
+    <AdvancedMarker
+      position={position}
+      anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+      title={title}
+      zIndex={4}
+    >
+      <div
+        className={`pointer-events-none rounded-full border-2 border-white ${sizeClass}`}
+        style={{ backgroundColor: color }}
+      />
+    </AdvancedMarker>
+  );
+}
+
 export function StartMarker({
   position,
   name,

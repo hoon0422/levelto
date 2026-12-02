@@ -685,6 +685,7 @@ export function RouteChoicePanel({
   endpoints,
   state,
   selectedId,
+  hybridCandidateIndex = 0,
   preset,
   options,
   onOptionsChange,
@@ -707,6 +708,7 @@ export function RouteChoicePanel({
   /** Routes to choose from, or the reason there are none. */
   state: TripRoutesState;
   selectedId: RouteId | null;
+  hybridCandidateIndex?: number;
   preset: MobilityPresetId;
   options: RouteOptions;
   onOptionsChange: (o: RouteOptions) => void;
@@ -738,9 +740,13 @@ export function RouteChoicePanel({
     (state.status === "ready" || state.status === "blocked") && state.fallbackReason
       ? walkFallbackNotice(state.fallbackReason, state.straightDistanceM)
       : null;
+  const activeHybridCandidate =
+    state.status === "hybrid"
+      ? (state.candidates[hybridCandidateIndex] ?? state.candidates[0])
+      : undefined;
   const hybridSummary =
-    state.status === "hybrid" && state.candidates[0]
-      ? hybridReentrySummary(state.candidates[0], state.candidates.length)
+    state.status === "hybrid" && activeHybridCandidate
+      ? hybridReentrySummary(activeHybridCandidate, state.candidates.length)
       : null;
   return (
     <div>

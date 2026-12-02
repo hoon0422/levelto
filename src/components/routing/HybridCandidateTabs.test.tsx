@@ -153,7 +153,7 @@ describe("HybridCandidateTabs", () => {
 
     expect(candidateTabView(c2)).toEqual({
       badges: [
-        { label: "510", backgroundColor: "#288CA3", textColor: "#ffffff" },
+        { label: "510", backgroundColor: "#1F7488", textColor: "#ffffff" },
         { label: "1", backgroundColor: "#F0CC49", textColor: "#20202b" },
       ],
       durationLabel: "19 min",
@@ -167,6 +167,10 @@ describe("HybridCandidateTabs", () => {
 
     expect(html).toContain('role="tablist"');
     expect(html.match(/role="tab"/g)?.length).toBe(3);
+    expect(html).toContain('id="hybrid-candidate-tab-0"');
+    expect(html).toContain('id="hybrid-candidate-tab-1"');
+    expect(html).toContain('id="hybrid-candidate-tab-2"');
+    expect(html.match(/aria-controls="hybrid-candidate-panel"/g)?.length).toBe(3);
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain('tabindex="0"');
     expect(html).toContain('tabindex="-1"');
@@ -174,9 +178,11 @@ describe("HybridCandidateTabs", () => {
     expect(html).toContain("7:52 AM");
     expect(html).toContain("19 min");
     expect(html).toContain("From Spadina Station");
-    expect(html).toContain("background-color:#288CA3;color:#ffffff");
-    expect(html).toContain('aria-label="Partial accessibility"');
-    expect(html).toContain('aria-label="Blocked route"');
+    expect(html).toContain("background-color:#1F7488;color:#ffffff");
+    expect(html).toContain('<span class="sr-only">Partial accessibility</span>');
+    expect(html).toContain('<span class="sr-only">Blocked route</span>');
+    expect(html).not.toContain('aria-label="Partial accessibility"');
+    expect(html).not.toContain('aria-label="Blocked route"');
   });
 
   it("renders accessible candidates without warning or blocked icons", () => {
@@ -188,8 +194,8 @@ describe("HybridCandidateTabs", () => {
       />,
     );
 
-    expect(html).not.toContain('aria-label="Partial accessibility"');
-    expect(html).not.toContain('aria-label="Blocked route"');
+    expect(html).not.toContain("Partial accessibility");
+    expect(html).not.toContain("Blocked route");
   });
 
   it("computes next tab index for ArrowRight, ArrowLeft, Home, and End keyboard navigation", () => {

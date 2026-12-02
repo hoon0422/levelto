@@ -144,10 +144,14 @@ export type SteepestNote = {
   text: string;
 };
 
-/** "Steepest part 6.8% for 84 m · close to your 8.33% limit". */
-export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
-  const max = Math.max(...r.segments.map((s) => Math.abs(s.gradePct)));
-  const lengthM = r.segments
+/** Compute steepest-segment summary and limit verdict across a list of segments, or null if empty. */
+export function steepestNoteFromSegments(
+  segments: WalkRouteSegment[],
+  limitPct: number,
+): SteepestNote | null {
+  if (segments.length === 0) return null;
+  const max = Math.max(...segments.map((s) => Math.abs(s.gradePct)));
+  const lengthM = segments
     .filter((s) => Math.abs(s.gradePct) === max)
     .reduce((m, s) => m + s.lengthM, 0);
   const level = max > limitPct ? "over" : max >= limitPct * CLOSE_SHARE ? "close" : "within";
@@ -159,6 +163,27 @@ export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
     level,
     text: `Steepest part ${pct}% for ${Math.round(lengthM)} m · ${verdict} your ${limitPct}% limit`,
   };
+}
+
+/** "Steepest part 6.8% for 84 m · close to your 8.33% limit". */
+export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
+  return (
+    steepestNoteFromSegments(r.segments, limitPct) ?? {
+      maxPct: 0,
+      lengthM: 0,
+      level: "within",
+      text: `Steepest part 0% for 0 m · within your ${limitPct}% limit`,
+    }
+  );
+}
+
+/** Format active-step callout text shown on the map for both walk and hybrid routes. */
+export function formatStepMapLabel(
+  stepIndex: number,
+  step: Pick<WalkStep, "distanceM" | "maxGradePct">,
+): string {
+  const grade = step.maxGradePct ? ` · up to ${Number(step.maxGradePct.toFixed(1))}%` : "";
+  return `Step ${stepIndex + 1} · ${Math.round(step.distanceM)} m${grade}`;
 }
 
 export function gradeText(g: number): string {

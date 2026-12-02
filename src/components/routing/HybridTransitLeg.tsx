@@ -93,7 +93,7 @@ export function HybridTransitLeg({
                 aria-expanded={expanded}
                 aria-controls={stopsListId}
                 onClick={onToggleExpand}
-                className={`inline-flex cursor-pointer items-center gap-1 font-semibold text-[#5654c4] ${focus}`}
+                className={`inline-flex min-h-6 cursor-pointer items-center gap-1 px-1.5 py-0.5 font-semibold text-[#5654c4] ${focus}`}
               >
                 {expanded ? (
                   <>

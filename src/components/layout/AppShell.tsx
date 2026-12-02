@@ -54,7 +54,7 @@ import {
 } from "@/lib/routing-client/endpoints";
 import { overallLimitPct } from "@/lib/routing/route-options";
 import { useRouteOptions } from "@/components/routing/useRouteOptions";
-import { stepRows } from "@/lib/routing-client/routeView";
+import { formatStepMapLabel, stairCount, stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
 
@@ -204,7 +204,7 @@ export function AppShell() {
         hybridActiveStep = {
           legIndex,
           segmentIds: row.segments.map((s) => s.edgeId),
-          label: `Step ${stepIndex + 1} · ${Math.round(row.step.distanceM)} m${row.step.maxGradePct ? ` · up to ${Number(row.step.maxGradePct.toFixed(1))}%` : ""}`,
+          label: formatStepMapLabel(stepIndex, row.step),
         };
       }
     }
@@ -371,6 +371,7 @@ export function AppShell() {
                 endpoints={endpoints}
                 state={trip}
                 selectedId={current?.id ?? null}
+                hybridCandidateIndex={hybridCandidateIndex}
                 preset={preset}
                 options={routeOptions}
                 onOptionsChange={setRouteOptions}
@@ -398,18 +399,34 @@ export function AppShell() {
                     : undefined
                 }
                 onToggleOptions={() => dispatchDirections({ type: "TOGGLE_OPTIONS" })}
-                onStartChange={setStart}
-                onStopChange={(i, e) => setStops(rows.map((r, j) => (j === i ? e : r)))}
-                onAddStop={() =>
-                  rows.length < MAX_STOPS && setStops([...rows, blankEndpoint(origin)])
-                }
-                onReorderStop={(from, to) => setStops(moveStop(rows, from, to))}
-                onRemoveStop={(i) => rows.length > 1 && setStops(rows.filter((_, j) => j !== i))}
+                onStartChange={(e) => {
+                  setStart(e);
+                  dispatchDirections({ type: "TRIP_EDITED" });
+                }}
+                onStopChange={(i, e) => {
+                  setStops(rows.map((r, j) => (j === i ? e : r)));
+                  dispatchDirections({ type: "TRIP_EDITED" });
+                }}
+                onAddStop={() => {
+                  if (rows.length >= MAX_STOPS) return;
+                  setStops([...rows, blankEndpoint(origin)]);
+                  dispatchDirections({ type: "TRIP_EDITED" });
+                }}
+                onReorderStop={(from, to) => {
+                  setStops(moveStop(rows, from, to));
+                  dispatchDirections({ type: "TRIP_EDITED" });
+                }}
+                onRemoveStop={(i) => {
+                  if (rows.length <= 1) return;
+                  setStops(rows.filter((_, j) => j !== i));
+                  dispatchDirections({ type: "TRIP_EDITED" });
+                }}
                 onSwap={() => {
                   if (!start || hasBlankStop) return;
                   const swapped = swapEndpoints(endpoints);
                   setStart(swapped.origin);
                   setStops(stopRows(swapped));
+                  dispatchDirections({ type: "TRIP_EDITED" });
                 }}
                 onClose={() => setDirections(null)}
               />
@@ -516,7 +533,7 @@ export function AppShell() {
                   ? {
                       index: directionsView.walkStep,
                       segmentIds: activeRow.segments.map((s) => s.edgeId),
-                      label: `Step ${directionsView.walkStep + 1} · ${Math.round(activeRow.step.distanceM)} m${activeRow.step.maxGradePct ? ` · up to ${Number(activeRow.step.maxGradePct.toFixed(1))}%` : ""}`,
+                      label: formatStepMapLabel(directionsView.walkStep, activeRow.step),
                     }
                   : null
               }
@@ -595,7 +612,8 @@ export function AppShell() {
           directionsView &&
           current && (
             <RouteLegend
-              showYourRoute={directionsView.screen !== "walk_detail"}
+              showYourRoute={directionsView.screen !== "walk_detail" && readyRoutes.length > 1}
+              showStairs={readyRoutes.some((r) => stairCount(r.result) > 0)}
               limitPct={limitPct}
             />
           )

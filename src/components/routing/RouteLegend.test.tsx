@@ -29,11 +29,18 @@ describe("RouteLegend", () => {
     expect(html).toContain('stroke-dasharray="3 4"');
   });
 
-  it("handles walk mode comparison rows (Your route, Other route, and Possible stairs on the route)", () => {
-    const comparing = renderToStaticMarkup(<RouteLegend showYourRoute limitPct={8} />);
-    expect(comparing).toContain("Your route");
-    expect(comparing).toContain("Other route");
-    expect(comparing).toContain("Possible stairs on the route");
+  it("handles walk mode conditional rows (Other route and Possible stairs on the route)", () => {
+    const defaultWalk = renderToStaticMarkup(<RouteLegend limitPct={8} />);
+    expect(defaultWalk).not.toContain("Your route");
+    expect(defaultWalk).not.toContain("Other route");
+    expect(defaultWalk).not.toContain("Possible stairs on the route");
+
+    const comparingWithStairs = renderToStaticMarkup(
+      <RouteLegend showYourRoute showStairs limitPct={8} />,
+    );
+    expect(comparingWithStairs).not.toContain("Your route");
+    expect(comparingWithStairs).toContain("Other route");
+    expect(comparingWithStairs).toContain("Possible stairs on the route");
 
     const singleNoStairs = renderToStaticMarkup(
       <RouteLegend showYourRoute={false} showStairs={false} limitPct={8} />,

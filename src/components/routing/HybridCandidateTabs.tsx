@@ -37,12 +37,14 @@ export function HybridCandidateTabs({
         return (
           <button
             key={index}
+            id={`hybrid-candidate-tab-${index}`}
             ref={(el) => {
               tabRefs.current[index] = el;
             }}
             type="button"
             role="tab"
             aria-selected={selected}
+            aria-controls="hybrid-candidate-panel"
             tabIndex={selected ? 0 : -1}
             onClick={() => onSelect(index)}
             onKeyDown={(e) => {
@@ -80,14 +82,16 @@ export function HybridCandidateTabs({
                 ))}
               </div>
               {tab.accessibilityStatus === "blocked" && (
-                <Ban size={14} aria-label="Blocked route" className="shrink-0 text-[#db493b]" />
+                <>
+                  <Ban size={14} aria-hidden="true" className="shrink-0 text-[#db493b]" />
+                  <span className="sr-only">Blocked route</span>
+                </>
               )}
               {tab.accessibilityStatus === "partial" && (
-                <AlertTriangle
-                  size={14}
-                  aria-label="Partial accessibility"
-                  className="shrink-0 text-[#b54708]"
-                />
+                <>
+                  <AlertTriangle size={14} aria-hidden="true" className="shrink-0 text-[#b54708]" />
+                  <span className="sr-only">Partial accessibility</span>
+                </>
               )}
             </div>
             <span className="text-sm leading-5 font-semibold text-[#20202b]">

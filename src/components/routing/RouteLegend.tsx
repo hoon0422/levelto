@@ -56,15 +56,13 @@ export function RouteLegend({
   limitPct,
   mode = "walk",
   showUnverifiedWalk = false,
-  showStairs,
+  showStairs = false,
   showBlocked = false,
   defaultMobileOpen = false,
 }: RouteLegendProps) {
   const [mobileOpen, setMobileOpen] = useState(defaultMobileOpen);
   const panelId = useId();
-  const showWalkStairs = showStairs !== false;
-  const showHybridStairs = Boolean(showStairs);
-  const showWalkExtras = mode === "walk" && (showYourRoute || showWalkStairs);
+  const showWalkExtras = mode === "walk" && (showYourRoute || showStairs);
 
   return (
     <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col items-start gap-2 md:top-auto md:bottom-6 md:left-6">
@@ -123,7 +121,7 @@ export function RouteLegend({
                 <span className="text-[13px] leading-[18px] text-[#20202b]">Unverified walk</span>
               </div>
             )}
-            {showHybridStairs && (
+            {showStairs && (
               <div className="flex items-center gap-2.5">
                 <LegendLineSwatch color="#20202b" dash="4 4" />
                 <span className="text-[13px] leading-[18px] text-[#20202b]">Possible stairs</span>
@@ -143,18 +141,12 @@ export function RouteLegend({
           showWalkExtras && (
             <div className="flex flex-col gap-1.5 border-t border-[#dadae4] pt-2">
               {showYourRoute && (
-                <>
-                  <div className="flex items-center gap-2.5">
-                    <LegendLineSwatch color={SLOPE_STYLES.flat.color} />
-                    <span className="text-[13px] leading-[18px] text-[#20202b]">Your route</span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <LegendLineSwatch color="#98a2b3" />
-                    <span className="text-[13px] leading-[18px] text-[#20202b]">Other route</span>
-                  </div>
-                </>
+                <div className="flex items-center gap-2.5">
+                  <LegendLineSwatch color="#98a2b3" />
+                  <span className="text-[13px] leading-[18px] text-[#20202b]">Other route</span>
+                </div>
               )}
-              {showWalkStairs && (
+              {showStairs && (
                 <div className="flex items-center gap-2.5">
                   <LegendLineSwatch color="#20202b" dash="4 4" />
                   <span className="text-[13px] leading-[18px] text-[#20202b]">

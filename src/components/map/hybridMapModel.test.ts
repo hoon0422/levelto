@@ -251,7 +251,7 @@ describe("buildHybridMapModel", () => {
       legIndex: 1,
       vehicleKind: "tram",
       badgeLabel: "510 Spadina",
-      lineColor: "#288CA3",
+      lineColor: "#1F7488",
       lineTextColor: "#ffffff",
     });
     expect(collapsed.intermediateStopMarkers).toEqual([]);

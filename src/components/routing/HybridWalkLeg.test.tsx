@@ -308,6 +308,11 @@ describe("HybridWalkLeg", () => {
     expect(indoorHtml).toContain("Indoor transfer · ~65 m · accessibility not verified");
     expect(indoorHtml).toContain('aria-expanded="false"');
     expect(indoorHtml).toContain('aria-controls="hybrid-walk-instructions-1"');
+    expect(indoorHtml).toContain("Show instructions (1)");
+    expect(indoorHtml).toContain("min-h-6");
+    expect(indoorHtml).toContain("px-1.5");
+    expect(indoorHtml).toContain("py-0.5");
+    expect(indoorHtml).not.toContain("Show directions");
     expect(indoorHtml).not.toContain("Follow signs to Line 2");
     expect(indoorHtml).not.toContain("#fffaeb");
 
@@ -327,6 +332,8 @@ describe("HybridWalkLeg", () => {
     );
     expect(indoorOpenHtml).toContain('aria-expanded="true"');
     expect(indoorOpenHtml).toContain('id="hybrid-walk-instructions-1"');
+    expect(indoorOpenHtml).toContain("Hide instructions");
+    expect(indoorOpenHtml).not.toContain("Hide directions");
     expect(indoorOpenHtml).toContain("Follow signs to Line 2");
 
     const outHtml = renderToStaticMarkup(

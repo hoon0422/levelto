@@ -121,6 +121,8 @@ describe("HybridRouteDetailPanel", () => {
     expect(html).toContain("/figma/r-share.svg");
     expect(html).toContain("/figma/r-printer.svg");
     expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tabpanel"');
+    expect(html).not.toContain("aria-labelledby");
     expect(html).not.toContain("Start navigation");
     expect(html).not.toContain("Elevation along the route");
   });
@@ -167,6 +169,11 @@ describe("HybridRouteDetailPanel", () => {
 
     expect(html).toContain('role="tablist"');
     expect(html).toContain('role="tab"');
+    expect(html).toContain('id="hybrid-candidate-tab-0"');
+    expect(html).toContain('aria-controls="hybrid-candidate-panel"');
+    expect(html).toContain('id="hybrid-candidate-panel"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('aria-labelledby="hybrid-candidate-tab-0"');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain("510");
     expect(html).toContain("Elevator out of service at Museum");

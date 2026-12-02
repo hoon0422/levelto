@@ -5,6 +5,7 @@ import {
   SLOPE_STYLES,
   SLOPE_TIER_ORDER,
   START_RING_COLOR,
+  TRANSIT_BADGE_FALLBACK_BG,
   TRANSIT_COLOR,
   UNVERIFIED_WALK_COLOR,
   fadeToWhite,
@@ -62,6 +63,7 @@ describe("SLOPE_STYLES", () => {
       color: "#DB493B",
     });
     expect(TRANSIT_COLOR).toBe("#288CA3");
+    expect(TRANSIT_BADGE_FALLBACK_BG).toBe("#1F7488");
     expect(UNVERIFIED_WALK_COLOR).toBe("#667085");
     expect(START_RING_COLOR).toBe("#20202b");
     expect(ACTIVE_STEP_COLOR).toBe("#5654c4");

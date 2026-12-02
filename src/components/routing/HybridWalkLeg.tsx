@@ -227,15 +227,15 @@ export function HybridWalkLeg({
                   aria-expanded={instructionsOpen}
                   aria-controls={instructionsId}
                   onClick={() => setInstructionsOpen((open) => !open)}
-                  className={`mt-1 inline-flex w-fit cursor-pointer items-center gap-1 font-semibold text-[#5654c4] ${focus}`}
+                  className={`mt-1 inline-flex min-h-6 w-fit cursor-pointer items-center gap-1 px-1.5 py-0.5 font-semibold text-[#5654c4] ${focus}`}
                 >
                   {instructionsOpen ? (
                     <>
-                      Hide directions <ChevronUp size={14} aria-hidden />
+                      Hide instructions <ChevronUp size={14} aria-hidden />
                     </>
                   ) : (
                     <>
-                      Show directions ({leg.instructions.length}){" "}
+                      Show instructions ({leg.instructions.length}){" "}
                       <ChevronDown size={14} aria-hidden />
                     </>
                   )}

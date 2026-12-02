@@ -1,12 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef } from "react";
-import {
-  AdvancedMarker,
-  AdvancedMarkerAnchorPoint,
-  Polyline,
-  useMap,
-} from "@vis.gl/react-google-maps";
+import { AdvancedMarker, AdvancedMarkerAnchorPoint, useMap } from "@vis.gl/react-google-maps";
 import { Ban, Bus, TrainFront, TramFront } from "lucide-react";
 import type { HybridRouteCandidate } from "@/lib/routing";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
@@ -15,10 +10,11 @@ import { hybridHeaderTitle, hybridRangeLabel } from "@/lib/routing-client/hybrid
 import { buildHybridMapModel, type HybridActiveStepInput } from "@/components/map/hybridMapModel";
 import {
   Callout,
+  CasedSegmentPolyline,
   DestinationMarker,
   Hazard,
-  SlopeSegmentPolyline,
   StartMarker,
+  TransitStopDot,
 } from "@/components/map/mapPrimitives";
 
 function TransitVehicleIcon({ kind, color }: { kind: TransitVehicleKind; color: string }) {
@@ -69,35 +65,24 @@ export function HybridRouteMapLayer({
   return (
     <>
       {model.walkSegments.map((seg) => (
-        <Fragment key={`walk-${seg.legIndex}-${seg.edgeId}`}>
-          <Polyline
-            path={seg.path}
-            strokeColor="#ffffff"
-            strokeWeight={seg.casingWeight}
-            zIndex={1}
-          />
-          <SlopeSegmentPolyline
-            segmentPath={seg.path}
-            color={seg.color}
-            weight={seg.weight}
-            dash={seg.dash}
-            zIndex={seg.zIndex}
-          />
-        </Fragment>
+        <CasedSegmentPolyline
+          key={`walk-${seg.legIndex}-${seg.edgeId}`}
+          segmentPath={seg.path}
+          color={seg.color}
+          weight={seg.weight}
+          casingWeight={seg.casingWeight}
+          dash={seg.dash}
+          zIndex={seg.zIndex}
+        />
       ))}
 
       {model.fallbackWalks.map((fb) => (
         <Fragment key={`fallback-${fb.legIndex}`}>
-          <Polyline
-            path={fb.path}
-            strokeColor="#ffffff"
-            strokeWeight={fb.casingWeight}
-            zIndex={1}
-          />
-          <SlopeSegmentPolyline
+          <CasedSegmentPolyline
             segmentPath={fb.path}
             color={fb.color}
             weight={fb.weight}
+            casingWeight={fb.casingWeight}
             dash={fb.dash}
             zIndex={fb.zIndex}
           />
@@ -111,16 +96,11 @@ export function HybridRouteMapLayer({
 
       {model.blockedWalks.map((bl) => (
         <Fragment key={`blocked-${bl.legIndex}`}>
-          <Polyline
-            path={bl.path}
-            strokeColor="#ffffff"
-            strokeWeight={bl.casingWeight}
-            zIndex={1}
-          />
-          <SlopeSegmentPolyline
+          <CasedSegmentPolyline
             segmentPath={bl.path}
             color={bl.color}
             weight={bl.weight}
+            casingWeight={bl.casingWeight}
             dash={bl.dash}
             zIndex={bl.zIndex}
           />
@@ -145,43 +125,18 @@ export function HybridRouteMapLayer({
 
       {model.transitLegs.map((tr) => (
         <Fragment key={`transit-${tr.legIndex}`}>
-          <Polyline
-            path={tr.path}
-            strokeColor="#ffffff"
-            strokeWeight={tr.casingWeight}
-            zIndex={1}
-          />
-          <SlopeSegmentPolyline
+          <CasedSegmentPolyline
             segmentPath={tr.path}
             color={tr.color}
             weight={tr.weight}
+            casingWeight={tr.casingWeight}
             dash={null}
             zIndex={tr.zIndex}
           />
           {tr.departurePosition && (
-            <AdvancedMarker
-              position={tr.departurePosition}
-              anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
-              zIndex={4}
-            >
-              <div
-                className="pointer-events-none size-3.5 rounded-full border-2 border-white shadow-[0_1px_2px_rgba(16,24,40,0.3)]"
-                style={{ backgroundColor: tr.color }}
-              />
-            </AdvancedMarker>
+            <TransitStopDot position={tr.departurePosition} color={tr.color} />
           )}
-          {tr.arrivalPosition && (
-            <AdvancedMarker
-              position={tr.arrivalPosition}
-              anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
-              zIndex={4}
-            >
-              <div
-                className="pointer-events-none size-3.5 rounded-full border-2 border-white shadow-[0_1px_2px_rgba(16,24,40,0.3)]"
-                style={{ backgroundColor: tr.color }}
-              />
-            </AdvancedMarker>
-          )}
+          {tr.arrivalPosition && <TransitStopDot position={tr.arrivalPosition} color={tr.color} />}
           {tr.vehicleBoxPosition && (
             <AdvancedMarker
               position={tr.vehicleBoxPosition}
@@ -209,18 +164,13 @@ export function HybridRouteMapLayer({
       ))}
 
       {model.intermediateStopMarkers.map((stop, i) => (
-        <AdvancedMarker
+        <TransitStopDot
           key={`intermediate-${stop.legIndex}-${i}`}
           position={stop.position}
-          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+          color={stop.color}
+          size="intermediate"
           title={stop.name}
-          zIndex={4}
-        >
-          <div
-            className="pointer-events-none size-2.5 rounded-full border-2 border-white shadow-[0_1px_2px_rgba(16,24,40,0.25)]"
-            style={{ backgroundColor: stop.color }}
-          />
-        </AdvancedMarker>
+        />
       ))}
 
       {model.stairHazards.map((h) => (

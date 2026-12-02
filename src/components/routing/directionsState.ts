@@ -31,7 +31,8 @@ export type DirectionsAction =
   | { type: "SELECT_CANDIDATE"; tripKey: string; index: number }
   | { type: "TOGGLE_WALK_LEG"; tripKey: string; legIndex: number }
   | { type: "TOGGLE_TRANSIT_STOPS"; tripKey: string; legIndex: number }
-  | { type: "SELECT_HYBRID_STEP"; tripKey: string; step: ActiveHybridStep | null };
+  | { type: "SELECT_HYBRID_STEP"; tripKey: string; step: ActiveHybridStep | null }
+  | { type: "TRIP_EDITED" };
 
 export type DirectionsView =
   | {
@@ -168,6 +169,13 @@ export function directionsReducer(
         activeHybridStep: action.step === null || sameStep ? null : action.step,
       };
     }
+    case "TRIP_EDITED":
+      return {
+        ...state,
+        dismissedAutoDetailTripKey: null,
+        walkStep: null,
+        activeHybridStep: null,
+      };
   }
 }
 

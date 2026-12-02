@@ -1,10 +1,10 @@
 import { formatDistance } from "@/components/routing/format";
 import type { HybridRouteCandidate, HybridRouteSummary, TransitLeg } from "@/lib/routing";
 import type { WalkRouteSegment } from "@/lib/routing/types";
+import { steepestNoteFromSegments } from "./routeView";
 
 const WALK_LOW = 0.85;
 const WALK_HIGH = 1.3;
-const CLOSE_SHARE = 0.8;
 
 /** Apply 0.85x-1.3x wheelchair speed variance ONLY to walkDurationSec; transit + wait stay fixed. */
 export function hybridDurationRangeMin(summary: HybridRouteSummary): { lo: number; hi: number } {
@@ -51,7 +51,8 @@ export function hybridSteepestNote(
     }
   }
 
-  if (segments.length === 0) {
+  const note = steepestNoteFromSegments(segments, limitPct);
+  if (!note) {
     return {
       verified: false,
       level: null,
@@ -59,20 +60,9 @@ export function hybridSteepestNote(
     };
   }
 
-  const max = Math.max(...segments.map((s) => Math.abs(s.gradePct)));
-  const lengthM = segments
-    .filter((s) => Math.abs(s.gradePct) === max)
-    .reduce((m, s) => m + s.lengthM, 0);
-  const level = max > limitPct ? "over" : max >= limitPct * CLOSE_SHARE ? "close" : "within";
-  const verdict = { within: "within", close: "close to", over: "over" }[level];
-  const pct = Number(max.toFixed(1));
-
   return {
     verified: true,
-    maxPct: pct,
-    lengthM,
-    level,
-    text: `Steepest part ${pct}% for ${Math.round(lengthM)} m · ${verdict} your ${limitPct}% limit`,
+    ...note,
   };
 }
 

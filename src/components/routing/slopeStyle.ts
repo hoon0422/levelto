@@ -9,6 +9,7 @@ export const SLOPE_TIER_ORDER: readonly SlopeTier[] = [
 ];
 
 export const TRANSIT_COLOR = "#288CA3";
+export const TRANSIT_BADGE_FALLBACK_BG = "#1F7488";
 export const UNVERIFIED_WALK_COLOR = "#667085";
 export const START_RING_COLOR = "#20202b";
 export const ACTIVE_STEP_COLOR = "#5654c4";
