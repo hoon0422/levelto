@@ -59,6 +59,16 @@ const ACCESS_ROWS = [
 ] as const;
 
 /** Place details (Figma A4 desktop, M4 phone): photo, summary, contact rows and the accessibility list. */
+/** The Figma thumb-up (/figma/thumb-up.svg) is three open lines, so filling them leaves gaps. */
+const THUMB_OUTLINE = [
+  "M6 11H8.85C8.93 11 9 11.07 9 11.15V18.85C9 18.93 8.93 19 8.85 19H6C5.45 19 5 18.55 5 18V12C5 11.45 5.45 11 6 11Z",
+  "M9 11L10.83 8.25C10.94 8.09 11 7.89 11 7.7V5C11 4.45 11.45 4 12 4H13C14.1 4 15 4.9 15 6V11",
+  "M13 11H17.77C18.96 11 19.88 12.04 19.75 13.22L19.2 18.22C19.09 19.23 18.23 20 17.21 20H13.41C13.15 20 12.89 19.89 12.71 19.71L12.29 19.29C12.11 19.11 11.85 19 11.59 19H9",
+];
+/** The same outer edge as one closed shape, for the solid liked state. */
+const THUMB_FILLED =
+  "M6 11H9L10.83 8.25C10.94 8.09 11 7.89 11 7.7V5C11 4.45 11.45 4 12 4H13C14.1 4 15 4.9 15 6V11H17.77C18.96 11 19.88 12.04 19.75 13.22L19.2 18.22C19.09 19.23 18.23 20 17.21 20H13.41C13.15 20 12.89 19.89 12.71 19.71L12.29 19.29C12.11 19.11 11.85 19 11.59 19H6C5.45 19 5 18.55 5 18V12C5 11.45 5.45 11 6 11Z";
+
 /**
  * Reviews block in Figma A4: the thumbs-up only. Writing reviews was dropped from scope.
  * shortcut: the like lives in component state (resets on reload) and toggles 0/1; saving it needs a
@@ -80,7 +90,6 @@ function ReviewsSection() {
             onClick={() => setLiked((v) => !v)}
             className={`flex size-6 cursor-pointer items-center justify-center rounded ${focus}`}
           >
-            {/* Same paths as /figma/thumb-up.svg; filled when liked (the outline alone would be colour only). */}
             <svg
               width={24}
               height={24}
@@ -90,10 +99,9 @@ function ReviewsSection() {
               className={`stroke-brand ${liked ? "fill-brand" : ""}`}
               strokeWidth={1.5}
               strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              <path d="M6 11H8.85C8.93284 11 9 11.0672 9 11.15V18.85C9 18.9328 8.93284 19 8.85 19H6C5.44772 19 5 18.5523 5 18V12C5 11.4477 5.44772 11 6 11Z" />
-              <path d="M9 11L10.8321 8.25192C10.9416 8.08766 11 7.89465 11 7.69722V5C11 4.44772 11.4477 4 12 4H13C14.1046 4 15 4.89543 15 6V11" />
-              <path d="M13 11H17.7655C18.9575 11 19.8849 12.0361 19.7532 13.2209L19.1977 18.2209C19.0851 19.2337 18.229 20 17.2099 20H13.4142C13.149 20 12.8946 19.8946 12.7071 19.7071L12.2929 19.2929C12.1054 19.1054 11.851 19 11.5858 19H9" />
+              {liked ? <path d={THUMB_FILLED} /> : THUMB_OUTLINE.map((d) => <path key={d} d={d} />)}
             </svg>
           </button>
           <span aria-live="polite" className="text-sm leading-6 font-medium text-text-secondary">
