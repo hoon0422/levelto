@@ -239,6 +239,17 @@ export function AppShell() {
           </button>
         </>
       )}
+      {directions && !directions.detail && (
+        <button
+          type="button"
+          aria-label="Close directions"
+          onClick={() => setDirections(null)}
+          className="fixed top-3 left-4 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full bg-surface shadow-[0_2px_8px_rgba(15,23,41,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus md:hidden"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/figma/arrow-left.svg" alt="" width={22} height={22} />
+        </button>
+      )}
       {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
       <div
         className={`relative z-20 flex min-h-0 flex-col ${view === "home" ? "bg-bg" : "bg-white"} motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
