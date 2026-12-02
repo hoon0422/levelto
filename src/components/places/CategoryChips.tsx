@@ -24,10 +24,10 @@ export function CategoryChips({ value, onChange }: Props) {
             type="button"
             aria-pressed={pressed}
             onClick={() => onChange(pressed ? null : id)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-semibold shadow-floating focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus ${
               pressed
-                ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                : "border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]"
+                ? "border-brand bg-brand text-text-on-brand"
+                : "border-line bg-surface text-text"
             }`}
           >
             <Icon aria-hidden className="size-4" />
