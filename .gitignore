@@ -30,8 +30,9 @@ pipeline/.venv/
 # Symlinks to the main worktree (worktree/on_create.sh); no trailing slash so the link itself matches
 /pipeline/raw
 
-# Generated pedestrian tiles are served from Supabase Storage (bucket: pedestrian-tiles)
+# Generated pedestrian tiles and TTC GTFS JSON are served from Supabase Storage (bucket: pedestrian-tiles)
 /public/data/tiles
+/public/data/ttc
 
 # OS / Editor backups
 .DS_Store
