@@ -100,8 +100,6 @@ export function AppShell() {
     nearby?.status === "ready" ? nearby.places : null,
     preset,
   );
-  // Card above the pin can be closed to see more of the map; a new selection opens it again.
-  const [closedId, setClosedId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   // Show the preview only after the pointer rests on a pin, so passing over pins does not flicker.
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -441,9 +439,7 @@ export function AppShell() {
           {!directions && selected && (
             <PlaceTooltip
               selected={selected}
-              details={details?.status === "ready" && closedId !== selected.id ? details : null}
-              onClose={() => setClosedId(selected.id)}
-              onDirections={startDirections}
+              details={details?.status === "ready" ? details : null}
               inList={Boolean(category) && ranked.some((p) => p.id === selected.id)}
             />
           )}
