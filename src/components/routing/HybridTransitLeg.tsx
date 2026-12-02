@@ -1,33 +1,22 @@
 "use client";
 
 import { AlertTriangle, Bus, ChevronDown, ChevronUp, TrainFront, TramFront } from "lucide-react";
-import type { TransitLeg, TransitStationEntrance } from "@/lib/routing";
+import type { TransitLeg } from "@/lib/routing";
+import {
+  classifyVehicleType,
+  selectEntranceHint,
+  transitLineColors,
+} from "@/lib/routing-client/hybridTransitView";
+import { TRANSIT_COLOR } from "./slopeStyle";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
 
 function VehicleIcon({ vehicleType }: { vehicleType: string }) {
-  const kind = vehicleType.toUpperCase();
-  if (kind === "BUS") return <Bus size={18} aria-hidden className="text-[#20202b]" />;
-  if (kind === "TRAM" || kind === "LIGHT_RAIL") {
-    return <TramFront size={18} aria-hidden className="text-[#20202b]" />;
-  }
+  const kind = classifyVehicleType(vehicleType);
+  if (kind === "bus") return <Bus size={18} aria-hidden className="text-[#20202b]" />;
+  if (kind === "tram") return <TramFront size={18} aria-hidden className="text-[#20202b]" />;
   return <TrainFront size={18} aria-hidden className="text-[#20202b]" />;
-}
-
-function entranceHint(entrances?: TransitStationEntrance[]): string | null {
-  if (!entrances || entrances.length === 0) return null;
-  const accessible = entrances.filter((e) => e.wheelchairBoarding === "accessible");
-  if (accessible.length > 0) {
-    return `Accessible entrance: ${accessible
-      .slice(0, 2)
-      .map((e) => e.name)
-      .join(", ")}`;
-  }
-  return `Nearest entrance: ${entrances
-    .slice(0, 2)
-    .map((e) => e.name)
-    .join(", ")} (accessibility unverified)`;
 }
 
 export function HybridTransitLeg({
@@ -44,10 +33,9 @@ export function HybridTransitLeg({
   const durationMin = Math.max(1, Math.round(leg.durationSec / 60));
   const intermediateStops = leg.intermediateStops ?? [];
   const hasIntermediate = intermediateStops.length > 0;
-  const badgeBg = leg.line.color ?? "#288CA3";
-  const badgeFg = leg.line.textColor ?? "#ffffff";
-  const depEntrance = entranceHint(leg.departureStop.entrances);
-  const arrEntrance = entranceHint(leg.arrivalStop.entrances);
+  const { backgroundColor: badgeBg, textColor: badgeFg } = transitLineColors(leg.line);
+  const depEntrance = selectEntranceHint(leg.departureStop.entrances);
+  const arrEntrance = selectEntranceHint(leg.arrivalStop.entrances);
   const stopsListId = `hybrid-transit-stops-${legIndex}`;
 
   return (
@@ -57,12 +45,14 @@ export function HybridTransitLeg({
           <VehicleIcon vehicleType={leg.line.vehicleType} />
           <span
             aria-hidden
-            className="mt-2 size-2.5 shrink-0 rounded-full border-2 border-[#288CA3] bg-white"
+            className="mt-2 size-2.5 shrink-0 rounded-full border-2 bg-white"
+            style={{ borderColor: TRANSIT_COLOR }}
           />
-          <span aria-hidden className="w-[3px] flex-1 bg-[#288CA3]" />
+          <span aria-hidden className="w-[3px] flex-1" style={{ backgroundColor: TRANSIT_COLOR }} />
           <span
             aria-hidden
-            className="size-2.5 shrink-0 rounded-full border-2 border-[#288CA3] bg-white"
+            className="size-2.5 shrink-0 rounded-full border-2 bg-white"
+            style={{ borderColor: TRANSIT_COLOR }}
           />
         </div>
 
@@ -145,9 +135,11 @@ export function HybridTransitLeg({
               <p className="flex items-center gap-1 font-semibold">
                 <AlertTriangle size={13} aria-hidden /> Elevator Outage
               </p>
-              {(leg.elevatorAlerts ?? []).map((alert, i) => (
-                <p key={i}>{alert.headerText}</p>
-              ))}
+              {leg.elevatorAlerts && leg.elevatorAlerts.length > 0 ? (
+                leg.elevatorAlerts.map((alert, i) => <p key={i}>{alert.headerText}</p>)
+              ) : (
+                <p>Check TTC live elevator status before boarding.</p>
+              )}
             </div>
           )}
 
