@@ -5,12 +5,86 @@ import { AdvancedMarker, AdvancedMarkerAnchorPoint, useMap } from "@vis.gl/react
 import type { SelectedPlace } from "./PlaceList";
 
 const pin = "flex shrink-0 items-center justify-center rounded-full font-semibold";
-/** Two pins closer than this many screen pixels are grouped (a pin is 30px wide). */
+/** Two pins closer than this many screen pixels are grouped (a pin is about 30px wide). */
 const CLUSTER_PX = 38;
 
+const TEAR =
+  "M18 6C23.799 6 28.5 10.701 28.5 16.5C28.5 24.2683 20.3158 28.8426 18.3984 29.8076C18.144 29.9356 17.856 29.9356 17.6016 29.8076C15.6842 28.8426 7.5 24.2683 7.5 16.5C7.5 10.701 12.201 6 18 6Z";
+const TEAR_HOLE =
+  "M18 12C15.5147 12 13.5 14.0147 13.5 16.5C13.5 18.9853 15.5147 21 18 21C20.4853 21 22.5 18.9853 22.5 16.5C22.5 14.0147 20.4853 12 18 12Z";
+
 /**
- * Numbered pin: filled = step-free entrance, dashed = no info, slashed gray = not accessible,
- * dark purple = selected. `sm` is the badge shown in the results list.
+ * Teardrop pin (Figma A8, 36x36); its tip is the place, so anchor it at BOTTOM_CENTER.
+ * Status never rests on colour alone: step-free = brand fill, no info = white with a dashed
+ * outline, not accessible = grey with a slash. Selected = dark purple. With `n` the number sits in
+ * the head; without it the head has the design's round hole.
+ */
+export function TearPin({
+  entrance,
+  n,
+  selected,
+}: {
+  entrance: boolean | null | undefined;
+  n?: number | string;
+  selected?: boolean;
+}) {
+  const noInfo = entrance !== true && entrance !== false;
+  const fill = selected
+    ? "fill-brand-pressed"
+    : entrance === true
+      ? "fill-brand"
+      : entrance === false
+        ? "fill-surface-track"
+        : "fill-surface";
+  const outline =
+    entrance === false
+      ? "stroke-line-control"
+      : noInfo
+        ? "stroke-line-control"
+        : "stroke-transparent";
+  const filled = selected || entrance === true;
+  return (
+    <svg
+      width={36}
+      height={36}
+      viewBox="0 0 36 36"
+      aria-hidden
+      className="translate-y-1.5 overflow-visible"
+    >
+      <path
+        d={n === undefined ? `${TEAR} ${TEAR_HOLE}` : TEAR}
+        fillRule="evenodd"
+        strokeWidth={1.5}
+        strokeDasharray={noInfo && !selected ? "3 2" : undefined}
+        className={`${fill} ${selected ? "stroke-transparent" : outline}`}
+      />
+      {entrance === false && !selected && (
+        <path
+          d="M11 23 25 10"
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          className="stroke-line-control"
+        />
+      )}
+      {n !== undefined && (
+        <text
+          x={18}
+          y={20.5}
+          textAnchor="middle"
+          fontSize={13}
+          fontWeight={600}
+          className={filled ? "fill-text-on-brand" : "fill-text-secondary"}
+        >
+          {n}
+        </text>
+      )}
+    </svg>
+  );
+}
+
+/**
+ * Numbered pin. On the map it is a teardrop; `sm` is the round badge shown in the results list
+ * (same state cues: filled, dashed, slashed grey).
  */
 export function Pin({
   n,
@@ -23,17 +97,22 @@ export function Pin({
   selected?: boolean;
   sm?: boolean;
 }) {
-  const size = sm ? "size-[22px] text-xs leading-4" : "size-[30px] text-[13px] leading-[18px]";
-  // In the list the badge has no white ring: it sits on a white card.
-  const ring = sm ? "border-transparent" : "border-white";
+  if (!sm) return <TearPin n={n} entrance={entrance} selected={selected} />;
+  const size = "size-[22px] text-xs leading-4";
   if (selected)
     return (
-      <div className={`${pin} ${size} border-2 ${ring} bg-brand-pressed text-text-on-brand`}>
+      <div
+        className={`${pin} ${size} border-2 border-transparent bg-brand-pressed text-text-on-brand`}
+      >
         {n}
       </div>
     );
   if (entrance === true)
-    return <div className={`${pin} ${size} border-2 ${ring} bg-brand text-text-on-brand`}>{n}</div>;
+    return (
+      <div className={`${pin} ${size} border-2 border-transparent bg-brand text-text-on-brand`}>
+        {n}
+      </div>
+    );
   if (entrance === false)
     return (
       <div
@@ -146,7 +225,7 @@ export function PlaceMarkers({
           position={p.location}
           title={`${n}. ${p.name}`}
           zIndex={p.id === selectedId ? 10 : 1}
-          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+          anchorPoint={AdvancedMarkerAnchorPoint.BOTTOM_CENTER}
           onClick={() => onSelect(p.id)}
           onMouseEnter={() => onHover?.(p.id)}
           onMouseLeave={() => onHover?.(null)}
