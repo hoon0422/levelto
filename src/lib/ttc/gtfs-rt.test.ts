@@ -689,6 +689,70 @@ describe("createGtfsRtElevatorClient", () => {
     expect(slowFetch).toHaveBeenCalledTimes(2);
   });
 
+  it("does not populate cache when a timed-out fetch ignores AbortSignal and resolves late", async () => {
+    const stops = buildTestStops();
+    const latePayload = encodeFeedMessage({
+      timestamp: 111,
+      entities: [
+        {
+          id: "late-alert",
+          alert: {
+            informedEntities: [{ stopId: "stop-finch-nb" }],
+            headerTranslations: [{ text: "Finch: Elevator out (stale late)", language: "en" }],
+          },
+        },
+      ],
+    });
+    const freshPayload = encodeFeedMessage({
+      timestamp: 222,
+      entities: [
+        {
+          id: "fresh-alert",
+          alert: {
+            informedEntities: [{ stopId: "stop-tmu-sb" }],
+            headerTranslations: [{ text: "TMU: Elevator out (fresh)", language: "en" }],
+          },
+        },
+      ],
+    });
+
+    let resolveLate!: (res: Response) => void;
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            // Intentionally ignore init?.signal to simulate a fetch ignoring AbortSignal.
+            resolveLate = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(binaryResponse(freshPayload));
+
+    const client = createGtfsRtElevatorClient({
+      fetchFn,
+      timeoutMs: 10,
+    });
+
+    const timedOutResult = await client.getAlertsForStops(stops);
+    expect(timedOutResult.status).toBe("UNAVAILABLE");
+    if (timedOutResult.status === "UNAVAILABLE") {
+      expect(timedOutResult.reason).toBe("TIMEOUT");
+    }
+
+    // Late resolution arrives after timeout has already returned UNAVAILABLE.
+    resolveLate(binaryResponse(latePayload));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    // Cache must still be empty; next call must refetch and return freshPayload.
+    const nextResult = await client.getAlertsForStops(stops);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(nextResult.status).toBe("OK");
+    if (nextResult.status === "OK") {
+      expect(nextResult.feedTimestamp).toBe(222);
+      expect(nextResult.alerts.map((a) => a.id)).toEqual(["fresh-alert"]);
+    }
+  });
+
   it("handles missing station prefix, Cedarvale/Sheppard aliases, and parent stopIds", async () => {
     const stops = buildTestStops();
     stops.parents["parent-cedarvale"] = {

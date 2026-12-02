@@ -35,6 +35,8 @@ describe("station aliases", () => {
 
     expect(areStationNamesEquivalent("Bloor Station", "Bloor-Yonge Station")).toBe(true);
     expect(areStationNamesEquivalent("Yonge Station", "Bloor-Yonge Station")).toBe(true);
+    expect(areStationNamesEquivalent("Bloor", "Yonge")).toBe(true);
+    expect(areStationNamesEquivalent("Bloor Station", "Yonge Station")).toBe(true);
     expect(areStationNamesEquivalent("Bloor-Yonge", "Bloor")).toBe(true);
     expect(areStationNamesEquivalent("Bloor-Yonge", "Yonge")).toBe(true);
 

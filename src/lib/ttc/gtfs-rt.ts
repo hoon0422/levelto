@@ -1,3 +1,10 @@
+import {
+  createTtlCachedLoader,
+  FetchTimeoutError,
+  fetchWithTimeout,
+  resolveFetch,
+  type FetchLike,
+} from "./fetch-cache";
 import { decodeGtfsRtFeedMessage, GtfsRtDecodeError } from "./gtfs-rt-decoder";
 import { getStationNameAliases, normalizeStopName } from "./normalize";
 import type {
@@ -17,7 +24,7 @@ export const DEFAULT_GTFS_RT_TIMEOUT_MS = 3_000;
 
 const ELEVATOR_WORD_RE = /\belevator\b/i;
 
-export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+export type { FetchLike } from "./fetch-cache";
 
 export interface GtfsRtElevatorClientOptions {
   fetchFn?: FetchLike;
@@ -138,34 +145,14 @@ export function filterElevatorAlerts(
   return verified;
 }
 
-function resolveFetch(fetchOpt?: FetchLike): FetchLike {
-  if (fetchOpt) {
-    return fetchOpt;
-  }
-  if (typeof globalThis.fetch !== "function") {
-    throw new Error("Fetch implementation is unavailable in this environment");
-  }
-  return (input, init) => globalThis.fetch(input, init);
-}
-
-interface CachedFeed {
-  expiresAtMs: number;
-  feedTimestamp: number;
-  alerts: GtfsRtAlert[];
-}
-
 /**
  * Create a cached, timeout-protected, fail-safe GTFS-RT elevator alert client.
  */
 export function createGtfsRtElevatorClient(
   options: GtfsRtElevatorClientOptions = {},
 ): GtfsRtElevatorClient {
-  const now = options.now ?? (() => Date.now());
   const ttlMs = options.ttlMs ?? DEFAULT_GTFS_RT_TTL_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GTFS_RT_TIMEOUT_MS;
-
-  let cached: CachedFeed | null = null;
-  let inFlight: Promise<GtfsRtFeedResult> | null = null;
 
   async function loadFeedUncached(): Promise<GtfsRtFeedResult> {
     let fetchFn: FetchLike;
@@ -179,60 +166,41 @@ export function createGtfsRtElevatorClient(
       };
     }
 
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let timedOut = false;
-
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-        reject(new Error(`TTC GTFS-RT request timed out after ${timeoutMs}ms`));
-      }, timeoutMs);
-    });
-
-    const requestPromise = (async () => {
-      const response = await fetchFn(TTC_GTFS_RT_ACCESSIBILITY_URL, {
-        signal: controller.signal,
-        cache: "no-store",
-      });
-      if (!response.ok) {
-        return {
-          status: "UNAVAILABLE" as const,
-          reason: "HTTP_ERROR" as const,
-          message: `TTC GTFS-RT returned HTTP ${response.status}`,
-        };
-      }
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const decoded = decodeGtfsRtFeedMessage(bytes);
-      const elevatorAlerts = decoded.alerts.filter((alert) =>
-        ELEVATOR_WORD_RE.test(alert.headerText),
-      );
-
-      cached = {
-        expiresAtMs: now() + ttlMs,
-        feedTimestamp: decoded.headerTimestamp,
-        alerts: elevatorAlerts,
-      };
-
-      return {
-        status: "OK" as const,
-        feedTimestamp: decoded.headerTimestamp,
-        alerts: elevatorAlerts,
-      };
-    })();
-
-    // Prevent unhandled rejection if timeout wins before fetchFn rejects on abort.
-    requestPromise.catch(() => {});
-
     try {
-      return await Promise.race([requestPromise, timeoutPromise]);
+      return await fetchWithTimeout(
+        timeoutMs,
+        `TTC GTFS-RT request timed out after ${timeoutMs}ms`,
+        async (signal) => {
+          const response = await fetchFn(TTC_GTFS_RT_ACCESSIBILITY_URL, {
+            signal,
+            cache: "no-store",
+          });
+          if (!response.ok) {
+            return {
+              status: "UNAVAILABLE" as const,
+              reason: "HTTP_ERROR" as const,
+              message: `TTC GTFS-RT returned HTTP ${response.status}`,
+            };
+          }
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          const decoded = decodeGtfsRtFeedMessage(bytes);
+          const elevatorAlerts = decoded.alerts.filter((alert) =>
+            ELEVATOR_WORD_RE.test(alert.headerText),
+          );
+
+          return {
+            status: "OK" as const,
+            feedTimestamp: decoded.headerTimestamp,
+            alerts: elevatorAlerts,
+          };
+        },
+      );
     } catch (err) {
-      if (timedOut || (err instanceof Error && err.name === "AbortError")) {
+      if (err instanceof FetchTimeoutError) {
         return {
           status: "UNAVAILABLE",
           reason: "TIMEOUT",
-          message: `TTC GTFS-RT request timed out after ${timeoutMs}ms`,
+          message: err.message,
         };
       }
       if (err instanceof GtfsRtDecodeError) {
@@ -247,39 +215,19 @@ export function createGtfsRtElevatorClient(
         reason: "FETCH_ERROR",
         message: err instanceof Error ? err.message : "Failed to fetch TTC GTFS-RT feed",
       };
-    } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
     }
   }
 
-  async function fetchFeed(): Promise<GtfsRtFeedResult> {
-    if (cached && now() < cached.expiresAtMs) {
-      return {
-        status: "OK",
-        feedTimestamp: cached.feedTimestamp,
-        alerts: cached.alerts,
-      };
-    }
-
-    if (inFlight) {
-      return inFlight;
-    }
-
-    const pending = loadFeedUncached().finally(() => {
-      if (inFlight === pending) {
-        inFlight = null;
-      }
-    });
-    inFlight = pending;
-    return pending;
-  }
+  const loader = createTtlCachedLoader({
+    ttlMs,
+    now: options.now,
+    load: loadFeedUncached,
+  });
 
   return {
-    fetchFeed,
+    fetchFeed: () => loader.get(),
     async getAlertsForStops(stops: StaticStopsFile): Promise<LiveElevatorAlertsResult> {
-      const feed = await fetchFeed();
+      const feed = await loader.get();
       if (feed.status !== "OK") {
         return feed;
       }
@@ -290,7 +238,7 @@ export function createGtfsRtElevatorClient(
       };
     },
     clearCache(): void {
-      cached = null;
+      loader.clear();
     },
   };
 }

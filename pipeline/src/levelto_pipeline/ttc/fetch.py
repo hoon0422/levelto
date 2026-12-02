@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,18 +11,13 @@ from levelto_pipeline.fetch.sources import (
     CKAN_PACKAGE_SHOW_URL,
     HttpClient,
     RequestsHttpClient,
+    _write_bytes_atomic,
 )
 
 TTC_GTFS_PACKAGE_SLUG = "merged-gtfs-ttc-routes-and-schedules"
 TTC_GTFS_PACKAGE_ID = "b811ead4-6eaf-4adb-8408-d389fb5a069c"
 TTC_GTFS_RESOURCE_ID = "c920e221-7a1c-488b-8c5b-6d8cd4e85eaf"
 TTC_GTFS_FILENAME = "completegtfs.zip"
-
-
-def _write_bytes_atomic(path: Path, data: bytes) -> None:
-    tmp_path = path.with_name(f"{path.name}.tmp")
-    tmp_path.write_bytes(data)
-    os.replace(tmp_path, path)
 
 
 def _select_completegtfs_resource(package_result: dict[str, Any]) -> dict[str, Any]:

@@ -17,7 +17,8 @@ export class GtfsRtDecodeError extends Error {
 
 interface WireCursor {
   buf: Uint8Array;
-  pos: number;
+  offset: number;
+  end: number;
 }
 
 const WIRE_VARINT = 0;
@@ -34,17 +35,17 @@ interface VarintDecoded {
   isSafe: boolean;
 }
 
-function readVarint(cursor: WireCursor, end: number): VarintDecoded {
+function readVarint(cursor: WireCursor): VarintDecoded {
   let value = 0;
   let factor = 1;
   let int32 = 0;
   let isSafe = true;
 
   for (let i = 0; i < 10; i++) {
-    if (cursor.pos >= end) {
+    if (cursor.offset >= cursor.end) {
       throw new GtfsRtDecodeError("Truncated varint in GTFS-RT protobuf stream");
     }
-    const byte = cursor.buf[cursor.pos++];
+    const byte = cursor.buf[cursor.offset++];
     if (i === 9 && byte > 1) {
       throw new GtfsRtDecodeError("Varint exceeds 64 bits in GTFS-RT protobuf stream");
     }
@@ -73,16 +74,16 @@ function readVarint(cursor: WireCursor, end: number): VarintDecoded {
   throw new GtfsRtDecodeError("Malformed varint in GTFS-RT protobuf stream");
 }
 
-function readVarintNumber(cursor: WireCursor, end: number): number {
-  const decoded = readVarint(cursor, end);
+function readVarintNumber(cursor: WireCursor): number {
+  const decoded = readVarint(cursor);
   if (!decoded.isSafe) {
     throw new GtfsRtDecodeError("Varint value exceeds Number.MAX_SAFE_INTEGER");
   }
   return decoded.value;
 }
 
-function readTag(cursor: WireCursor, end: number): { fieldNumber: number; wireType: number } {
-  const { value: tag, isSafe } = readVarint(cursor, end);
+function readTag(cursor: WireCursor): { fieldNumber: number; wireType: number } {
+  const { value: tag, isSafe } = readVarint(cursor);
   if (!isSafe) {
     throw new GtfsRtDecodeError("Protobuf tag exceeds safe integer range");
   }
@@ -102,43 +103,43 @@ function assertWireType(wireType: number, expected: number, fieldName: string): 
   }
 }
 
-function readLengthDelimitedBounds(cursor: WireCursor, end: number): [number, number] {
-  const length = readVarintNumber(cursor, end);
-  const start = cursor.pos;
+function readLengthDelimitedCursor(cursor: WireCursor): WireCursor {
+  const length = readVarintNumber(cursor);
+  const start = cursor.offset;
   const subEnd = start + length;
-  if (subEnd > end) {
+  if (subEnd > cursor.end) {
     throw new GtfsRtDecodeError("Truncated length-delimited field in GTFS-RT protobuf stream");
   }
-  cursor.pos = subEnd;
-  return [start, subEnd];
+  cursor.offset = subEnd;
+  return { buf: cursor.buf, offset: start, end: subEnd };
 }
 
-function readString(cursor: WireCursor, end: number): string {
-  const [start, subEnd] = readLengthDelimitedBounds(cursor, end);
-  return textDecoder.decode(cursor.buf.subarray(start, subEnd));
+function readString(cursor: WireCursor): string {
+  const sub = readLengthDelimitedCursor(cursor);
+  return textDecoder.decode(sub.buf.subarray(sub.offset, sub.end));
 }
 
-function skipFixedBytes(cursor: WireCursor, end: number, count: number): void {
-  if (cursor.pos + count > end) {
+function skipFixedBytes(cursor: WireCursor, count: number): void {
+  if (cursor.offset + count > cursor.end) {
     throw new GtfsRtDecodeError(`Truncated ${count}-byte fixed field in GTFS-RT protobuf stream`);
   }
-  cursor.pos += count;
+  cursor.offset += count;
 }
 
-function skipField(cursor: WireCursor, end: number, wireType: number, fieldNumber: number): void {
+function skipField(cursor: WireCursor, wireType: number, fieldNumber: number): void {
   switch (wireType) {
     case WIRE_VARINT:
-      readVarint(cursor, end);
+      readVarint(cursor);
       return;
     case WIRE_FIXED64:
-      skipFixedBytes(cursor, end, 8);
+      skipFixedBytes(cursor, 8);
       return;
     case WIRE_LENGTH_DELIMITED:
-      readLengthDelimitedBounds(cursor, end);
+      readLengthDelimitedCursor(cursor);
       return;
     case WIRE_START_GROUP: {
-      while (cursor.pos < end) {
-        const inner = readTag(cursor, end);
+      while (cursor.offset < cursor.end) {
+        const inner = readTag(cursor);
         if (inner.wireType === WIRE_END_GROUP) {
           if (inner.fieldNumber !== fieldNumber) {
             throw new GtfsRtDecodeError(
@@ -147,40 +148,38 @@ function skipField(cursor: WireCursor, end: number, wireType: number, fieldNumbe
           }
           return;
         }
-        skipField(cursor, end, inner.wireType, inner.fieldNumber);
+        skipField(cursor, inner.wireType, inner.fieldNumber);
       }
       throw new GtfsRtDecodeError("Unterminated protobuf group in GTFS-RT stream");
     }
     case WIRE_FIXED32:
-      skipFixedBytes(cursor, end, 4);
+      skipFixedBytes(cursor, 4);
       return;
     default:
       throw new GtfsRtDecodeError(`Invalid protobuf wire type: ${wireType}`);
   }
 }
 
-function decodeFeedHeader(
-  buf: Uint8Array,
-  start: number,
-  end: number,
-): { timestamp: number; gtfsRealtimeVersion?: string } {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeFeedHeader(cursor: WireCursor): {
+  timestamp: number;
+  gtfsRealtimeVersion?: string;
+} {
   let timestamp = 0;
   let gtfsRealtimeVersion: string | undefined;
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "FeedHeader.gtfs_realtime_version");
-        gtfsRealtimeVersion = readString(cursor, end);
+        gtfsRealtimeVersion = readString(cursor);
         break;
       case 3:
         assertWireType(wireType, WIRE_VARINT, "FeedHeader.timestamp");
-        timestamp = readVarintNumber(cursor, end);
+        timestamp = readVarintNumber(cursor);
         break;
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
@@ -191,24 +190,23 @@ function decodeFeedHeader(
   };
 }
 
-function decodeTimeRange(buf: Uint8Array, start: number, end: number): GtfsRtTimeRange {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeTimeRange(cursor: WireCursor): GtfsRtTimeRange {
   let rangeStart = 0;
   let rangeEnd = 0;
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1:
         assertWireType(wireType, WIRE_VARINT, "TimeRange.start");
-        rangeStart = readVarintNumber(cursor, end);
+        rangeStart = readVarintNumber(cursor);
         break;
       case 2:
         assertWireType(wireType, WIRE_VARINT, "TimeRange.end");
-        rangeEnd = readVarintNumber(cursor, end);
+        rangeEnd = readVarintNumber(cursor);
         break;
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
@@ -216,35 +214,34 @@ function decodeTimeRange(buf: Uint8Array, start: number, end: number): GtfsRtTim
   return { start: rangeStart, end: rangeEnd };
 }
 
-function decodeEntitySelector(buf: Uint8Array, start: number, end: number): GtfsRtEntitySelector {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeEntitySelector(cursor: WireCursor): GtfsRtEntitySelector {
   const selector: GtfsRtEntitySelector = {};
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "EntitySelector.agency_id");
-        selector.agencyId = readString(cursor, end);
+        selector.agencyId = readString(cursor);
         break;
       case 2:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "EntitySelector.route_id");
-        selector.routeId = readString(cursor, end);
+        selector.routeId = readString(cursor);
         break;
       case 3:
         assertWireType(wireType, WIRE_VARINT, "EntitySelector.route_type");
-        selector.routeType = readVarint(cursor, end).int32;
+        selector.routeType = readVarint(cursor).int32;
         break;
       case 5:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "EntitySelector.stop_id");
-        selector.stopId = readString(cursor, end);
+        selector.stopId = readString(cursor);
         break;
       case 6:
         assertWireType(wireType, WIRE_VARINT, "EntitySelector.direction_id");
-        selector.directionId = readVarint(cursor, end).uint32;
+        selector.directionId = readVarint(cursor).uint32;
         break;
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
@@ -252,24 +249,23 @@ function decodeEntitySelector(buf: Uint8Array, start: number, end: number): Gtfs
   return selector;
 }
 
-function decodeTranslation(buf: Uint8Array, start: number, end: number): GtfsRtTranslation {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeTranslation(cursor: WireCursor): GtfsRtTranslation {
   let text = "";
   let language: string | undefined;
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "Translation.text");
-        text = readString(cursor, end);
+        text = readString(cursor);
         break;
       case 2:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "Translation.language");
-        language = readString(cursor, end);
+        language = readString(cursor);
         break;
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
@@ -277,18 +273,16 @@ function decodeTranslation(buf: Uint8Array, start: number, end: number): GtfsRtT
   return language !== undefined ? { text, language } : { text };
 }
 
-function decodeTranslatedString(buf: Uint8Array, start: number, end: number): GtfsRtTranslation[] {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeTranslatedString(cursor: WireCursor): GtfsRtTranslation[] {
   const translations: GtfsRtTranslation[] = [];
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     if (fieldNumber === 1) {
       assertWireType(wireType, WIRE_LENGTH_DELIMITED, "TranslatedString.translation");
-      const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-      translations.push(decodeTranslation(buf, subStart, subEnd));
+      translations.push(decodeTranslation(readLengthDelimitedCursor(cursor)));
     } else {
-      skipField(cursor, end, wireType, fieldNumber);
+      skipField(cursor, wireType, fieldNumber);
     }
   }
 
@@ -304,45 +298,38 @@ function pickPreferredHeaderText(translations: GtfsRtTranslation[]): string {
   return firstNonEmpty ? firstNonEmpty.text.trim() : "";
 }
 
-function decodeAlert(id: string, buf: Uint8Array, start: number, end: number): GtfsRtAlert {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeAlert(id: string, cursor: WireCursor): GtfsRtAlert {
   const activePeriods: GtfsRtTimeRange[] = [];
   const informedEntities: GtfsRtEntitySelector[] = [];
   const headerTranslations: GtfsRtTranslation[] = [];
   let cause: number | undefined;
   let effect: number | undefined;
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
-      case 1: {
+      case 1:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "Alert.active_period");
-        const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-        activePeriods.push(decodeTimeRange(buf, subStart, subEnd));
+        activePeriods.push(decodeTimeRange(readLengthDelimitedCursor(cursor)));
         break;
-      }
-      case 5: {
+      case 5:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "Alert.informed_entity");
-        const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-        informedEntities.push(decodeEntitySelector(buf, subStart, subEnd));
+        informedEntities.push(decodeEntitySelector(readLengthDelimitedCursor(cursor)));
         break;
-      }
       case 6:
         assertWireType(wireType, WIRE_VARINT, "Alert.cause");
-        cause = readVarint(cursor, end).int32;
+        cause = readVarint(cursor).int32;
         break;
       case 7:
         assertWireType(wireType, WIRE_VARINT, "Alert.effect");
-        effect = readVarint(cursor, end).int32;
+        effect = readVarint(cursor).int32;
         break;
-      case 10: {
+      case 10:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "Alert.header_text");
-        const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-        headerTranslations.push(...decodeTranslatedString(buf, subStart, subEnd));
+        headerTranslations.push(...decodeTranslatedString(readLengthDelimitedCursor(cursor)));
         break;
-      }
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
@@ -358,38 +345,37 @@ function decodeAlert(id: string, buf: Uint8Array, start: number, end: number): G
   };
 }
 
-function decodeFeedEntity(buf: Uint8Array, start: number, end: number): GtfsRtAlert | null {
-  const cursor: WireCursor = { buf, pos: start };
+function decodeFeedEntity(cursor: WireCursor): GtfsRtAlert | null {
   let id = "";
   let isDeleted = false;
-  let alertBounds: [number, number] | null = null;
+  let alertCursor: WireCursor | null = null;
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "FeedEntity.id");
-        id = readString(cursor, end);
+        id = readString(cursor);
         break;
       case 2:
         assertWireType(wireType, WIRE_VARINT, "FeedEntity.is_deleted");
-        isDeleted = readVarint(cursor, end).value !== 0;
+        isDeleted = readVarint(cursor).value !== 0;
         break;
       case 5:
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "FeedEntity.alert");
-        alertBounds = readLengthDelimitedBounds(cursor, end);
+        alertCursor = readLengthDelimitedCursor(cursor);
         break;
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }
 
-  if (isDeleted || !alertBounds) {
+  if (isDeleted || !alertCursor) {
     return null;
   }
 
-  return decodeAlert(id, buf, alertBounds[0], alertBounds[1]);
+  return decodeAlert(id, alertCursor);
 }
 
 /**
@@ -401,20 +387,18 @@ export function decodeGtfsRtFeedMessage(bytes: Uint8Array): GtfsRtFeedMessage {
     throw new GtfsRtDecodeError("Empty GTFS-RT FeedMessage payload");
   }
 
-  const cursor: WireCursor = { buf: bytes, pos: 0 };
-  const end = bytes.byteLength;
+  const cursor: WireCursor = { buf: bytes, offset: 0, end: bytes.byteLength };
   let hasHeader = false;
   let headerTimestamp = 0;
   let gtfsRealtimeVersion: string | undefined;
   const alerts: GtfsRtAlert[] = [];
 
-  while (cursor.pos < end) {
-    const { fieldNumber, wireType } = readTag(cursor, end);
+  while (cursor.offset < cursor.end) {
+    const { fieldNumber, wireType } = readTag(cursor);
     switch (fieldNumber) {
       case 1: {
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "FeedMessage.header");
-        const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-        const header = decodeFeedHeader(bytes, subStart, subEnd);
+        const header = decodeFeedHeader(readLengthDelimitedCursor(cursor));
         hasHeader = true;
         headerTimestamp = header.timestamp;
         gtfsRealtimeVersion = header.gtfsRealtimeVersion;
@@ -422,15 +406,14 @@ export function decodeGtfsRtFeedMessage(bytes: Uint8Array): GtfsRtFeedMessage {
       }
       case 2: {
         assertWireType(wireType, WIRE_LENGTH_DELIMITED, "FeedMessage.entity");
-        const [subStart, subEnd] = readLengthDelimitedBounds(cursor, end);
-        const alert = decodeFeedEntity(bytes, subStart, subEnd);
+        const alert = decodeFeedEntity(readLengthDelimitedCursor(cursor));
         if (alert) {
           alerts.push(alert);
         }
         break;
       }
       default:
-        skipField(cursor, end, wireType, fieldNumber);
+        skipField(cursor, wireType, fieldNumber);
         break;
     }
   }

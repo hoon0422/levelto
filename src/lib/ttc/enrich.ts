@@ -34,6 +34,15 @@ import type {
 } from "./types";
 
 const TTC_AGENCY_RE = /\b(?:ttc|toronto\s+transit\s+commission)\b/i;
+const TTC_LRT_ROUTE_KEYS = new Set(["5", "6"]);
+const TTC_LRT_NAME_RE = /\b(?:line\s+[56]|lrt)\b/i;
+const GTFS_ROUTE_TYPE_SUBWAY = 1;
+const GTFS_ROUTE_TYPE_BUS = 3;
+const WHEELCHAIR_BOARDING = {
+  UNKNOWN: 0,
+  ACCESSIBLE: 1,
+  NOT_ACCESSIBLE: 2,
+} as const satisfies Record<string, WheelchairBoardingCode>;
 const SUBWAY_LRT_VEHICLE_TYPES = new Set([
   "SUBWAY",
   "LIGHT_RAIL",
@@ -177,11 +186,33 @@ function matchRoute(
   return null;
 }
 
-function isSubwayOrLrtLeg(leg: TransitLeg, routeEntry?: StaticRouteEntry): boolean {
-  if (SUBWAY_LRT_VEHICLE_TYPES.has(leg.line.vehicleType.trim().toUpperCase())) {
+function isSubwayOrLrtLeg(
+  leg: TransitLeg,
+  routeKey: string | null,
+  routeEntry?: StaticRouteEntry,
+): boolean {
+  const vehicleType = leg.line.vehicleType.trim().toUpperCase();
+  if (SUBWAY_LRT_VEHICLE_TYPES.has(vehicleType)) {
     return true;
   }
-  return routeEntry?.routeType === 1;
+  if (routeEntry?.routeType === GTFS_ROUTE_TYPE_SUBWAY) {
+    return true;
+  }
+  if (
+    routeKey &&
+    TTC_LRT_ROUTE_KEYS.has(routeKey.trim().toUpperCase()) &&
+    routeEntry?.routeType !== GTFS_ROUTE_TYPE_BUS &&
+    vehicleType !== "BUS"
+  ) {
+    return true;
+  }
+  if (routeEntry?.routeLongName && TTC_LRT_NAME_RE.test(routeEntry.routeLongName)) {
+    return true;
+  }
+  if (leg.line.name && TTC_LRT_NAME_RE.test(leg.line.name)) {
+    return true;
+  }
+  return false;
 }
 
 function isTokenSubset(smaller: Set<string>, larger: Set<string>): boolean {
@@ -382,19 +413,21 @@ function parseIsoEpoch(timeIso?: string): number | null {
   return Math.floor(ms / 1000);
 }
 
+type ActivePeriodMatch = { matched: true; period?: GtfsRtTimeRange } | { matched: false };
+
 function findMatchingActivePeriod(
   periods: readonly GtfsRtTimeRange[],
   legEpoch: number,
-): GtfsRtTimeRange | null | undefined {
-  if (periods.length === 0) return null;
+): ActivePeriodMatch {
+  if (periods.length === 0) return { matched: true };
   for (const period of periods) {
     const startOk = period.start === 0 || period.start <= legEpoch;
     const endOk = period.end === 0 || legEpoch <= period.end;
     if (startOk && endOk) {
-      return period;
+      return { matched: true, period };
     }
   }
-  return undefined;
+  return { matched: false };
 }
 
 function buildAlertsByParent(
@@ -415,31 +448,23 @@ function buildAlertsByParent(
 }
 
 function collectLegElevatorAlerts(
-  depStop: StaticStop | null,
-  arrStop: StaticStop | null,
-  depInfo: TransitStopInfo,
-  arrInfo: TransitStopInfo,
+  stopChecks: ReadonlyArray<{ stop: StaticStop; info: TransitStopInfo }>,
   nowEpoch: number,
   alertsByParent: Map<string, VerifiedElevatorAlert[]>,
 ): TransitElevatorAlert[] {
   const out: TransitElevatorAlert[] = [];
   const seen = new Set<string>();
 
-  const checks: Array<{ stop: StaticStop | null; info: TransitStopInfo }> = [
-    { stop: depStop, info: depInfo },
-    { stop: arrStop, info: arrInfo },
-  ];
-
-  for (const { stop, info } of checks) {
-    const parentId = stop?.parentStationId;
+  for (const { stop, info } of stopChecks) {
+    const parentId = stop.parentStationId;
     if (!parentId) continue;
     const candidates = alertsByParent.get(parentId);
     if (!candidates || candidates.length === 0) continue;
 
     const legEpoch = parseIsoEpoch(info.timeIso) ?? nowEpoch;
     for (const alert of candidates) {
-      const matchedPeriod = findMatchingActivePeriod(alert.activePeriods, legEpoch);
-      if (matchedPeriod === undefined) continue;
+      const match = findMatchingActivePeriod(alert.activePeriods, legEpoch);
+      if (!match.matched) continue;
 
       const dedupKey = `${alert.stationName}\0${alert.headerText}`;
       if (seen.has(dedupKey)) continue;
@@ -448,10 +473,10 @@ function collectLegElevatorAlerts(
       out.push({
         stationName: alert.stationName,
         headerText: alert.headerText,
-        ...(matchedPeriod !== null
+        ...(match.period
           ? {
-              activePeriodStart: matchedPeriod.start,
-              activePeriodEnd: matchedPeriod.end,
+              activePeriodStart: match.period.start,
+              activePeriodEnd: match.period.end,
             }
           : {}),
       });
@@ -618,7 +643,10 @@ function resolveAccessibility(
   elevatorAlerts: readonly TransitElevatorAlert[],
   rtOk: boolean,
 ): TransitLegAccessibility {
-  if (depStop?.wheelchairBoarding === 2 || arrStop?.wheelchairBoarding === 2) {
+  if (
+    depStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE ||
+    arrStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE
+  ) {
     return "not_accessible";
   }
   if (elevatorAlerts.length > 0) {
@@ -627,8 +655,8 @@ function resolveAccessibility(
   if (
     !depStop ||
     !arrStop ||
-    depStop.wheelchairBoarding === 0 ||
-    arrStop.wheelchairBoarding === 0
+    depStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN ||
+    arrStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN
   ) {
     return "unknown";
   }
@@ -642,8 +670,8 @@ function resolveAccessibility(
 function mapEntranceWheelchair(
   code: WheelchairBoardingCode,
 ): TransitStationEntrance["wheelchairBoarding"] {
-  if (code === 1) return "accessible";
-  if (code === 2) return "not_accessible";
+  if (code === WHEELCHAIR_BOARDING.ACCESSIBLE) return "accessible";
+  if (code === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE) return "not_accessible";
   return "unknown";
 }
 
@@ -714,7 +742,7 @@ export async function enrichTransitItineraries(
         continue;
       }
       const route = matchRoute(leg, staticData);
-      const isSubwayOrLrt = isSubwayOrLrtLeg(leg, route?.entry);
+      const isSubwayOrLrt = isSubwayOrLrtLeg(leg, route?.routeKey ?? null, route?.entry);
       const depMatch = matchStop(
         leg.departureStop,
         route?.routeKey ?? null,
@@ -761,16 +789,14 @@ export async function enrichTransitItineraries(
     const depStop = depMatch?.stop ?? null;
     const arrStop = arrMatch?.stop ?? null;
 
-    const elevatorAlerts = rtOk
-      ? collectLegElevatorAlerts(
-          depStop,
-          arrStop,
-          leg.departureStop,
-          leg.arrivalStop,
-          nowEpoch,
-          alertsByParent,
-        )
-      : [];
+    const stopChecks: Array<{ stop: StaticStop; info: TransitStopInfo }> = [];
+    if (depStop) stopChecks.push({ stop: depStop, info: leg.departureStop });
+    if (arrStop) stopChecks.push({ stop: arrStop, info: leg.arrivalStop });
+
+    const elevatorAlerts =
+      rtOk && stopChecks.length > 0
+        ? collectLegElevatorAlerts(stopChecks, nowEpoch, alertsByParent)
+        : [];
     if (elevatorAlerts.length > 0) {
       leg.elevatorAlerts = elevatorAlerts;
     }
