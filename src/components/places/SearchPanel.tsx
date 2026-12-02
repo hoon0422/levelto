@@ -29,9 +29,11 @@ type Loaded = { query: string } & (
 type Row = SelectedPlace & { address: string; distanceM: number; durationSec: number };
 
 const rowClass =
-  "flex w-full items-center gap-3 px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--primary)]";
+  "flex w-full gap-3 px-3.5 py-3 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-focus";
+const titleClass = "text-sm leading-5 font-semibold tracking-[-0.08px] text-text";
+const subClass = "text-[13px] leading-5 tracking-[-0.23px] text-text-secondary";
 
-/** P2 Search suggestions (Figma 1:3774): the field plus category and place suggestions. */
+/** Search suggestions (Figma A2 desktop, M2 phone): the field plus category and place suggestions. */
 export function SearchPanel({
   origin,
   nearby,
@@ -129,21 +131,21 @@ export function SearchPanel({
   }
 
   return (
-    // Phone (Figma PM2): the search takes the whole screen, with a round field and a back arrow.
+    // Phone (Figma M2): the search takes the whole screen, with a round field and a back arrow.
     <div
       className="flex flex-col max-md:fixed max-md:inset-0 max-md:z-40 max-md:overflow-y-auto max-md:bg-white"
       onKeyDown={(e) => e.key === "Escape" && onClose()}
     >
-      <div className="p-2.5 max-md:px-4 max-md:pt-3 max-md:pb-0">
-        <div className="flex h-11 items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--primary)] max-md:gap-2.5 max-md:rounded-[22px] max-md:border-0 max-md:bg-[#f2f4f7] max-md:px-4 max-md:shadow-none">
+      <div className="p-2.5 max-md:px-4 max-md:pt-[max(12px,env(safe-area-inset-top))] max-md:pb-0.5">
+        <div className="flex items-center justify-between rounded-lg border border-line-control bg-surface px-3.5 py-2.5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-focus max-md:h-12 max-md:gap-2.5 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-floating">
           <button
             type="button"
             aria-label="Back"
             onClick={onClose}
-            className="block size-6 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] md:hidden"
+            className="block size-[22px] shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus md:hidden"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/arrow-left.svg" alt="" width={24} height={24} />
+            <img src="/figma/arrow-left.svg" alt="" width={22} height={22} />
           </button>
           <input
             ref={inputRef}
@@ -157,11 +159,17 @@ export function SearchPanel({
             placeholder="Search a place or address"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-base leading-6 text-[#667085] outline-none placeholder:text-[#667085] max-md:text-[#101828]"
+            className="min-w-0 flex-1 bg-transparent text-base leading-6 text-text outline-none placeholder:text-text-placeholder max-md:leading-[normal] max-md:font-medium max-md:tracking-[-0.43px]"
           />
           <div className="flex items-center gap-5 max-md:gap-2.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/search-lg.svg" alt="" width={20} height={20} />
+            <img
+              src="/figma/search-lg.svg"
+              alt=""
+              width={20}
+              height={20}
+              className="max-md:hidden"
+            />
             {value && (
               <button
                 type="button"
@@ -170,10 +178,10 @@ export function SearchPanel({
                   setValue("");
                   inputRef.current?.focus();
                 }}
-                className="block size-5 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                className="block size-5 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus max-md:size-[22px]"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/figma/x-close.svg" alt="" width={20} height={20} />
+                <img src="/figma/x-close.svg" alt="" className="size-full" />
               </button>
             )}
           </div>
@@ -183,52 +191,70 @@ export function SearchPanel({
         {status}
       </p>
       {q.length === 0 && (
-        <div className="mt-4">
+        <div className="mt-4 bg-bg">
           <ExploreNearby onSelectCategory={onSelectCategory} />
         </div>
       )}
       {(categoryRow || rows.length > 0) && (
-        <ul
-          id="search-suggestions"
-          className="overflow-hidden rounded-[10px] border border-[#eaecf0] bg-white max-md:mt-3 [&>li+li]:border-t [&>li+li]:border-[#eaecf0]"
-        >
-          {categoryRow && (
-            <li>
-              <button
-                type="button"
-                onClick={() => onSelectCategory(categoryRow.category)}
-                className={`${rowClass} bg-[#f9fafb]`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/figma/icon-search.svg" alt="" width={20} height={20} />
-                <span className="flex min-w-0 flex-1 flex-col text-sm leading-5">
-                  <span className="font-semibold text-[#101828]">{categoryRow.label} near you</span>
-                  <span className="text-[#475467]">Sorted by easiest to reach</span>
-                </span>
-              </button>
-            </li>
-          )}
-          {rows.map((r) => {
-            const { lo, hi } = durationRangeMin(r.durationSec);
-            return (
-              <li key={r.id}>
-                <button type="button" onClick={() => onSelectPlace(r)} className={rowClass}>
+        <div className="px-4 py-2.5">
+          <ul
+            id="search-suggestions"
+            className="overflow-hidden rounded-[10px] border border-line bg-surface [&>li+li]:border-t [&>li+li]:border-line"
+          >
+            {categoryRow && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onSelectCategory(categoryRow.category)}
+                  className={`${rowClass} items-center bg-surface-selected`}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/figma/icon-pin.svg" alt="" width={20} height={20} />
-                  <span className="flex min-w-0 flex-1 flex-col text-sm leading-5">
-                    <span className="font-semibold text-[#101828]">{r.name}</span>
-                    <span className="text-[#475467]">
-                      {r.address} · {formatDistance(r.distanceM)}
-                    </span>
-                  </span>
-                  <span className="text-sm leading-5 font-medium whitespace-nowrap text-[#101828]">
-                    {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
+                  <img
+                    src="/figma/icon-search.svg"
+                    alt=""
+                    width={20}
+                    height={20}
+                    className="shrink-0"
+                  />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={titleClass}>{categoryRow.label} near you</span>
+                    <span className={subClass}>Sorted by easiest to reach</span>
                   </span>
                 </button>
               </li>
-            );
-          })}
-        </ul>
+            )}
+            {rows.map((r) => {
+              const { lo, hi } = durationRangeMin(r.durationSec);
+              return (
+                <li key={r.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectPlace(r)}
+                    className={`${rowClass} items-start`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/figma/icon-pin.svg"
+                      alt=""
+                      width={20}
+                      height={20}
+                      className="shrink-0"
+                    />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className={titleClass}>{r.name}</span>
+                      <span className={subClass}>
+                        {r.address} · {formatDistance(r.distanceM)}
+                      </span>
+                    </span>
+                    <span className={`${subClass} font-medium whitespace-nowrap`}>
+                      {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </div>
   );
