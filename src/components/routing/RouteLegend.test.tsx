@@ -45,6 +45,8 @@ describe("RouteLegend", () => {
 
   it("renders hybrid mode divider, Transit solid teal swatch, and conditional Unverified walk / Possible stairs / Blocked walk", () => {
     const basicHybrid = renderToStaticMarkup(<RouteLegend mode="hybrid" limitPct={8} />);
+    expect(basicHybrid).toContain('aria-label="Slope guide"');
+    expect(basicHybrid).toContain("Limit 8%");
     expect(basicHybrid).toContain("Transit");
     expect(basicHybrid).toContain('stroke="#288CA3"');
     expect(basicHybrid).not.toContain("Your route");
@@ -59,7 +61,10 @@ describe("RouteLegend", () => {
     expect(fullHybrid).toContain("Transit");
     expect(fullHybrid).toContain("Unverified walk");
     expect(fullHybrid).toContain('stroke="#667085"');
+    expect(fullHybrid).toContain('stroke-dasharray="6 4"');
     expect(fullHybrid).toContain("Possible stairs");
+    expect(fullHybrid).toContain('stroke="#20202b"');
+    expect(fullHybrid).toContain('stroke-dasharray="4 4"');
     expect(fullHybrid).toContain("Blocked walk");
   });
 

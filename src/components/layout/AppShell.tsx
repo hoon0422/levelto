@@ -18,6 +18,8 @@ import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 import { PlaceList, type SelectedPlace } from "@/components/places/PlaceList";
 import { useNearby } from "@/components/places/useNearby";
 import { NavigationMapLayer } from "@/components/map/NavigationMapLayer";
+import { HybridRouteMapLayer } from "@/components/map/HybridRouteMapLayer";
+import { hybridLegendFlags, type HybridActiveStepInput } from "@/components/map/hybridMapModel";
 import { RouteMapLayer } from "@/components/map/RouteMapLayer";
 import { RouteChoicePanel } from "@/components/routing/RouteChoicePanel";
 import { RouteLegend } from "@/components/routing/RouteLegend";
@@ -173,6 +175,41 @@ export function AppShell() {
     directionsView?.screen === "walk_detail" && directionsView.walkStep !== null && !navigating
       ? stepList[directionsView.walkStep]
       : undefined;
+  const hybridCandidateIndex =
+    directionsView?.screen === "hybrid_detail"
+      ? directionsView.candidateIndex
+      : trip.status === "hybrid" &&
+          directions?.activeHybridTripKey === trip.tripKey &&
+          directions.candidateIndex >= 0 &&
+          directions.candidateIndex < trip.candidates.length
+        ? directions.candidateIndex
+        : 0;
+  const hybridCandidate =
+    trip.status === "hybrid"
+      ? (trip.candidates[hybridCandidateIndex] ?? trip.candidates[0])
+      : undefined;
+  const hybridExpandedTransitLegs =
+    directionsView?.screen === "hybrid_detail" ? directionsView.expandedTransitLegs : [];
+  let hybridActiveStep: HybridActiveStepInput | null = null;
+  if (
+    directionsView?.screen === "hybrid_detail" &&
+    directionsView.activeHybridStep !== null &&
+    hybridCandidate
+  ) {
+    const { legIndex, stepIndex } = directionsView.activeHybridStep;
+    const leg = hybridCandidate.legs[legIndex];
+    if (leg && leg.type === "walk" && leg.source === "levelto") {
+      const row = stepRows(leg.route)[stepIndex];
+      if (row) {
+        hybridActiveStep = {
+          legIndex,
+          segmentIds: row.segments.map((s) => s.edgeId),
+          label: `Step ${stepIndex + 1} · ${Math.round(row.step.distanceM)} m${row.step.maxGradePct ? ` · up to ${Number(row.step.maxGradePct.toFixed(1))}%` : ""}`,
+        };
+      }
+    }
+  }
+  const hybridLegend = hybridCandidate ? hybridLegendFlags(hybridCandidate) : null;
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -455,6 +492,16 @@ export function AppShell() {
             geo.request();
           }}
         >
+          {directionsView && trip.status === "hybrid" && hybridCandidate && (
+            <HybridRouteMapLayer
+              candidate={hybridCandidate}
+              tripKey={trip.tripKey}
+              candidateIndex={hybridCandidateIndex}
+              expandedTransitLegs={hybridExpandedTransitLegs}
+              activeStep={hybridActiveStep}
+              endpoints={endpoints}
+            />
+          )}
           {directionsView && current && (
             <RouteMapLayer
               routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : readyRoutes}
@@ -535,11 +582,23 @@ export function AppShell() {
             <LocateFixed size={18} aria-hidden /> Recenter
           </button>
         )}
-        {directionsView && current && (
+        {directionsView && trip.status === "hybrid" && hybridLegend ? (
           <RouteLegend
-            showYourRoute={directionsView.screen !== "walk_detail"}
+            mode="hybrid"
+            showYourRoute={false}
             limitPct={limitPct}
+            showUnverifiedWalk={hybridLegend.hasFallbackWalk}
+            showStairs={hybridLegend.hasStairs}
+            showBlocked={hybridLegend.hasBlocked}
           />
+        ) : (
+          directionsView &&
+          current && (
+            <RouteLegend
+              showYourRoute={directionsView.screen !== "walk_detail"}
+              limitPct={limitPct}
+            />
+          )
         )}
         {!directions && (category || selected) && (
           // Not in the phone design (PM3): the legend would cover a third of the map. Cards list the same facts as text.

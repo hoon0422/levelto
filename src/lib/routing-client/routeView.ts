@@ -161,15 +161,6 @@ export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
   };
 }
 
-/** Colour for a grade, from the Figma slope scale (flat to the steepest). */
-export function slopeColor(gradePct: number): string {
-  const g = Math.abs(gradePct);
-  return g < 2 ? "#fbd78b" : g < 5 ? "#f59e42" : "#7a1f5c";
-}
-
-export const SLOPE_SCALE_GRADIENT =
-  "linear-gradient(90deg, rgb(251, 215, 139) 0%, rgb(245, 158, 66) 33%, rgb(217, 72, 59) 66%, rgb(122, 31, 92) 100%)";
-
 export function gradeText(g: number): string {
   return `${g >= 0 ? "Uphill" : "Downhill"} ${Number(Math.abs(g).toFixed(1))}%`;
 }
