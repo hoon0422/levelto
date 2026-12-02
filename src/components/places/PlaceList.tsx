@@ -5,6 +5,7 @@ import { durationRangeMin, formatDistance } from "@/components/routing/format";
 import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
 import type { Access, RankedPlace } from "@/lib/scoring";
 import { Pin } from "./PlaceMarkers";
+import { SaveShareButtons } from "./SaveShareButtons";
 import { Stars } from "./Stars";
 import { rankNearby, type ApiPlace, type Nearby } from "./useNearby";
 
@@ -157,15 +158,18 @@ function Card({
               <span className="sr-only">Google rating out of 5</span>
             </p>
           )}
-          <button
-            type="button"
-            onClick={onDirections}
-            className="relative z-10 flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-base leading-5 font-semibold tracking-[-0.0128px] text-text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus active:bg-brand-pressed"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/corner-up-right-white.svg" alt="" width={20} height={20} />
-            Directions
-          </button>
+          <div className="relative z-10 flex gap-2.5">
+            <button
+              type="button"
+              onClick={onDirections}
+              className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-base leading-5 font-semibold tracking-[-0.0128px] text-text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus active:bg-brand-pressed"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/figma/corner-up-right-white.svg" alt="" width={20} height={20} />
+              Directions
+            </button>
+            <SaveShareButtons id={p.id} name={p.name} />
+          </div>
         </div>
       </article>
     </li>
