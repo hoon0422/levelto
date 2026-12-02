@@ -1,10 +1,10 @@
 "use client";
 
-import { durationRangeMin } from "@/components/routing/format";
+import { durationRangeMin, formatDistance } from "@/components/routing/format";
 import type { LatLng, NearbyWalkSummary } from "@/lib/routing/types";
 import { estimateWalk, type Access } from "@/lib/scoring";
 import { Chip, type SelectedPlace } from "./PlaceList";
-import { Stars } from "./Stars";
+import { SaveShareButtons } from "./SaveShareButtons";
 import type { DetailsState } from "./usePlaceDetails";
 
 /** "Open until 11pm" becomes ["Open", "Closes 11pm"], "Closed · Opens Mon 9am" ["Closed", "Opens Mon 9am"]. */
@@ -35,10 +35,10 @@ const img = (src: string, size: number) => (
   <img src={src} alt="" width={size} height={size} className="shrink-0" />
 );
 
-const text = "text-sm leading-6 font-medium text-[#5e5e5e]";
+const text = "text-sm leading-6 font-medium tracking-[-0.0322px] text-text-secondary";
 const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
-const btnBase = `flex flex-1 items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm leading-5 font-semibold ${focus}`;
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
+const heading = "text-base leading-[normal] font-medium tracking-[-0.45px] text-text";
 
 function InfoRow({ icon, children }: { icon: string; children: React.ReactNode }) {
   return (
@@ -56,7 +56,7 @@ const ACCESS_ROWS = [
   ["parking", "Parking", "accessible"],
 ] as const;
 
-/** P4 Place selected (Figma 1:4046): photo, summary, contact rows and the accessibility list. */
+/** Place details (Figma A4 desktop, M4 phone): photo, summary, contact rows and the accessibility list. */
 export function PlaceDetailsPanel({
   phoneFull,
   origin,
@@ -87,22 +87,21 @@ export function PlaceDetailsPanel({
     resolvedWalk?.status === "OK" && resolvedWalk.durationSec !== undefined
       ? durationRangeMin(resolvedWalk.durationSec)
       : null;
+  const distanceM = resolvedWalk?.status === "OK" ? resolvedWalk.distanceM : undefined;
   const open = place?.openText ? splitOpenText(place.openText) : null;
 
   return (
     <div>
       {/* Phone (PM4a): the name bar floats over the map and stays when the sheet is collapsed. */}
       <div
-        className={`p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-3 max-md:z-20 max-md:p-0 ${phoneFull ? "max-md:hidden" : ""}`}
+        className={`p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-[max(12px,env(safe-area-inset-top))] max-md:z-20 max-md:p-0 ${phoneFull ? "max-md:hidden" : ""}`}
       >
-        <div className="flex items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] max-md:h-12 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-[0_2px_12px_0_rgba(15,23,41,0.14)]">
+        <div className="flex items-center justify-between rounded-lg border border-line-control bg-surface px-3.5 py-2.5 max-md:h-12 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-floating">
           <div className="flex min-w-0 items-center gap-2.5">
             <button type="button" aria-label="Back" onClick={onBack} className={btn}>
               {img("/figma/arrow-left.svg", 20)}
             </button>
-            <p className="truncate text-base leading-6 text-[#222] max-md:font-medium max-md:text-[#101828]">
-              {selected.name}
-            </p>
+            <p className="truncate text-base leading-6 font-medium text-text">{selected.name}</p>
           </div>
           <div className="flex items-center gap-5 p-1.5 max-md:p-0">
             <button
@@ -129,9 +128,9 @@ export function PlaceDetailsPanel({
       </p>
 
       {place && (
-        <div className="mt-4 max-md:mt-0">
+        <div className="max-md:mt-0">
           {place.photo && details?.status === "ready" && details.photoUrl && (
-            <div className="relative h-[220.789px] w-full overflow-hidden bg-[#f2f4f7] max-md:hidden">
+            <div className="relative h-[220.789px] w-full overflow-hidden bg-surface-neutral max-md:hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={details.photoUrl} alt="" className="size-full object-cover" />
               {place.photo.author && (
@@ -142,13 +141,13 @@ export function PlaceDetailsPanel({
             </div>
           )}
 
-          <div className="flex flex-col gap-4 border-b border-[#e3e3e3] pt-2.5 pb-4">
-            <div className="flex flex-col gap-4 border-b border-[#e3e3e3] px-[25px] pt-0.5 pb-2.5">
-              <div className="flex flex-col gap-2.5 pt-2.5">
-                <div className="flex items-start justify-between">
-                  <div className="flex flex-col">
+          <div className="flex flex-col gap-4 border-b border-line pt-2.5 pb-4">
+            <div className="flex flex-col gap-4 border-b border-line px-[25px] pt-0.5 pb-2.5">
+              <div className="flex flex-col gap-4 py-2.5">
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-0.5">
                     <div className="flex items-center gap-2.5">
-                      <h2 className="text-xl leading-6 font-medium text-[#101828]">{place.name}</h2>
+                      <h2 className="text-xl leading-6 font-semibold text-text">{place.name}</h2>
                       {place.website && (
                         <a
                           href={place.website}
@@ -161,73 +160,67 @@ export function PlaceDetailsPanel({
                         </a>
                       )}
                     </div>
-                    {place.typeLabel && <p className={text}>{place.typeLabel}</p>}
-                  </div>
-                  {range && (
-                    <p
-                      className="flex w-[168px] items-center justify-end gap-1 text-sm leading-6 font-medium text-[#222]"
-                      aria-label={`About ${range.lo} to ${range.hi} minutes by wheelchair${walk?.status === "OK" ? "" : ", estimate"}`}
-                    >
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/figma/wheelchair.png"
-                        alt=""
-                        className="pointer-events-none h-[19.089px] w-[15.365px] object-cover"
-                      />
-                      {range.lo === range.hi ? `${range.lo} min` : `${range.lo}–${range.hi} min`}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-[5px]">
-                  {img("/figma/happy.svg", 21)}
-                  <p className={text}>{accessLabel(place.entrance)}</p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Chip label="Entrance" value={place.entrance} />
-                  <Chip label="Washroom" value={place.washroom} />
-                  <Chip label="Parking" value={place.parking} />
-                </div>
-                {place.rating !== null && (
-                  <p className={`flex items-center gap-[5px] ${text}`}>
-                    <span>{place.rating.toFixed(1)}</span>
-                    <Stars rating={place.rating} size={16} />
-                    {place.ratingCount !== null && (
-                      <span>({place.ratingCount.toLocaleString("en-US")})</span>
+                    {place.typeLabel && (
+                      <p className="text-[15px] leading-[normal] tracking-[-0.23px] text-text-secondary">
+                        {place.typeLabel}
+                      </p>
                     )}
-                    <span className="sr-only">Google rating out of 5</span>
-                  </p>
-                )}
-              </div>
-              <div className="flex gap-2.5 pb-2.5">
-                <button
-                  type="button"
-                  onClick={onDirections}
-                  className={`${btnBase} min-w-[120px] cursor-pointer border-[#206ade] bg-[#206ade] text-white hover:bg-[#1956ba]`}
-                >
-                  {img("/figma/corner-up-right-white.svg", 20)}
-                  Directions
-                </button>
-                {/* shortcut: Save and Share are not designed beyond the button, so they do nothing yet. */}
-                <button
-                  type="button"
-                  aria-disabled="true"
-                  className={`${btnBase} border-[#d0d5dd] bg-white text-[#344054] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)]`}
-                >
-                  {img("/figma/heart.svg", 20)}
-                  Save
-                </button>
-                <button
-                  type="button"
-                  aria-disabled="true"
-                  className={`${btnBase} border-[#d0d5dd] bg-white text-[#344054] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)]`}
-                >
-                  {img("/figma/share.svg", 20)}
-                  Share
-                </button>
+                  </div>
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      {range && (
+                        <p
+                          className="flex items-center gap-1.5 text-[17px] leading-[normal] tracking-[-0.43px]"
+                          aria-label={`About ${range.lo} to ${range.hi} minutes by wheelchair${distanceM !== undefined ? `, ${formatDistance(distanceM)}` : ""}${walk?.status === "OK" ? "" : ", estimate"}`}
+                        >
+                          {img("/figma/wheelchair.svg", 20)}
+                          <span className="font-semibold text-text">
+                            {range.lo === range.hi
+                              ? `${range.lo} min`
+                              : `${range.lo}–${range.hi} min`}
+                          </span>
+                          {distanceM !== undefined && (
+                            <span className="text-text-secondary">
+                              · {formatDistance(distanceM)}
+                            </span>
+                          )}
+                        </p>
+                      )}
+                      {place.rating !== null && (
+                        <p className="ml-auto flex items-center gap-1 text-[15px] leading-[normal] tracking-[-0.23px] text-text-secondary">
+                          {img("/figma/star.svg", 16)}
+                          <span>
+                            {place.rating.toFixed(1)}
+                            {place.ratingCount !== null &&
+                              ` (${place.ratingCount.toLocaleString("en-US")})`}
+                          </span>
+                          <span className="sr-only">Google rating out of 5</span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Chip label="Entrance" value={place.entrance} />
+                      <Chip label="Washroom" value={place.washroom} />
+                      <Chip label="Seating" value={place.seating} />
+                      <Chip label="Parking" value={place.parking} />
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={onDirections}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2.5 text-base leading-5 font-semibold tracking-[-0.0128px] text-text-on-brand hover:bg-brand-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus active:bg-brand-pressed"
+                  >
+                    {img("/figma/corner-up-right-white.svg", 20)}
+                    Directions
+                  </button>
+                  <SaveShareButtons id={place.id} name={place.name} />
+                </div>
               </div>
             </div>
 
-            <div className="flex flex-col gap-2.5 px-[25px]">
+            <div className="flex flex-col gap-1 px-[25px]">
               {place.fullAddress && (
                 <InfoRow icon="/figma/row-pin.svg">
                   <p className={text}>{place.fullAddress}</p>
@@ -235,15 +228,9 @@ export function PlaceDetailsPanel({
               )}
               {open && (
                 <InfoRow icon="/figma/row-clock.svg">
-                  <p className="flex items-center gap-[5px] text-sm leading-6 font-medium">
-                    <span className="text-black">{open[0]}</span>
-                    {open[1] && (
-                      <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src="/figma/dot.svg" alt="" width={2.5} height={2.5} />
-                        <span className="text-[#5e5e5e]">{open[1]}</span>
-                      </>
-                    )}
+                  <p className={`flex items-center gap-[5px] ${text}`}>
+                    <span>{open[0]}</span>
+                    {open[1] && <span>· {open[1]}</span>}
                   </p>
                 </InfoRow>
               )}
@@ -269,40 +256,41 @@ export function PlaceDetailsPanel({
 
           <section
             aria-labelledby="place-accessibility"
-            className="flex flex-col gap-2 border-b border-[#e3e3e3] px-[25px] pt-5 pb-[26px]"
+            className="flex flex-col gap-2.5 border-b border-line px-[25px] pt-3 pb-4"
           >
-            <h3
-              id="place-accessibility"
-              className="pb-4 text-base leading-6 font-medium text-[#101828]"
-            >
-              Accessibility
-            </h3>
-            <ul className="-mt-2.5 flex flex-col gap-2.5">
-              {ACCESS_ROWS.map(([key, label, yes]) => {
-                const v = place[key];
-                return (
-                  <li key={key}>
-                    <InfoRow
-                      icon={
-                        v === true
-                          ? "/figma/row-check.svg"
-                          : v === false
-                            ? "/figma/slash-circle.svg"
-                            : "/figma/icon-help-glyph.svg"
-                      }
-                    >
-                      <p className={text}>
-                        {label}: {v === true ? yes : v === false ? "not accessible" : "no info"}
-                      </p>
-                    </InfoRow>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="flex gap-1.5 text-sm leading-5">
-              <span className="text-[#475467]">Something wrong?</span>
+            <div className="flex flex-col gap-4 py-2.5">
+              <h3 id="place-accessibility" className={heading}>
+                Accessibility
+              </h3>
+              <ul className="flex flex-col gap-1">
+                {ACCESS_ROWS.map(([key, label, yes]) => {
+                  const v = place[key];
+                  return (
+                    <li key={key}>
+                      <InfoRow
+                        icon={
+                          v === true
+                            ? "/figma/row-check.svg"
+                            : v === false
+                              ? "/figma/slash-circle.svg"
+                              : "/figma/icon-help-glyph.svg"
+                        }
+                      >
+                        <p className={text}>
+                          {label}: {v === true ? yes : v === false ? "not accessible" : "no info"}
+                        </p>
+                      </InfoRow>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            <p className="flex items-center gap-1.5 leading-5">
+              <span className="text-[13px] tracking-[-0.23px] text-text-secondary">
+                Something wrong?
+              </span>
               {/* shortcut: reporting needs the Supabase report flow, not built yet, so this is plain text styled as the link. */}
-              <span className="font-semibold text-[#1b58b9]">Report a problem</span>
+              <span className="text-sm font-semibold text-brand">Report a problem</span>
             </p>
           </section>
         </div>
