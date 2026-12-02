@@ -82,7 +82,6 @@ Spec first, then where it lives in code.
 | ----------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
 | Primary button          | h50, r8, padding 10/16, `bg-brand`, 20px icon, gap 8. Hover/pressed/focus use the brand tokens | `PlaceList.tsx` (Directions), `PlaceDetailsPanel.tsx` |
 | Icon button             | 50×50, r8, `surface-neutral`, 20px icon                                                        | `SaveShareButtons.tsx`                                |
-| Outline button          | h44, r8, 1px `line`, label brand                                                               | not built yet (Write a review)                        |
 | Status chip             | h26, full, 14px icon, gap 4. Yes/No/Caution tinted; no info = white with `line` outline        | `Chip` in `PlaceList.tsx`                             |
 | Toggle                  | 44×24, on = brand                                                                              | `PlaceList.tsx`                                       |
 | Search                  | floating bar 358×48 full radius (phone); panel input h44 r8 `line-control` (desktop)           | `HomePanel.tsx`, `SearchPanel.tsx`                    |
@@ -131,7 +130,7 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 | A1/M1 Home                               | Done                                                                                                                                                                                     |
 | A2/M2 Search suggestions                 | Done                                                                                                                                                                                     |
 | A3/M3 Results list                       | Done (Save and Share work)                                                                                                                                                               |
-| A4/M4 Place details                      | Done. Reviews: thumbs-up count and "Write a review" are placeholders (nothing saved)                                                                                                     |
+| A4/M4 Place details                      | Done. "Reviews" is headed "Helpful?" with only the thumbs-up (placeholder, nothing saved); writing reviews was dropped                                                                   |
 | M5 Route choice, A6 Route options        | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row                                                                                      |
 | A7 Step by step                          | Done (elevation chart and navigation controls kept; the design omits them)                                                                                                               |
 | A8 Map + place details                   | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Map pins are teardrops (36×36, tip = the place, number in the head); the list badge stays round |
