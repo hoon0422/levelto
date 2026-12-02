@@ -19,7 +19,9 @@ describe("normalizeStopName", () => {
     expect(normalizeStopName("St. George Station")).toBe("st george");
     expect(normalizeStopName("Aga Khan Park & Museum")).toBe("aga khan park and museum");
     expect(normalizeStopName("Finch Station - Southbound Platform")).toBe("finch");
+    expect(normalizeStopName("Spadina Station - Subway Platform")).toBe("spadina");
     expect(normalizeStopName("Spadina Station - Line 1 Northbound Platform")).toBe("spadina");
+    expect(normalizeStopName("Queen's Park Station")).toBe("queen s park");
   });
 });
 

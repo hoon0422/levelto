@@ -2,29 +2,31 @@
  * Normalize a TTC stop, platform, or station name for deterministic matching.
  */
 export function normalizeStopName(raw: string): string {
-  let s = raw.trim().toLowerCase();
+  let s = raw.trim().toLowerCase().replace(/&/g, " and ");
   if (!s) return "";
 
-  // Strip directional platform suffixes and "towards ..." destinations (e.g. Union Northbound Platform Towards Finch).
+  // Strip directional/subway/line platform suffixes and "towards ..." destinations.
+  s = s.replace(/\btowards\b.*$/i, " ");
   s = s.replace(
-    /\s*[-–—]?\s*(?:\bline\s+\d+\s+)?\b(?:northbound|southbound|eastbound|westbound)\s+platform\b.*$/i,
-    "",
+    /\b(?:(?:line\s+\d+|northbound|southbound|eastbound|westbound|subway)\s+)*platform\b/gi,
+    " ",
   );
-  s = s.replace(/\s*\btowards\s+.*$/i, "");
-  s = s.replace(/\s*[-–—]?\s*(?:\bline\s+\d+\s+)?\bplatform\s*(?:\d+|[a-z])?\s*$/i, "");
 
   // Strip "subway station" / "station" markers.
   s = s.replace(/\bsubway\s+station\b/g, " ");
   s = s.replace(/\bstation\b/g, " ");
 
-  // Unify ampersands to "and".
-  s = s.replace(/&/g, " and ");
-
-  // Drop apostrophes cleanly so "Queen's Park" -> "queens park", then turn other punctuation into spaces.
-  s = s.replace(/['’]/g, "");
+  // Turn all punctuation into spaces to match pipeline normalize_stop_name.
   s = s.replace(/[^a-z0-9]+/g, " ");
 
-  return s.trim().replace(/\s+/g, " ");
+  const collapsed = s.trim().replace(/\s+/g, " ");
+  if (collapsed) return collapsed;
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 const STATION_ALIAS_MAP: Readonly<Record<string, readonly string[]>> = {
