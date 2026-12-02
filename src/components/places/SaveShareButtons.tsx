@@ -79,7 +79,7 @@ export function SaveShareButtons({ id, name }: { id: string; name: string }) {
         onClick={() => toggleSaved(id)}
         className={btn}
       >
-        <Heart aria-hidden size={20} className={saved ? "fill-brand text-brand" : ""} />
+        <Heart aria-hidden size={20} className={saved ? "fill-status-no text-status-no" : ""} />
       </button>
       <button type="button" aria-label={`Share ${name}`} onClick={share} className={btn}>
         <Share2 aria-hidden size={20} />
