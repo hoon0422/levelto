@@ -17,10 +17,10 @@ export function RouteMessage({
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col gap-1 p-4 text-sm text-[#344054]"
+      className="flex flex-col gap-1 p-4 text-sm text-text-secondary"
     >
-      <p className="font-semibold text-[#101828]">{title}</p>
-      {leg && <p className="font-medium text-[#101828]">{leg}</p>}
+      <p className="font-semibold text-text">{title}</p>
+      {leg && <p className="font-medium text-text">{leg}</p>}
       {detail && <p>{detail}</p>}
       {hint && <p>{hint}</p>}
     </div>

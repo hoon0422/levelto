@@ -131,7 +131,7 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 | A1/M1 Home                               | Done                                                                                                                                                                                     |
 | A2/M2 Search suggestions                 | Done                                                                                                                                                                                     |
 | A3/M3 Results list                       | Done (Save and Share work)                                                                                                                                                               |
-| A4/M4 Place details                      | Done, except **Reviews** (needs Google review data)                                                                                                                                      |
+| A4/M4 Place details                      | Done. Reviews: thumbs-up count and "Write a review" are placeholders (nothing saved)                                                                                                     |
 | M5 Route choice, A6 Route options        | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row                                                                                      |
 | A7 Step by step                          | Done (elevation chart and navigation controls kept; the design omits them)                                                                                                               |
 | A8 Map + place details                   | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Map pins are teardrops (36×36, tip = the place, number in the head); the list badge stays round |
@@ -139,8 +139,8 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 
 **Legacy styling still in the code** (old blue `#206ade`, `var(--primary)`, grey hex values). Migrate screen by screen, not all at once:
 
-- `RouteMapLayer.tsx` (6) · `AppShell.tsx` (5) · `RouteLegend.tsx` (4)
-- `RouteMessage.tsx`, `CategoryChips.tsx`, `ZoomControls.tsx` (3 each) · `PinKey.tsx` (2)
+- `RouteMapLayer.tsx` (6) · `AppShell.tsx` (5)
+- (`RouteLegend`, `RouteMessage`, `CategoryChips`, `ZoomControls`, `PinKey` now use tokens)
 - `slopeStyle.ts`, `ElevationChart.tsx`, `LocateButton.tsx`, `SheetHandle.tsx`, `layout.tsx` (1 each)
 
 `slopeStyle.ts` is the biggest gap: it still has five tiers with its own colours (`#0f52ba`, `#15803d`, `#b45309`, `#b91c1c`, `#101828`) and no edge line or chevrons. The Slope system board uses `--slope-*` and the edge/chevron anatomy above.
