@@ -513,6 +513,69 @@ function Slider({
   );
 }
 
+/** The "i" beside Road work zones: a small card, closed by its X, Escape or a press outside. */
+function RoadWorkInfo() {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const wrap = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return (
+    <div
+      ref={wrap}
+      className="relative -my-0.5"
+      onKeyDown={(e) => {
+        if (!open || e.key !== "Escape") return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <button
+        ref={button}
+        type="button"
+        aria-label="About road work avoidance"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+        className={`flex size-6 cursor-pointer items-center justify-center rounded-full text-text-secondary ${focus}`}
+      >
+        <Info aria-hidden className="size-4" />
+      </button>
+      <div
+        id={id}
+        role="group"
+        aria-label="Road work avoidance"
+        hidden={!open}
+        className="absolute -top-2 left-full z-20 ml-1 w-[min(12rem,calc(100vw-13rem))] rounded-lg border border-line bg-surface p-3 pr-8 shadow-lg"
+      >
+        <p className="text-xs leading-4 text-text-secondary">
+          Detours around City-reported work that mentions sidewalks. It may not list every closure.
+          Source: City of Toronto Open Data.
+        </p>
+        <button
+          type="button"
+          aria-label="Close"
+          onClick={close}
+          className={`absolute top-1 right-1 flex size-6 cursor-pointer items-center justify-center rounded text-text-secondary ${focus}`}
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Shown only while road work is being avoided; never claims more than the City data says. */
 function RoadWorkChip({ route }: { route: OkRoute }) {
   if (!route.roadWork) return null;
@@ -540,8 +603,6 @@ function OptionsBlock({
   options: RouteOptions;
   onChange: (o: RouteOptions) => void;
 }) {
-  const [infoOpen, setInfoOpen] = useState(false);
-  const infoId = useId();
   const { prefer } = options;
   const up = options.maxUpPct;
   const down = options.maxDownPct;
@@ -570,21 +631,8 @@ function OptionsBlock({
               checked={avoid.roadWork}
               onChange={() => toggle("roadWork")}
             />
-            <button
-              type="button"
-              aria-label="About road work avoidance"
-              aria-expanded={infoOpen}
-              aria-controls={infoId}
-              onClick={() => setInfoOpen(!infoOpen)}
-              className={`-my-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-text-secondary ${focus}`}
-            >
-              <Info aria-hidden className="size-4" />
-            </button>
+            <RoadWorkInfo />
           </div>
-          <p id={infoId} hidden={!infoOpen} className="-mt-2 text-xs leading-4 text-text-secondary">
-            Detours around City-reported work that mentions sidewalks. It may not list every
-            closure. Source: City of Toronto Open Data.
-          </p>
           <Checkbox label="Raised curbs" checked={false} onChange={() => {}} comingSoon />
         </fieldset>
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
