@@ -6,6 +6,7 @@ import {
   type RouteOptions,
   type RoutePreference,
 } from "@/lib/routing/route-options";
+import { DEFAULT_GRADE_LIMIT_PCT } from "@/lib/routing/presets";
 
 const KEY = "levelto:route-options";
 // "underground" and raised curbs are greyed out in the panel, so a stored choice of them is dropped.
@@ -28,7 +29,9 @@ export function parseRouteOptions(raw: string): RouteOptions {
     const d = DEFAULT_ROUTE_OPTIONS;
     const bool = (x: unknown, fallback: boolean) => (typeof x === "boolean" ? x : fallback);
     const pct = (x: unknown, fallback: number) =>
-      typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 100 ? x : fallback;
+      typeof x === "number" && Number.isFinite(x) && x >= 0 && x <= 100
+        ? Math.min(x, DEFAULT_GRADE_LIMIT_PCT) // the sliders end there
+        : fallback;
     return {
       avoidStairs: bool(v.avoidStairs, d.avoidStairs),
       avoidRoadWork: bool(v.avoidRoadWork, d.avoidRoadWork),

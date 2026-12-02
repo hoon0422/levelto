@@ -17,6 +17,10 @@ describe("parseRouteOptions", () => {
       DEFAULT_ROUTE_OPTIONS,
     );
   });
+  it("brings a stored steepness above the limit back to it", () => {
+    const o = parseRouteOptions('{"maxUpPct":25,"maxDownPct":18}');
+    expect([o.maxUpPct, o.maxDownPct]).toEqual([10, 10]);
+  });
   it("falls back to the defaults for junk", () => {
     expect(parseRouteOptions("nope")).toEqual(DEFAULT_ROUTE_OPTIONS);
     expect(parseRouteOptions('{"prefer":"x","maxUpPct":-3,"avoidStairs":1}')).toEqual(

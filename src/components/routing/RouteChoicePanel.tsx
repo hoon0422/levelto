@@ -7,6 +7,7 @@ import {
   type RouteOptions,
   type RoutePreference,
 } from "@/lib/routing/route-options";
+import { DEFAULT_GRADE_LIMIT_PCT } from "@/lib/routing/presets";
 import { GripVertical, Navigation as NavigationIcon, X } from "lucide-react";
 import {
   isBlank,
@@ -445,7 +446,7 @@ function Checkbox({
         />
         <span
           aria-hidden
-          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${comingSoon ? "border-line bg-surface-track" : checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
+          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${comingSoon ? "border-line-control bg-surface-track" : checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
         >
           {checked && radio && <span className="size-1.5 rounded-full bg-brand" />}
           {checked && !radio && (
@@ -500,7 +501,7 @@ function Slider({
           type="range"
           min={0}
           max={max}
-          step={0.01}
+          step={0.5}
           value={value}
           aria-label={label}
           aria-valuetext={valueText}
@@ -597,18 +598,18 @@ function OptionsBlock({
         </fieldset>
       </div>
       <h3 className="text-sm leading-5 font-semibold tracking-[-0.08px] text-text">Steepness</h3>
-      {/* shortcut: slider ranges are chosen so the handles sit where the frame draws them (25% and 47%). */}
+      {/* One scale for both, ending at the router's safety limit: higher values would change nothing. */}
       <Slider
         label={`Maximum uphill steepness: ${pct(up)}`}
         value={up}
-        max={33.32}
+        max={DEFAULT_GRADE_LIMIT_PCT}
         onChange={setUp}
         valueText={pct(up)}
       />
       <Slider
         label={`Maximum downhill steepness: ${pct(down)}`}
         value={down}
-        max={21.25}
+        max={DEFAULT_GRADE_LIMIT_PCT}
         onChange={setDown}
         valueText={pct(down)}
       />
