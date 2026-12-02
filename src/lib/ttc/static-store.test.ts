@@ -325,12 +325,37 @@ describe("createTtcStaticStore", () => {
   it("exposes default singleton helpers getTtcStaticData and resetTtcStaticStoreCache", async () => {
     resetTtcStaticStoreCache();
     const originalBaseUrl = process.env.NEXT_PUBLIC_TILES_BASE_URL;
-    process.env.NEXT_PUBLIC_TILES_BASE_URL = "";
+    process.env.NEXT_PUBLIC_TILES_BASE_URL = "https://cdn.example.test";
+    const stops = makeStopsFixture();
+    const patterns = makePatternsFixture();
+    let failFetch = false;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      if (failFetch) {
+        return new Response("Unavailable", { status: 503 });
+      }
+      const url = String(input);
+      if (url.endsWith("/ttc/stops.json")) return Response.json(stops);
+      if (url.endsWith("/ttc/patterns.json")) return Response.json(patterns);
+      return new Response("Not Found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
     try {
-      const res = await getTtcStaticData();
-      // In clean repo without public/data/ttc/ staged, fails safely with UNAVAILABLE
-      expect(res.status).toBe("UNAVAILABLE");
+      const first = await getTtcStaticData();
+      expect(first.status).toBe("OK");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Cached hit: does not re-fetch
+      const second = await getTtcStaticData();
+      expect(second.status).toBe("OK");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      // Reset clears singleton cache so next call re-fetches and fails safely
+      resetTtcStaticStoreCache();
+      failFetch = true;
+      const third = await getTtcStaticData();
+      expect(third.status).toBe("UNAVAILABLE");
     } finally {
+      vi.unstubAllGlobals();
       resetTtcStaticStoreCache();
       if (originalBaseUrl === undefined) {
         delete process.env.NEXT_PUBLIC_TILES_BASE_URL;

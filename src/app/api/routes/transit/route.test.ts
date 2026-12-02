@@ -17,6 +17,7 @@ describe("POST /api/routes/transit", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("GOOGLE_MAPS_SERVER_API_KEY", "test-key");
+    vi.stubEnv("NEXT_PUBLIC_TILES_BASE_URL", "https://tiles.example.test");
   });
 
   afterEach(() => {
@@ -63,8 +64,12 @@ describe("POST /api/routes/transit", () => {
   });
 
   it("calls Google computeRoutes with Essentials field mask and normalizes transit legs with decoded polylines", async () => {
-    const fetchMock = vi.fn(async () =>
-      Response.json({
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://tiles.example.test/ttc/")) {
+        return new Response("Unavailable", { status: 503 });
+      }
+      return Response.json({
         routes: [
           {
             legs: [
@@ -111,15 +116,18 @@ describe("POST /api/routes/transit", () => {
             ],
           },
         ],
-      }),
-    );
+      });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     const res = await postTransit({ origin, destination });
     expect(res.status).toBe(200);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const googleCalls = fetchMock.mock.calls.filter(
+      ([url]) => String(url) === "https://routes.googleapis.com/directions/v2:computeRoutes",
+    );
+    expect(googleCalls).toHaveLength(1);
+    const [url, init] = googleCalls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://routes.googleapis.com/directions/v2:computeRoutes");
     expect(init.method).toBe("POST");
     expect(init.cache).toBe("no-store");
@@ -535,4 +543,431 @@ describe("POST /api/routes/transit", () => {
     const unconfigured = await provider.getTransitItineraries({ origin, destination });
     expect(unconfigured).toMatchObject({ status: "UNAVAILABLE", code: "NOT_CONFIGURED" });
   });
+
+  it("enriches TTC transit itineraries with accessibility, intermediateStops, and entrances", async () => {
+    const stopsFixture = makeTtcStopsFixture();
+    const patternsFixture = makeTtcPatternsFixture();
+    const emptyFeedBytes = encodeEmptyGtfsRtFeed(1_760_000_000);
+
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://tiles.example.test/ttc/stops.json") {
+        return Response.json(stopsFixture);
+      }
+      if (url === "https://tiles.example.test/ttc/patterns.json") {
+        return Response.json(patternsFixture);
+      }
+      if (url === "https://gtfsrt.ttc.ca/alerts/accessibility?format=binary") {
+        return new Response(emptyFeedBytes.buffer as ArrayBuffer, { status: 200 });
+      }
+      return Response.json(
+        makeGoogleSubwayResponse({
+          depName: "Queen Station",
+          depLat: 43.6524,
+          depLng: -79.3792,
+          arrName: "Bloor-Yonge Station",
+          arrLat: 43.6709,
+          arrLng: -79.3857,
+          stopCount: 3,
+          agencyName: "TTC",
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postTransit({ origin, destination });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const data = await res.json();
+    expect(data.itineraries[0].legs[0]).toMatchObject({
+      type: "transit",
+      accessibility: "accessible",
+      intermediateStops: [
+        { name: "College Station", location: { lat: 43.6613, lng: -79.3831 } },
+        { name: "Wellesley Station", location: { lat: 43.6654, lng: -79.3838 } },
+      ],
+      departureStop: {
+        name: "Queen Station",
+        entrances: [
+          {
+            name: "Yonge & Queen NE",
+            location: { lat: 43.6525, lng: -79.3791 },
+            wheelchairBoarding: "accessible",
+          },
+        ],
+      },
+      arrivalStop: {
+        name: "Bloor-Yonge Station",
+        entrances: [
+          {
+            name: "Bloor & Yonge",
+            location: { lat: 43.671, lng: -79.3858 },
+            wheelchairBoarding: "accessible",
+          },
+        ],
+      },
+    });
+  });
+
+  it("fails safe to 200 unknown when static store fails, without returning HTTP 500", async () => {
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://tiles.example.test/ttc/")) {
+        return new Response("Storage error", { status: 500 });
+      }
+      return Response.json(
+        makeGoogleSubwayResponse({
+          depName: "Queen Station",
+          depLat: 43.6524,
+          depLng: -79.3792,
+          arrName: "Bloor-Yonge Station",
+          arrLat: 43.6709,
+          arrLng: -79.3857,
+          stopCount: 2,
+          agencyName: "TTC",
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postTransit({ origin, destination });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.itineraries[0].legs[0]).toMatchObject({
+      type: "transit",
+      accessibility: "unknown",
+    });
+  });
+
+  it("fails safe to unknown on parent_station stops when GTFS-RT fails, while keeping static not_accessible", async () => {
+    const stopsFixture = makeTtcStopsFixture();
+    const patternsFixture = makeTtcPatternsFixture();
+
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url === "https://tiles.example.test/ttc/stops.json") {
+        return Response.json(stopsFixture);
+      }
+      if (url === "https://tiles.example.test/ttc/patterns.json") {
+        return Response.json(patternsFixture);
+      }
+      if (url === "https://gtfsrt.ttc.ca/alerts/accessibility?format=binary") {
+        return new Response(new Uint8Array([0xff, 0xff]), { status: 200 }); // corrupt protobuf
+      }
+      return Response.json({
+        routes: [
+          ...makeGoogleSubwayResponse({
+            depName: "Queen Station",
+            depLat: 43.6524,
+            depLng: -79.3792,
+            arrName: "Bloor-Yonge Station",
+            arrLat: 43.6709,
+            arrLng: -79.3857,
+            stopCount: 2,
+            agencyName: "TTC",
+          }).routes,
+          ...makeGoogleSubwayResponse({
+            depName: "Queen Station",
+            depLat: 43.6524,
+            depLng: -79.3792,
+            arrName: "College Station",
+            arrLat: 43.6613,
+            arrLng: -79.3831,
+            stopCount: 1,
+            agencyName: "TTC",
+          }).routes,
+        ],
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postTransit({ origin, destination });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.itineraries[0].legs[0].accessibility).toBe("unknown");
+    expect(data.itineraries[1].legs[0].accessibility).toBe("not_accessible");
+  });
+
+  it("fails safe to unenriched Google itineraries without 500 if enrichTransitItineraries throws unexpectedly", async () => {
+    vi.doMock("@/lib/ttc", () => ({
+      enrichTransitItineraries: vi.fn(async () => {
+        throw new Error("Unexpected enrichment crash");
+      }),
+    }));
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const fetchMock = vi.fn(async () =>
+      Response.json(
+        makeGoogleSubwayResponse({
+          depName: "Queen Station",
+          depLat: 43.6524,
+          depLng: -79.3792,
+          arrName: "Bloor-Yonge Station",
+          arrLat: 43.6709,
+          arrLng: -79.3857,
+          stopCount: 2,
+          agencyName: "TTC",
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postTransit({ origin, destination });
+    consoleErrorSpy.mockRestore();
+    vi.doUnmock("@/lib/ttc");
+
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.itineraries[0].legs[0]).toMatchObject({
+      type: "transit",
+      accessibility: "unknown",
+    });
+  });
+
+  it("leaves non-TTC agencies as unknown without fetching TTC static or GTFS-RT feeds", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      Response.json(
+        makeGoogleSubwayResponse({
+          depName: "Union Station GO",
+          depLat: 43.6453,
+          depLng: -79.3806,
+          arrName: "Danforth GO",
+          arrLat: 43.6866,
+          arrLng: -79.3003,
+          stopCount: 1,
+          agencyName: "GO Transit",
+          shortName: "LE",
+          vehicleType: "COMMUTER_TRAIN",
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await postTransit({ origin, destination });
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.itineraries[0].legs[0].accessibility).toBe("unknown");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "https://routes.googleapis.com/directions/v2:computeRoutes",
+    );
+  });
+
+  it("never caches Google Routes responses across repeated requests (Terms 3.2.3) while reusing TTC caches", async () => {
+    const stopsFixture = makeTtcStopsFixture();
+    const patternsFixture = makeTtcPatternsFixture();
+    const emptyFeedBytes = encodeEmptyGtfsRtFeed(1_760_000_000);
+    let googleCallCount = 0;
+    let staticFetchCount = 0;
+    let rtFetchCount = 0;
+
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "https://tiles.example.test/ttc/stops.json") {
+        staticFetchCount += 1;
+        return Response.json(stopsFixture);
+      }
+      if (url === "https://tiles.example.test/ttc/patterns.json") {
+        staticFetchCount += 1;
+        return Response.json(patternsFixture);
+      }
+      if (url === "https://gtfsrt.ttc.ca/alerts/accessibility?format=binary") {
+        rtFetchCount += 1;
+        return new Response(emptyFeedBytes.buffer as ArrayBuffer, { status: 200 });
+      }
+      expect(init?.cache).toBe("no-store");
+      googleCallCount += 1;
+      return Response.json(
+        makeGoogleSubwayResponse({
+          depName: "Queen Station",
+          depLat: 43.6524,
+          depLng: -79.3792,
+          arrName: googleCallCount === 1 ? "Bloor-Yonge Station" : "College Station",
+          arrLat: googleCallCount === 1 ? 43.6709 : 43.6613,
+          arrLng: googleCallCount === 1 ? -79.3857 : -79.3831,
+          stopCount: googleCallCount === 1 ? 2 : 1,
+          agencyName: "TTC",
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await postTransit({ origin, destination });
+    const second = await postTransit({ origin, destination });
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.headers.get("cache-control")).toBe("no-store");
+    expect(second.headers.get("cache-control")).toBe("no-store");
+
+    const firstData = await first.json();
+    const secondData = await second.json();
+    expect(firstData.itineraries[0].legs[0].accessibility).toBe("accessible");
+    expect(secondData.itineraries[0].legs[0].accessibility).toBe("not_accessible");
+    expect(googleCallCount).toBe(2);
+    expect(staticFetchCount).toBe(2); // stops.json + patterns.json fetched once and cached
+    expect(rtFetchCount).toBe(1); // GTFS-RT fetched once and cached for 2 minutes
+  });
 });
+
+function makeTtcStopsFixture() {
+  return {
+    schemaVersion: 1,
+    parents: {
+      "parent-queen": {
+        name: "Queen Station",
+        normalizedName: "queen",
+        lat: 43.6524,
+        lng: -79.3792,
+        entrances: [
+          { name: "Yonge & Queen NE", lat: 43.6525, lng: -79.3791, wheelchairBoarding: 1 },
+        ],
+      },
+      "parent-college": {
+        name: "College Station",
+        normalizedName: "college",
+        lat: 43.6613,
+        lng: -79.3831,
+        entrances: [],
+      },
+      "parent-wellesley": {
+        name: "Wellesley Station",
+        normalizedName: "wellesley",
+        lat: 43.6654,
+        lng: -79.3838,
+        entrances: [],
+      },
+      "parent-bloor": {
+        name: "Bloor-Yonge Station",
+        normalizedName: "bloor yonge",
+        lat: 43.6709,
+        lng: -79.3857,
+        entrances: [{ name: "Bloor & Yonge", lat: 43.671, lng: -79.3858, wheelchairBoarding: 1 }],
+      },
+    },
+    stops: {
+      "stop-queen": {
+        name: "Queen Station - Northbound Platform",
+        normalizedName: "queen",
+        lat: 43.6524,
+        lng: -79.3792,
+        wheelchairBoarding: 1,
+        parentStationId: "parent-queen",
+      },
+      "stop-college": {
+        name: "College Station - Northbound Platform",
+        normalizedName: "college",
+        lat: 43.6613,
+        lng: -79.3831,
+        wheelchairBoarding: 2,
+        parentStationId: "parent-college",
+      },
+      "stop-wellesley": {
+        name: "Wellesley Station - Northbound Platform",
+        normalizedName: "wellesley",
+        lat: 43.6654,
+        lng: -79.3838,
+        wheelchairBoarding: 1,
+        parentStationId: "parent-wellesley",
+      },
+      "stop-bloor": {
+        name: "Bloor-Yonge Station - Northbound Platform",
+        normalizedName: "bloor yonge",
+        lat: 43.6709,
+        lng: -79.3857,
+        wheelchairBoarding: 1,
+        parentStationId: "parent-bloor",
+      },
+    },
+  };
+}
+
+function makeTtcPatternsFixture() {
+  return {
+    schemaVersion: 1,
+    routes: {
+      "1": {
+        routeType: 1,
+        routeLongName: "Line 1 Yonge-University",
+        patterns: [
+          {
+            directionId: 0,
+            headsigns: ["Finch"],
+            stopIds: ["stop-queen", "stop-college", "stop-wellesley", "stop-bloor"],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function encodeEmptyGtfsRtFeed(timestamp: number): Uint8Array {
+  const encodeVarint = (n: number): number[] => {
+    const out: number[] = [];
+    let v = n;
+    while (v >= 0x80) {
+      out.push((v % 0x80) | 0x80);
+      v = Math.floor(v / 0x80);
+    }
+    out.push(v);
+    return out;
+  };
+  const header = [0x0a, 0x03, 0x32, 0x2e, 0x30, 0x18, ...encodeVarint(timestamp)];
+  return new Uint8Array([0x0a, header.length, ...header]);
+}
+
+function makeGoogleSubwayResponse(opts: {
+  depName: string;
+  depLat: number;
+  depLng: number;
+  arrName: string;
+  arrLat: number;
+  arrLng: number;
+  stopCount: number;
+  agencyName: string;
+  shortName?: string;
+  vehicleType?: string;
+}) {
+  return {
+    routes: [
+      {
+        legs: [
+          {
+            duration: "360s",
+            distanceMeters: 2100,
+            steps: [
+              {
+                travelMode: "TRANSIT",
+                distanceMeters: 2100,
+                staticDuration: "360s",
+                polyline: { encodedPolyline: "_p~iF~ps|U_ulLnnqC" },
+                transitDetails: {
+                  stopDetails: {
+                    departureStop: {
+                      name: opts.depName,
+                      location: { latLng: { latitude: opts.depLat, longitude: opts.depLng } },
+                    },
+                    arrivalStop: {
+                      name: opts.arrName,
+                      location: { latLng: { latitude: opts.arrLat, longitude: opts.arrLng } },
+                    },
+                    departureTime: "2026-12-01T14:05:00Z",
+                    arrivalTime: "2026-12-01T14:11:00Z",
+                  },
+                  headsign: "Finch",
+                  stopCount: opts.stopCount,
+                  transitLine: {
+                    name: "Line 1 Yonge-University",
+                    nameShort: opts.shortName ?? "1",
+                    agencies: [{ name: opts.agencyName }],
+                    vehicle: { type: opts.vehicleType ?? "SUBWAY" },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}

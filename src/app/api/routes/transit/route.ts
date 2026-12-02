@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { queryGoogleTransit } from "@/lib/google/routes";
 import { TRANSIT_ROUTING_PREFERENCES, TRANSIT_TRAVEL_MODES } from "@/lib/routing";
+import { enrichTransitItineraries } from "@/lib/ttc";
 
 export const dynamic = "force-dynamic";
 
@@ -41,5 +42,15 @@ export async function POST(request: Request) {
     return err(result.httpStatus, result.code, result.message);
   }
 
-  return NextResponse.json({ itineraries: result.itineraries });
+  let itineraries = result.itineraries;
+  try {
+    itineraries = await enrichTransitItineraries(result.itineraries);
+  } catch (enrichError) {
+    console.error(
+      "ttc:enrichTransitItineraries failed, falling back to unenriched itineraries",
+      enrichError,
+    );
+  }
+
+  return NextResponse.json({ itineraries }, { headers: { "Cache-Control": "no-store" } });
 }
