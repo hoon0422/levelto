@@ -61,11 +61,11 @@ const ACCESS_ROWS = [
 /** Place details (Figma A4 desktop, M4 phone): photo, summary, contact rows and the accessibility list. */
 /**
  * Place for the user reviews in Figma A4. Only the thumbs-up count and the button are in so far.
- * shortcut: the count lives in component state (resets on reload) and "Write a review" does nothing;
- * both need the Supabase reviews table, not built yet.
+ * shortcut: the like lives in component state (resets on reload) and "Write a review" does nothing;
+ * a person can like once, so this toggles 0/1; both need the Supabase reviews table, not built yet.
  */
 function ReviewsSection() {
-  const [likes, setLikes] = useState(0);
+  const [liked, setLiked] = useState(false);
   return (
     <section
       aria-labelledby="place-reviews"
@@ -78,15 +78,29 @@ function ReviewsSection() {
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            aria-label={`Thumbs up, ${likes} so far`}
-            onClick={() => setLikes((n) => n + 1)}
+            aria-pressed={liked}
+            aria-label="Thumbs up"
+            onClick={() => setLiked((v) => !v)}
             className={`flex size-6 cursor-pointer items-center justify-center rounded ${focus}`}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/figma/thumb-up.svg" alt="" className="size-6" />
+            {/* Same paths as /figma/thumb-up.svg; filled when liked (the outline alone would be colour only). */}
+            <svg
+              width={24}
+              height={24}
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden
+              className={`stroke-brand ${liked ? "fill-brand" : ""}`}
+              strokeWidth={1.5}
+              strokeLinecap="round"
+            >
+              <path d="M6 11H8.85C8.93284 11 9 11.0672 9 11.15V18.85C9 18.9328 8.93284 19 8.85 19H6C5.44772 19 5 18.5523 5 18V12C5 11.4477 5.44772 11 6 11Z" />
+              <path d="M9 11L10.8321 8.25192C10.9416 8.08766 11 7.89465 11 7.69722V5C11 4.44772 11.4477 4 12 4H13C14.1046 4 15 4.89543 15 6V11" />
+              <path d="M13 11H17.7655C18.9575 11 19.8849 12.0361 19.7532 13.2209L19.1977 18.2209C19.0851 19.2337 18.229 20 17.2099 20H13.4142C13.149 20 12.8946 19.8946 12.7071 19.7071L12.2929 19.2929C12.1054 19.1054 11.851 19 11.5858 19H9" />
+            </svg>
           </button>
           <span aria-live="polite" className="text-sm leading-6 font-medium text-text-secondary">
-            ({likes})
+            ({liked ? 1 : 0})
           </span>
         </div>
       </div>
