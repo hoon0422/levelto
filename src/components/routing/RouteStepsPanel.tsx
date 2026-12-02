@@ -22,8 +22,7 @@ import { LegTitle } from "./RouteChoicePanel";
 import type { Navigation } from "./useNavigation";
 
 const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
-const trim = "[text-box:trim-both_cap_alphabetic]";
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
 
 const img = (src: string, w: number, h = w, cls = "") => (
   // eslint-disable-next-line @next/next/no-img-element
@@ -78,7 +77,7 @@ const NOTICE_TEXT: Record<NonNullable<Navigation["notice"]>, string> = {
     "You are outside the area this app has walking data for, so it cannot reroute. Keeping your original route.",
 };
 
-const navButton = `flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-base font-semibold ${focus}`;
+const navButton = `flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-base leading-5 font-semibold ${focus}`;
 
 /**
  * P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it.
@@ -140,7 +139,7 @@ export function RouteStepsPanel({
 
   return (
     <div>
-      <div className="flex items-center gap-4 px-4 pt-[25px] pb-2.5">
+      <div className="flex items-center gap-4 px-[25px] pt-[25px] pb-2.5">
         <button
           type="button"
           aria-label="Back to routes"
@@ -149,10 +148,12 @@ export function RouteStepsPanel({
         >
           {img("/figma/arrow-left.svg", 24)}
         </button>
-        <h2 className="text-base leading-6 font-medium whitespace-nowrap text-[#222]">{title}</h2>
+        <h2 className="text-base leading-[normal] font-medium tracking-[-0.43px] whitespace-nowrap text-text">
+          {title}
+        </h2>
       </div>
 
-      <div className="flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
+      <div className="flex flex-col gap-4 border-b border-line px-[25px] pt-2.5 pb-4">
         <div className="flex items-start justify-between">
           <div className="flex items-start gap-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -163,12 +164,12 @@ export function RouteStepsPanel({
             />
             <div className="flex flex-col justify-center leading-6">
               <p
-                className="text-xl font-semibold whitespace-nowrap text-[#222]"
+                className="text-xl font-semibold whitespace-nowrap text-text"
                 aria-label={`About ${rangeLabel(route.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
               >
                 {rangeLabel(route.summary.durationSec)}
               </p>
-              <p className="flex items-center gap-2 text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+              <p className="text-sm font-medium tracking-[-0.0322px] whitespace-nowrap text-text-secondary">
                 {Math.round(route.summary.distanceM)} m
               </p>
             </div>
@@ -193,56 +194,63 @@ export function RouteStepsPanel({
             </button>
           </div>
         </div>
+        <div className="flex items-center gap-2.5 rounded bg-surface-neutral p-4">
+          {img("/figma/r-alert-circle.svg", 14)}
+          <p className="text-xs leading-[18px] text-text">
+            Steepest part {note.maxPct}% for {Math.round(note.lengthM)} m
+            {note.level !== "within" &&
+              ` · ${note.level === "over" ? "over" : "close to"} your ${limitPct}% limit`}
+          </p>
+        </div>
         <section
           aria-label="Elevation along the route"
-          className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-[#eaecf0] bg-white p-[13px]"
+          className="flex flex-col gap-2 overflow-clip rounded-[10px] border border-line bg-surface p-[13px]"
         >
           <div className="flex items-start gap-2 text-xs leading-[18px]">
-            <p className="min-w-px flex-1 font-medium text-[#101828]">Elevation along the route</p>
-            <p className="whitespace-nowrap text-[#475467]">
+            <p className="min-w-px flex-1 font-medium text-text">Elevation along the route</p>
+            <p className="whitespace-nowrap text-text-secondary">
               Up {climb} m · down {descent} m
             </p>
           </div>
           <ElevationChart route={route} limitPct={limitPct} />
-          {note.level !== "within" && (
-            <p className="text-xs leading-[18px] text-[#101828]">{note.text}</p>
-          )}
         </section>
       </div>
 
       <section
         aria-label="Navigation"
         ref={navRef}
-        className={`flex flex-col gap-3 border-b border-[#e3e3e3] bg-white px-4 py-3 ${nav ? "sticky top-0 z-10" : ""}`}
+        className={`flex flex-col gap-3 border-b border-line bg-surface px-[25px] py-3 ${nav ? "sticky top-0 z-10" : ""}`}
       >
         {nav ? (
           <>
             {arrived ? (
-              <p className="text-xl leading-7 font-semibold text-[#101828]">You have arrived</p>
+              <p className="text-xl leading-7 font-semibold text-text">You have arrived</p>
             ) : nav.status === "locating" ? (
-              <p className="text-sm leading-6 font-medium text-[#475467]">Finding your location…</p>
+              <p className="text-sm leading-6 font-medium text-text-secondary">
+                Finding your location…
+              </p>
             ) : (
               progress && (
-                <p className="text-base leading-6 font-semibold text-[#101828]">
+                <p className="text-base leading-6 font-semibold text-text">
                   {formatDistance(progress.remainingM)} left · {timeLeft(progress.remainingSec)}
                 </p>
               )
             )}
             {nav.status === "active" && progress && !progress.joined && (
-              <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
+              <p className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text">
                 You are {formatDistance(progress.offRouteM)} from this route. Head to{" "}
                 {endpoints.origin.name} to begin.
               </p>
             )}
             {nav.notice && (
-              <p className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]">
+              <p className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text">
                 {NOTICE_TEXT[nav.notice]}
               </p>
             )}
             <button
               type="button"
               onClick={nav.stop}
-              className={`${navButton} border border-[#344054] bg-white text-[#344054]`}
+              className={`${navButton} border border-line bg-surface text-brand`}
             >
               {arrived ? (
                 "Done"
@@ -257,7 +265,7 @@ export function RouteStepsPanel({
           <button
             type="button"
             onClick={navigation.start}
-            className={`${navButton} bg-[#206ade] text-white`}
+            className={`${navButton} bg-brand text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed`}
           >
             <NavigationIcon size={18} aria-hidden /> Start navigation
           </button>
@@ -265,7 +273,7 @@ export function RouteStepsPanel({
         {navigation.error && (
           <p
             role="alert"
-            className="rounded-lg border border-[#e3e3e3] bg-[#f9fafb] p-3 text-sm leading-5 text-[#101828]"
+            className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text"
           >
             {navigation.error}
           </p>
@@ -275,13 +283,13 @@ export function RouteStepsPanel({
         </p>
       </section>
 
-      <div className="flex flex-col gap-5 px-4 pt-2.5 pb-4">
+      <div className="flex flex-col gap-4 px-[25px] pt-2.5 pb-4">
         <div className="flex flex-col leading-6">
-          <p className="text-base font-semibold whitespace-nowrap text-[#222]">
+          <p className="text-[17px] font-semibold tracking-[-0.0136px] whitespace-nowrap text-text">
             {endpoints.origin.name}
           </p>
           {endpoints.origin.address && (
-            <p className="text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+            <p className="text-sm font-medium tracking-[-0.0322px] whitespace-nowrap text-text-secondary">
               {endpoints.origin.address}
             </p>
           )}
@@ -305,7 +313,7 @@ export function RouteStepsPanel({
             return (
               <Fragment key={i}>
                 {startsLeg && (
-                  <li className="text-sm leading-6 font-semibold text-[#101828]">
+                  <li className="text-sm leading-6 font-semibold text-text">
                     <h3>
                       <LegTitle from={leg.from} to={leg.to} /> · {leg.time} ·{" "}
                       {Math.round(leg.distanceM)} m
@@ -321,11 +329,11 @@ export function RouteStepsPanel({
                     <>
                       <span
                         aria-hidden
-                        className="absolute top-[-8px] -right-4 bottom-[-8px] -left-4 bg-[rgba(27,88,185,0.08)]"
+                        className="absolute top-[-8px] -right-[25px] bottom-[-8px] -left-[25px] bg-surface-selected"
                       />
                       <span
                         aria-hidden
-                        className="absolute top-[-8px] bottom-[-8px] -left-4 w-1 bg-[#206ade]"
+                        className="absolute top-[-8px] bottom-[-8px] -left-[25px] w-1 bg-brand"
                       />
                     </>
                   )}
@@ -333,12 +341,12 @@ export function RouteStepsPanel({
                     as={nav ? "div" : "button"}
                     pressed={active}
                     onClick={() => onSelectStep(active ? null : i)}
-                    className={`relative flex w-full gap-4 py-0.5 pr-[9px] pl-4 text-left ${nav ? "" : `cursor-pointer ${focus}`}`}
+                    className={`relative flex w-full gap-5 py-0.5 text-left ${nav ? "" : `cursor-pointer ${focus}`}`}
                   >
                     {img(stepIcon(row.step), 20, 20, "mt-0.5 self-start")}
-                    <div className="flex min-w-px flex-1 flex-col gap-2.5 border-b border-[#e3e3e3] pb-4">
+                    <div className="flex min-w-px flex-1 flex-col gap-1.5 border-b border-line pb-4">
                       {state && state !== "upcoming" && (
-                        <p className="flex items-center gap-1 text-xs leading-[18px] font-semibold text-[#344054]">
+                        <p className="flex items-center gap-1 text-xs leading-[18px] font-semibold text-text">
                           {state === "passed" ? (
                             <>
                               <Check size={14} aria-hidden /> Passed
@@ -353,16 +361,16 @@ export function RouteStepsPanel({
                         </p>
                       )}
                       <p
-                        className={`text-sm leading-6 font-medium ${state === "passed" ? "text-[#5e5e5e]" : "text-[#222]"}`}
+                        className={`text-sm leading-5 font-semibold tracking-[-0.08px] ${state === "passed" ? "text-text-secondary" : "text-text"}`}
                       >
                         {row.step.instruction}
                       </p>
-                      <div className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#655f5f]">
-                        <span className={trim}>{Math.round(row.step.distanceM)} m</span>
+                      <div className="flex items-center gap-[5px] text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
+                        <span>{Math.round(row.step.distanceM)} m</span>
                         {surface && (
                           <>
                             {dot}
-                            <span className={trim}>{surface}</span>
+                            <span>{surface}</span>
                           </>
                         )}
                         {stepHasAps(row.segments) && (
@@ -371,7 +379,7 @@ export function RouteStepsPanel({
                             <abbr
                               title="Accessible pedestrian signal"
                               aria-label="Accessible pedestrian signal"
-                              className={`${trim} font-bold no-underline`}
+                              className="font-bold no-underline"
                             >
                               APS
                             </abbr>
@@ -383,17 +391,17 @@ export function RouteStepsPanel({
                             <span aria-hidden className={row.gradePct! < 0 ? "-scale-y-100" : ""}>
                               {img("/figma/r-icon-up.svg", 9.5, 9.5, "-m-px")}
                             </span>
-                            <span className={`${trim} font-bold text-[#606060]`}>{grade}</span>
+                            <span className="font-medium text-text">{grade}</span>
                           </>
                         )}
                       </div>
                       {row.notes.map((n) => (
                         <p
                           key={n}
-                          className="flex items-center gap-[5px] text-xs leading-[18px] font-medium whitespace-nowrap text-[#5e5e5e]"
+                          className="mt-1 flex items-center gap-[5px] text-[13px] leading-5 font-semibold tracking-[-0.23px] whitespace-nowrap text-brand"
                         >
                           {img("/figma/r-alert-circle.svg", 14)}
-                          <span className={trim}>{n}</span>
+                          <span>{n}</span>
                         </p>
                       ))}
                     </div>
@@ -404,11 +412,11 @@ export function RouteStepsPanel({
           })}
         </ol>
         <div className="flex flex-col leading-6">
-          <p className="text-base font-semibold whitespace-nowrap text-[#222]">
+          <p className="text-[17px] font-semibold tracking-[-0.0136px] whitespace-nowrap text-text">
             {endpoints.destination.name}
           </p>
           {endpoints.destination.address && (
-            <p className="text-sm font-medium whitespace-nowrap text-[#5e5e5e]">
+            <p className="text-sm font-medium tracking-[-0.0322px] whitespace-nowrap text-text-secondary">
               {endpoints.destination.address}
             </p>
           )}

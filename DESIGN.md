@@ -92,7 +92,7 @@ Spec first, then where it lives in code.
 | Suggestion list | r10, 1px `line`, row h64 padding 12/14, first row `surface-selected` | `SearchPanel.tsx` |
 | Info rows | 20px icon, gap 20, body type, rows 24 high gap 4 | `PlaceDetailsPanel.tsx` |
 | Route cards | selected: `surface-selected` + 6px brand bar, radio 24 | `RouteChoicePanel.tsx` |
-| Step list | active row `surface-selected` + 4px brand bar | `RouteStepsPanel.tsx` (**not yet applied**) |
+| Step list | active row `surface-selected` + 4px brand bar | `RouteStepsPanel.tsx` |
 | Place tooltip (desktop) | 317 wide, r8, padding 8/16/16/16 | `PlaceTooltip.tsx` (**not yet applied**) |
 
 ## 5. Map and route
@@ -132,12 +132,12 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 | A3/M3 Results list | Done (Save and Share work) |
 | A4/M4 Place details | Done, except **Reviews** (needs Google review data) |
 | M5 Route choice, A6 Route options | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row |
-| A7, A8 | Not started |
+| A7 Step by step | Done (elevation chart and navigation controls kept; the design omits them). A8 not started |
 | Sheets, map states, legend, Slope system | Not started |
 
 **Legacy styling still in the code** (old blue `#206ade`, `var(--primary)`, grey hex values). Migrate screen by screen, not all at once:
 
-- `RouteStepsPanel.tsx` (about 27) · `PlaceTooltip.tsx` (9) · `RouteMapLayer.tsx` (6) · `AppShell.tsx` (5) · `RouteLegend.tsx` (4)
+- `PlaceTooltip.tsx` (9) · `RouteMapLayer.tsx` (6) · `AppShell.tsx` (5) · `RouteLegend.tsx` (4)
 - `RouteMessage.tsx`, `CategoryChips.tsx`, `ZoomControls.tsx` (3 each) · `PinKey.tsx` (2)
 - `slopeStyle.ts`, `ElevationChart.tsx`, `LocateButton.tsx`, `SheetHandle.tsx`, `layout.tsx` (1 each)
 
