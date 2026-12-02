@@ -3,7 +3,7 @@
 import { AdvancedMarker, AdvancedMarkerAnchorPoint, useMap } from "@vis.gl/react-google-maps";
 import { useEffect } from "react";
 import { accessLabel, splitOpenText } from "./PlaceDetailsPanel";
-import { Pin } from "./PlaceMarkers";
+import { TearPin } from "./PlaceMarkers";
 import type { SelectedPlace } from "./PlaceList";
 import type { ApiPlace } from "./useNearby";
 import type { DetailsState, PlaceDetails } from "./usePlaceDetails";
@@ -197,10 +197,10 @@ export function PlaceTooltip({
         <AdvancedMarker
           position={selected.location}
           title={selected.name}
-          anchorPoint={AdvancedMarkerAnchorPoint.CENTER}
+          anchorPoint={AdvancedMarkerAnchorPoint.BOTTOM_CENTER}
           zIndex={5}
         >
-          <Pin n="" entrance={selected.entrance} selected />
+          <TearPin entrance={selected.entrance} />
         </AdvancedMarker>
       )}
       {details && (

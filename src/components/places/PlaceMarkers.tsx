@@ -57,6 +57,46 @@ export function Pin({
   );
 }
 
+const TEAR =
+  "M18 6C23.799 6 28.5 10.701 28.5 16.5C28.5 24.2683 20.3158 28.8426 18.3984 29.8076C18.144 29.9356 17.856 29.9356 17.6016 29.8076C15.6842 28.8426 7.5 24.2683 7.5 16.5C7.5 10.701 12.201 6 18 6ZM18 12C15.5147 12 13.5 14.0147 13.5 16.5C13.5 18.9853 15.5147 21 18 21C20.4853 21 22.5 18.9853 22.5 16.5C22.5 14.0147 20.4853 12 18 12Z";
+
+/**
+ * Teardrop pin for a place that is not in the numbered list (Figma A8): the selected place.
+ * Its tip is the place. Step-free = brand, no info = hollow with a dashed outline, not accessible =
+ * grey with a slash, so the status never rests on colour alone.
+ */
+export function TearPin({ entrance }: { entrance: boolean | null | undefined }) {
+  const state =
+    entrance === true ? "step-free entrance" : entrance === false ? "not accessible" : "no info";
+  return (
+    <svg
+      width={36}
+      height={36}
+      viewBox="0 0 36 36"
+      role="img"
+      aria-label={`Selected place, ${state}`}
+      className="translate-y-1.5"
+    >
+      {entrance === true && <path d={TEAR} fillRule="evenodd" className="fill-brand" />}
+      {entrance === false && (
+        <>
+          <path d={TEAR} fillRule="evenodd" className="fill-line-control" />
+          <path d="M11 22 25 11" strokeWidth={2} strokeLinecap="round" className="stroke-white" />
+        </>
+      )}
+      {entrance !== true && entrance !== false && (
+        <path
+          d={TEAR}
+          fillRule="evenodd"
+          strokeWidth={1.5}
+          strokeDasharray="3 2"
+          className="fill-surface stroke-line-control"
+        />
+      )}
+    </svg>
+  );
+}
+
 /** Circle with the number of grouped places. */
 export function ClusterBadge({ count, sm }: { count: number | string; sm?: boolean }) {
   return (

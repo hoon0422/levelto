@@ -97,6 +97,7 @@ Spec first, then where it lives in code.
 
 ## 5. Map and route
 
+- **Selected place not in the list:** teardrop `TearPin` (Figma A8, 36×36, anchored at the tip). Step-free = brand fill, no info = white with dashed outline, not accessible = grey with slash.
 - **Pins:** 30×30, 2px border. Step-free = brand with white border. No info = white, `line-control` border. Not accessible = `surface-track`, `line-control` border. Selected 40×40 `brand-pressed`, 3px white border. Cluster 38×38 white, 2px `text` border.
 - **Route line:** edge `#353468` weight 11 under the whole route, body weight 8 (`#5654C4` flat, class colour on slopes), round caps. White chevrons (4px, stroke 1.2) every 15px (steep) or 9px (very steep), pointing uphill.
 - **Other route:** `#DBD8FA` weight 6 on a `#5654C4` line of weight 8.
@@ -133,7 +134,7 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 | A4/M4 Place details | Done, except **Reviews** (needs Google review data) |
 | M5 Route choice, A6 Route options | Done (there is no A5 frame in Figma). Phone shows a round back button instead of the menu/close row |
 | A7 Step by step | Done (elevation chart and navigation controls kept; the design omits them) |
-| A8 Map + place details | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Pins differ: see open items |
+| A8 Map + place details | Tooltip done (photo, close and buttons dropped to match the design; the panel has them). Selected place uses the teardrop pin (36×36, tip = the place). Numbered list pins stay round (DESIGN §5) |
 | Sheets, map states, legend, Slope system | Not started |
 
 **Legacy styling still in the code** (old blue `#206ade`, `var(--primary)`, grey hex values). Migrate screen by screen, not all at once:
