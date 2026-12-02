@@ -45,11 +45,8 @@ import {
   withStops,
   type RouteEndpoint,
 } from "@/lib/routing-client/endpoints";
-import {
-  DEFAULT_ROUTE_OPTIONS,
-  overallLimitPct,
-  type RouteOptions,
-} from "@/lib/routing/route-options";
+import { overallLimitPct } from "@/lib/routing/route-options";
+import { useRouteOptions } from "@/components/routing/useRouteOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
@@ -88,7 +85,7 @@ export function AppShell() {
   // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
   const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
   const preset: MobilityPresetId = "manual"; // Wheelchair only for now
-  const [routeOptions, setRouteOptions] = useState<RouteOptions>(DEFAULT_ROUTE_OPTIONS);
+  const [routeOptions, setRouteOptions] = useRouteOptions();
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
