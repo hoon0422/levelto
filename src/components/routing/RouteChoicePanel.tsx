@@ -431,7 +431,7 @@ function Checkbox({
         />
         <span
           aria-hidden
-          className={`relative block size-4 border border-line-control bg-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-lg" : "rounded"} ${checked && !radio ? "border-brand bg-brand" : ""}`}
+          className={`relative block size-4 border border-line-control bg-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-lg" : "rounded"} ${checked ? (radio ? "border-transparent bg-transparent" : "border-brand bg-brand") : ""}`}
         >
           {checked && radio && (
             // eslint-disable-next-line @next/next/no-img-element
