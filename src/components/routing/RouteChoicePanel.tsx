@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { GripVertical, X } from "lucide-react";
+import {
+  overallLimitPct,
+  summarizeOptions,
+  type RouteOptions,
+  type RoutePreference,
+} from "@/lib/routing/route-options";
+import { GripVertical, Navigation as NavigationIcon, X } from "lucide-react";
 import {
   isBlank,
   MAX_STOPS,
@@ -13,7 +19,7 @@ import {
 } from "@/lib/routing-client/endpoints";
 import type { LatLng } from "@/lib/routing/types";
 import { MIN_CHARS, usePlaceSuggestions } from "./usePlaceSuggestions";
-import { presetBy, presetLimitPct } from "@/lib/routing-client/presetOptions";
+import { presetBy } from "@/lib/routing-client/presetOptions";
 import {
   averageSteepnessPct,
   legSummaries,
@@ -28,10 +34,8 @@ import { RouteMessage } from "./RouteMessage";
 import type { RouteId, WalkRoutesState } from "./useWalkRoutes";
 
 const focus =
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
-const trim = "[text-box:trim-both_cap_alphabetic]";
-/** Figma text boxes are cut to the cap height; the 1px border sits inside, so padding is 1px smaller. */
-const link = `cursor-pointer text-sm leading-6 font-bold text-[#206ade] ${focus}`;
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
+const link = `cursor-pointer text-sm leading-5 font-semibold text-brand ${focus}`;
 
 const img = (src: string, size: number) => (
   // eslint-disable-next-line @next/next/no-img-element
@@ -80,23 +84,23 @@ function LegList({ id, route, placeNames }: { id: string; route: OkRoute; placeN
         {legs.map((leg, i) => (
           <li
             key={i}
-            className="flex items-start gap-2.5 rounded-lg border border-[#e3e3e3] bg-white p-2.5"
+            className="flex items-start gap-2.5 rounded-lg border border-line bg-surface p-2.5"
           >
             <span
               aria-hidden
-              className="flex size-5 shrink-0 items-center justify-center rounded-full border border-[#1b58b9] text-xs leading-none font-bold text-[#1b58b9]"
+              className="flex size-5 shrink-0 items-center justify-center rounded-full border border-brand text-xs leading-none font-bold text-brand"
             >
               {i + 1}
             </span>
             <span className="sr-only">Leg {i + 1}: </span>
             <span
               title={`${leg.from} to ${leg.to}`}
-              className="line-clamp-2 min-w-px flex-1 text-sm leading-5 font-medium break-words text-[#222]"
+              className="line-clamp-2 min-w-px flex-1 text-sm leading-5 font-medium break-words text-text"
             >
               <LegTitle from={leg.from} to={leg.to} />
             </span>
-            <span className="shrink-0 text-right text-sm leading-5 font-medium whitespace-nowrap text-[#655f5f]">
-              <span className="block font-semibold text-[#222]">{leg.time}</span>
+            <span className="shrink-0 text-right text-sm leading-5 font-medium whitespace-nowrap text-text-secondary">
+              <span className="block font-semibold text-text">{leg.time}</span>
               <span className="block">{Math.round(leg.distanceM)} m</span>
             </span>
           </li>
@@ -184,7 +188,7 @@ export function EndpointField({
             pick(places[active]);
           }
         }}
-        className={`w-full rounded-lg border border-[#d0d5dd] bg-white py-[9px] pl-[13px] text-left text-base leading-6 text-[#101828] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-[72px]" : "pr-[13px]"} ${focus}`}
+        className={`w-full rounded-lg border border-line-control bg-surface py-[9px] pl-[13px] text-left text-base leading-6 text-text shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] ${padEnd ? "pr-[72px]" : "pr-[13px]"} ${focus}`}
       />
       <p role="status" aria-live="polite" className="sr-only">
         {status}
@@ -194,7 +198,7 @@ export function EndpointField({
         role="listbox"
         aria-label={`${label} suggestions`}
         hidden={!open}
-        className="absolute top-full right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-[#eaecf0] bg-white shadow-[0_4px_12px_rgba(16,24,40,0.12)]"
+        className="absolute top-full right-0 left-0 z-10 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface shadow-floating"
       >
         {places.map((p, i) => (
           <li
@@ -204,10 +208,10 @@ export function EndpointField({
             aria-selected={i === active}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => pick(p)}
-            className={`cursor-pointer px-3 py-2 text-sm leading-5 ${i === active ? "bg-[#eff4ff]" : ""}`}
+            className={`cursor-pointer px-3 py-2 text-sm leading-5 ${i === active ? "bg-surface-selected" : ""}`}
           >
-            <span className="block font-semibold text-[#101828]">{p.name}</span>
-            {p.address && <span className="block text-[#655f5f]">{p.address}</span>}
+            <span className="block font-semibold text-text">{p.name}</span>
+            {p.address && <span className="block text-text-secondary">{p.address}</span>}
           </li>
         ))}
       </ul>
@@ -220,7 +224,7 @@ function StopBadge({ n }: { n: number }) {
   return (
     <span
       aria-hidden
-      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#1b58b9] text-xs leading-none font-bold text-white"
+      className="flex size-5 shrink-0 items-center justify-center rounded-full bg-brand text-xs leading-none font-bold text-white"
     >
       {n}
     </span>
@@ -275,7 +279,7 @@ function Fields({
     onReorderStop(from, to);
   };
   return (
-    <div className="relative flex flex-col gap-4 border-b border-[#e3e3e3] px-4 pt-2.5 pb-4">
+    <div className="relative flex flex-col gap-4 border-b border-line px-4 pt-2.5 pb-4">
       <div className="flex items-center gap-4">
         <div className="flex min-w-px flex-1 flex-col gap-2">
           <div className="flex items-center gap-4">
@@ -300,7 +304,7 @@ function Fields({
               ref={(el) => {
                 rowEls.current[i] = el;
               }}
-              className={`relative flex items-center gap-4 rounded-lg ${drag?.to === i ? "bg-[#eff4ff] shadow-[0_0_0_4px_#eff4ff]" : ""}`}
+              className={`relative flex items-center gap-4 rounded-lg ${drag?.to === i ? "bg-surface-selected shadow-[0_0_0_4px_var(--surface-selected)]" : ""}`}
             >
               {/* connector in the 8px gap above this row, centred on it (Figma: 3 x 19 dots between the rows) */}
               <span aria-hidden className="absolute top-[-13.5px] left-[8.5px] h-[19px] w-[3px]">
@@ -349,7 +353,7 @@ function Fields({
                     e.preventDefault();
                     if (i + step >= 0 && i + step < stops.length) reorder(i, i + step);
                   }}
-                  className={`absolute top-1/2 right-9 flex size-7 -translate-y-1/2 touch-none items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${drag ? "cursor-grabbing" : "cursor-grab"} ${focus}`}
+                  className={`absolute top-1/2 right-9 flex size-7 -translate-y-1/2 touch-none items-center justify-center rounded text-text-secondary hover:bg-surface-neutral ${drag ? "cursor-grabbing" : "cursor-grab"} ${focus}`}
                 >
                   <GripVertical aria-hidden size={16} />
                 </button>
@@ -363,7 +367,7 @@ function Fields({
                     setAnnouncement(`${labelOf(i)} removed.`);
                     onRemoveStop(i);
                   }}
-                  className={`absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-[#475467] hover:bg-[#f2f4f7] ${focus}`}
+                  className={`absolute top-1/2 right-2 flex size-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-text-secondary hover:bg-surface-neutral ${focus}`}
                 >
                   <X aria-hidden size={16} />
                 </button>
@@ -389,13 +393,13 @@ function Fields({
             setAnnouncement("Stop added.");
             onAddStop();
           }}
-          className={`flex w-[188.5px] cursor-pointer items-center gap-4 text-left text-sm leading-6 text-[#222] ${focus}`}
+          className={`flex w-[188.5px] cursor-pointer items-center gap-4 text-left text-sm leading-6 text-text ${focus}`}
         >
           {img("/figma/r-plus-circle.svg", 20)}
           Add destination
         </button>
       ) : (
-        <p className="flex items-center gap-4 text-sm leading-6 text-[#655f5f]">
+        <p className="flex items-center gap-4 text-sm leading-6 text-text-secondary">
           <span className="w-5 shrink-0" />A trip can have up to {MAX_STOPS} stops.
         </p>
       )}
@@ -431,24 +435,15 @@ function Checkbox({
         />
         <span
           aria-hidden
-          className={`relative block size-4 border border-[#d0d5dd] bg-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--primary)] ${radio ? "rounded-lg" : "rounded"} ${checked ? "border-[#206ade] bg-[#eff4ff]" : ""}`}
+          className={`relative flex size-4 items-center justify-center border peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-focus ${radio ? "rounded-full" : "rounded"} ${checked ? (radio ? "border-brand bg-surface" : "border-brand bg-brand") : "border-line-control bg-surface"}`}
         >
-          {checked && radio && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src="/figma/r-p6-radio-checked.svg"
-              alt=""
-              className="absolute -inset-px size-[calc(100%+2px)]"
-            />
-          )}
+          {checked && radio && <span className="size-1.5 rounded-full bg-brand" />}
           {checked && !radio && (
-            <span className="absolute inset-0 flex items-center justify-center text-[11px] leading-none font-bold text-[#206ade]">
-              ✓
-            </span>
+            <span className="text-[11px] leading-none font-bold text-white">✓</span>
           )}
         </span>
       </span>
-      <span className="text-sm leading-5 font-medium text-[#344054]">{label}</span>
+      <span className="text-sm leading-5 tracking-[-0.08px] text-text">{label}</span>
     </label>
   );
 }
@@ -469,16 +464,13 @@ function Slider({
   const pct = (value / max) * 100;
   return (
     <div className="flex w-full flex-col">
-      <p className="text-sm leading-6 text-[#655f5f]">{label}</p>
+      <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">{label}</p>
       <div className="relative h-6 w-full">
-        <div className="absolute top-2 right-0 left-0 h-2 rounded bg-[#eaecf0]" />
-        <div
-          className="absolute top-2 left-0 h-2 rounded bg-[#206ade]"
-          style={{ width: `${pct}%` }}
-        />
+        <div className="absolute top-2 right-0 left-0 h-2 rounded bg-surface-track" />
+        <div className="absolute top-2 left-0 h-2 rounded bg-brand" style={{ width: `${pct}%` }} />
         <span
           aria-hidden
-          className="absolute top-1 size-4 -translate-x-1/2 rounded-xl border-[1.5px] border-[#206ade] bg-white"
+          className="absolute top-1 size-4 -translate-x-1/2 rounded-xl border-[1.5px] border-brand bg-surface"
           style={{ left: `${pct}%` }}
         />
         <input
@@ -497,28 +489,40 @@ function Slider({
   );
 }
 
-/**
- * P6 Route options. shortcut: the choices are kept on screen only; routes ignore them until the
- * request type carries limits and preferences (WalkRouteRequest has only a preset).
- */
-function OptionsBlock({ limitPct }: { limitPct: number }) {
-  const [avoid, setAvoid] = useState({ stairs: false, roadWork: false, curbs: false });
-  const [prefer, setPrefer] = useState("shortest");
-  const [up, setUp] = useState<number>(limitPct);
-  const [down, setDown] = useState<number>(limitPct);
+/** P6 Route options: a controlled form; the choices live in AppShell and drive the routes. */
+function OptionsBlock({
+  options,
+  onChange,
+}: {
+  options: RouteOptions;
+  onChange: (o: RouteOptions) => void;
+}) {
+  const { prefer } = options;
+  const up = options.maxUpPct;
+  const down = options.maxDownPct;
+  const avoid = {
+    stairs: options.avoidStairs,
+    roadWork: options.avoidRoadWork,
+    curbs: options.avoidCurbs,
+  };
+  const setUp = (maxUpPct: number) => onChange({ ...options, maxUpPct });
+  const setDown = (maxDownPct: number) => onChange({ ...options, maxDownPct });
+  const setPrefer = (p: RoutePreference) => onChange({ ...options, prefer: p });
   const pct = (n: number) => `${Number(n.toFixed(2))}%`;
-  const toggle = (k: keyof typeof avoid) => setAvoid((a) => ({ ...a, [k]: !a[k] }));
+  const toggle = (k: keyof typeof avoid) =>
+    onChange({
+      ...options,
+      ...(k === "stairs" && { avoidStairs: !avoid.stairs }),
+      ...(k === "roadWork" && { avoidRoadWork: !avoid.roadWork }),
+      ...(k === "curbs" && { avoidCurbs: !avoid.curbs }),
+    });
   return (
     <>
-      <div className="flex flex-col gap-2.5 rounded bg-[#f5f5f5] p-4 text-sm leading-5 text-[#655f5f]">
-        <p className={trim}>Maximum uphill steepness: {pct(up)}</p>
-        <p className={trim}>Maximum downhill steepness: {pct(down)}</p>
-        <p className={trim}>Sidewalks only</p>
-        <p className={trim}>Avoid stairs</p>
-      </div>
       <div className="flex gap-4">
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
-          <legend className="text-sm leading-6 font-semibold text-[#101828]">Avoid</legend>
+          <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
+            Avoid
+          </legend>
           <Checkbox label="Stairs" checked={avoid.stairs} onChange={() => toggle("stairs")} />
           <Checkbox
             label="Road work zones"
@@ -528,7 +532,9 @@ function OptionsBlock({ limitPct }: { limitPct: number }) {
           <Checkbox label="Raised curbs" checked={avoid.curbs} onChange={() => toggle("curbs")} />
         </fieldset>
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
-          <legend className="text-sm leading-6 font-semibold text-[#101828]">Prefer</legend>
+          <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
+            Prefer
+          </legend>
           {[
             ["shortest", "Shortest route"],
             ["gentle", "Gentlest slopes"],
@@ -541,12 +547,12 @@ function OptionsBlock({ limitPct }: { limitPct: number }) {
               name="route-prefer"
               label={label}
               checked={prefer === id}
-              onChange={() => setPrefer(id)}
+              onChange={() => setPrefer(id as RoutePreference)}
             />
           ))}
         </fieldset>
       </div>
-      <h3 className="text-sm leading-6 font-semibold text-[#101828]">Steepness</h3>
+      <h3 className="text-sm leading-5 font-semibold tracking-[-0.08px] text-text">Steepness</h3>
       {/* shortcut: slider ranges are chosen so the handles sit where the frame draws them (25% and 47%). */}
       <Slider
         label={`Maximum uphill steepness: ${pct(up)}`}
@@ -572,8 +578,13 @@ export function RouteChoicePanel({
   state,
   selectedId,
   preset,
+  options,
+  onOptionsChange,
   optionsOpen,
+  onSelect,
+  onPreview,
   onDetails,
+  onStart,
   onToggleOptions,
   onStartChange,
   onStopChange,
@@ -588,8 +599,16 @@ export function RouteChoicePanel({
   state: WalkRoutesState;
   selectedId: RouteId | null;
   preset: MobilityPresetId;
+  options: RouteOptions;
+  onOptionsChange: (o: RouteOptions) => void;
   optionsOpen: boolean;
+  /** Tapping the card shows this route on the map. */
+  onSelect: (id: RouteId) => void;
+  /** A mouse resting on a card previews its route on the map; null when it leaves. */
+  onPreview: (id: RouteId | null) => void;
   onDetails: (id: RouteId) => void;
+  /** Opens the route's details and starts navigation at once. */
+  onStart: (id: RouteId) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
   /** `index` counts the stop rows, the destination being the last. */
@@ -603,11 +622,12 @@ export function RouteChoicePanel({
 }) {
   const stops = stopRows(endpoints);
   const placeNames = [endpoints.origin.name, ...stops.map((e) => e.name)];
-  const limit = presetLimitPct(preset);
+  const summary = summarizeOptions(options);
   const routes = state.status === "ready" ? state.routes : [];
   return (
     <div>
-      <div className="flex items-start justify-between px-4 pt-[25px] pb-2.5">
+      {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
+      <div className="flex items-start justify-between px-4 pt-[25px] pb-2.5 max-md:hidden">
         {/* shortcut: the menu has no design beyond the icon, so it does nothing yet. */}
         <button type="button" aria-label="Menu" aria-disabled="true" className={`block ${focus}`}>
           {img("/figma/r-menu.svg", 24)}
@@ -622,21 +642,26 @@ export function RouteChoicePanel({
         </button>
       </div>
       <h2 className="sr-only">Directions</h2>
-      <Fields
-        origin={endpoints.origin}
-        stops={stops}
-        canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
-        onStartChange={onStartChange}
-        onStopChange={onStopChange}
-        onAddStop={onAddStop}
-        onRemoveStop={onRemoveStop}
-        onReorderStop={onReorderStop}
-        onSwap={onSwap}
-      />
+      {/* Phone (Figma M6): with the options open the sheet starts at "Route options"; the fields come back on Close. */}
+      <div className={optionsOpen ? "max-md:hidden" : undefined}>
+        <Fields
+          origin={endpoints.origin}
+          stops={stops}
+          canSwap={endpoints.origin.name !== "" && !stops.some(isBlank)}
+          onStartChange={onStartChange}
+          onStopChange={onStopChange}
+          onAddStop={onAddStop}
+          onRemoveStop={onRemoveStop}
+          onReorderStop={onReorderStop}
+          onSwap={onSwap}
+        />
+      </div>
 
-      <div className="flex flex-col gap-4 border-b-8 border-[#f5f5f5] px-4 pt-4 pb-4">
+      <div
+        className={`flex flex-col gap-4 ${optionsOpen ? "border-b border-line px-[25px] pt-2.5 pb-[25px]" : "border-b-8 border-bg p-4"}`}
+      >
         <div className="flex items-start justify-between">
-          <h3 className="min-w-px flex-1 text-base leading-6 font-semibold text-[#101828]">
+          <h3 className="min-w-px flex-1 text-base leading-[normal] font-medium tracking-[-0.45px] text-text">
             Route options
           </h3>
           <button
@@ -649,19 +674,28 @@ export function RouteChoicePanel({
           </button>
         </div>
         {optionsOpen ? (
-          <OptionsBlock limitPct={limit} />
+          <OptionsBlock options={options} onChange={onOptionsChange} />
         ) : (
-          <div className="flex flex-col gap-2.5 rounded bg-[#f5f5f5] p-4 text-sm leading-5 text-[#655f5f]">
-            <p className={trim}>Up to {limit}% uphill</p>
-            <p className={trim}>Up to {limit}% downhill</p>
-            <p className={trim}>Sidewalks only</p>
-            <p className={trim}>No stairs</p>
+          <div className="flex flex-col gap-2 rounded bg-surface-neutral px-4 py-3 max-md:gap-1.5 max-md:py-2.5">
+            <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+              {summary.slopes}
+            </p>
+            <ul aria-label="Selected options" className="flex flex-wrap gap-1.5">
+              {summary.chips.map((chip) => (
+                <li
+                  key={chip}
+                  className="rounded-full bg-surface px-2.5 py-0.5 text-[13px] leading-5 font-medium tracking-[-0.08px] text-text"
+                >
+                  {chip}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
       </div>
 
       {state.status !== "ready" && (
-        <RouteMessage state={state} limitPct={limit} placeNames={placeNames} />
+        <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
       )}
       <ul aria-label="Routes">
         {routes.map(({ id, result }) => {
@@ -670,64 +704,84 @@ export function RouteChoicePanel({
           const via = viaName(result);
           const legCount = result.legs?.length ?? 0;
           return (
-            <li key={id} className="border-b border-[#e3e3e3]">
-              {/* The whole card opens the route's details through one button laid over it; the content
-                  above lets clicks through, except the "Show legs" button, which has its own. */}
+            <li key={id} className="border-b border-line">
+              {/* The whole card shows its route on the map through one button laid over it (a mouse resting
+                  on the card previews it); the content above lets clicks through, except the buttons
+                  that have their own job: "Start navigation", "Details" and "Show legs". */}
               <div
-                className={`relative border-l-[6px] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb] ${selected ? "border-[#206ade]" : "border-white"}`}
+                onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
+                onPointerLeave={() => onPreview(null)}
+                className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
               >
                 <button
                   type="button"
                   aria-current={selected ? "true" : undefined}
-                  aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
-                  onClick={() => onDetails(id)}
+                  aria-label={`Show ${via} on the map, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                  onClick={() => onSelect(id)}
                   className={`absolute inset-0 cursor-pointer ${focus}`}
                 />
-                <div className="pointer-events-none relative flex flex-col gap-2.5">
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="min-w-px flex-1 text-base leading-6 font-semibold text-[#222]">
-                      {via}
-                    </p>
-                    <div className="flex shrink-0 flex-col items-end text-sm leading-6">
-                      <p
-                        className="flex items-center gap-1 font-semibold text-[#222]"
-                        aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src="/figma/wheelchair.png"
-                          alt=""
-                          className="h-[19.089px] w-[15.365px] object-cover"
-                        />
-                        {rangeLabel(result.summary.durationSec)}
-                      </p>
-                      <p className="font-medium text-[#655f5f]">
-                        {Math.round(result.summary.distanceM)} m
-                      </p>
+                <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+                  {/* Decorative: the overlay button above is the real control. */}
+                  {img(selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg", 24)}
+                  <div className="flex min-w-px flex-1 flex-col gap-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-px flex-col gap-4">
+                        <div className="flex flex-col gap-1.5">
+                          <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+                            {via}
+                          </p>
+                          <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                            Steepness {averageSteepnessPct(result).toFixed(1)}% ·{" "}
+                            {sidewalkLabel(result)}
+                          </p>
+                        </div>
+                        {stairs ? (
+                          <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
+                            {img("/figma/chip-alert.svg", 14)}
+                            {stairs} possible stair{stairs > 1 ? "s" : ""}
+                          </span>
+                        ) : (
+                          <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
+                            {img("/figma/chip-check.svg", 14)}
+                            No stairs
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end justify-center gap-1">
+                        <p
+                          className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
+                          aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
+                        >
+                          {img("/figma/wheelchair.svg", 20)}
+                          {rangeLabel(result.summary.durationSec)}
+                        </p>
+                        <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
+                          {Math.round(result.summary.distanceM)} m
+                        </p>
+                      </div>
                     </div>
+                    <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
+                    {selected && (
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          aria-label={`Open details for ${via}`}
+                          onClick={() => onDetails(id)}
+                          className={`pointer-events-auto ${link}`}
+                        >
+                          Details
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Start navigation via ${via}`}
+                          onClick={() => onStart(id)}
+                          className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13px] leading-5 font-semibold text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed ${focus}`}
+                        >
+                          <NavigationIcon size={16} aria-hidden /> Start navigation
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
-                    <li>Steepness {averageSteepnessPct(result).toFixed(1)}%</li>
-                    <li>{sidewalkLabel(result)}</li>
-                    <li className={stairs ? "text-[#757575]" : "font-bold"}>
-                      {stairs ? (
-                        <>
-                          <span className="font-bold">{stairs} </span>possible stair
-                          {stairs > 1 ? "s" : ""}
-                        </>
-                      ) : (
-                        "No stairs"
-                      )}
-                    </li>
-                  </ul>
-                  <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
-                  {/* Looks like a link; the overlay button is what opens the details. */}
-                  <span
-                    aria-hidden
-                    className="self-start text-sm leading-6 font-bold text-[#206ade]"
-                  >
-                    Details
-                  </span>
                 </div>
               </div>
             </li>

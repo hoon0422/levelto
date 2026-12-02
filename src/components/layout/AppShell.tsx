@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LocateFixed } from "lucide-react";
 import { SheetHandle, type SheetMode } from "@/components/layout/SheetHandle";
 import { PlaceDetailsPanel } from "@/components/places/PlaceDetailsPanel";
@@ -45,7 +45,8 @@ import {
   withStops,
   type RouteEndpoint,
 } from "@/lib/routing-client/endpoints";
-import { presetLimitPct } from "@/lib/routing-client/presetOptions";
+import { overallLimitPct } from "@/lib/routing/route-options";
+import { useRouteOptions } from "@/components/routing/useRouteOptions";
 import { stepRows } from "@/lib/routing-client/routeView";
 import { useNearbyWalks } from "@/hooks/useWalkRouting";
 import type { LatLng, MobilityPresetId } from "@/lib/routing/types";
@@ -84,6 +85,7 @@ export function AppShell() {
   // Nearby search and its list follow the position once it has moved more than ~200 m (API quota).
   const searchOrigin: LatLng = useSettledOrigin(origin) ?? origin;
   const preset: MobilityPresetId = "manual"; // Wheelchair only for now
+  const [routeOptions, setRouteOptions] = useRouteOptions();
   const [category, setCategory] = useState<PlaceCategory | null>(null);
   const [searching, setSearching] = useState(false);
   const [sheet, setSheet] = useState<{ view: string; mode: SheetMode }>({ view: "", mode: "half" });
@@ -130,6 +132,7 @@ export function AppShell() {
     start?.location ?? origin,
     rows,
     preset,
+    routeOptions,
   );
   const walk: WalkRoutesState = !start
     ? { status: "no_start" }
@@ -143,7 +146,7 @@ export function AppShell() {
   const current = directions
     ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
     : undefined;
-  const limitPct = presetLimitPct(preset);
+  const limitPct = overallLimitPct(routeOptions);
   // Live navigation runs on the Details screen only. After a reroute it follows its own, newer route.
   const nav = useNavigation(
     current?.result ?? null,
@@ -152,6 +155,18 @@ export function AppShell() {
     Boolean(directions?.detail),
   );
   const navigating = nav.status !== "idle";
+  // "Start navigation" on a route card: open that route's Details screen, then start once it is there.
+  const startOnDetail = useRef(false);
+  const startNav = nav.start;
+  useEffect(() => {
+    if (!startOnDetail.current || !directions?.detail || !current) return;
+    startOnDetail.current = false;
+    startNav();
+  }, [directions?.detail, current, startNav]);
+  // Route under the mouse in the list; the map shows it as the chosen one until the pointer leaves.
+  const [previewId, setPreviewId] = useState<RouteId | null>(null);
+  const shownId =
+    !directions?.detail && readyRoutes.some((r) => r.id === previewId) ? previewId : current?.id;
   const tripRoute = nav.trip?.route ?? current?.result;
   const tripEndpoints = nav.trip?.endpoints ?? endpoints;
   const stepList = current ? stepRows(current.result) : [];
@@ -227,9 +242,20 @@ export function AppShell() {
           </button>
         </>
       )}
+      {directions && !directions.detail && (
+        <button
+          type="button"
+          aria-label="Close directions"
+          onClick={() => setDirections(null)}
+          className="fixed top-3 left-4 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full bg-surface shadow-[0_2px_8px_rgba(15,23,41,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus md:hidden"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/figma/arrow-left.svg" alt="" width={22} height={22} />
+        </button>
+      )}
       {/* Phone: a bottom sheet with rounded top corners that the handle collapses. Desktop: the 400px side panel. */}
       <div
-        className={`relative z-20 flex min-h-0 flex-col bg-white motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
+        className={`relative z-20 flex min-h-0 flex-col ${view === "home" ? "bg-bg" : "bg-white"} motion-reduce:transition-none max-md:overflow-hidden max-md:transition-[max-height] max-md:duration-200 ${sheetHeight} max-md:rounded-t-[20px] max-md:shadow-[0_-2px_16px_rgba(15,23,41,0.12)] md:w-[400px] md:flex-none`}
       >
         <SheetHandle
           mode={sheetMode}
@@ -240,7 +266,7 @@ export function AppShell() {
         <section
           id="results-panel"
           aria-label="Results"
-          className={`panel-scroll min-h-0 flex-1 overflow-y-auto bg-white ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
+          className={`panel-scroll min-h-0 flex-1 overflow-y-auto ${view === "home" ? "bg-bg" : "bg-white"} ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
           {directions ? (
             directions.detail && current ? (
@@ -263,8 +289,20 @@ export function AppShell() {
                 state={walk}
                 selectedId={current?.id ?? null}
                 preset={preset}
+                options={routeOptions}
+                onOptionsChange={setRouteOptions}
                 optionsOpen={directions.optionsOpen}
-                onDetails={(routeId) => patchDirections({ routeId, detail: true, step: null })}
+                onSelect={(routeId) => patchDirections({ routeId })}
+                onPreview={setPreviewId}
+                onDetails={(routeId) => {
+                  setPreviewId(null);
+                  patchDirections({ routeId, detail: true, step: null });
+                }}
+                onStart={(routeId) => {
+                  setPreviewId(null);
+                  startOnDetail.current = true;
+                  patchDirections({ routeId, detail: true, step: null });
+                }}
                 onToggleOptions={() => patchDirections({ optionsOpen: !directions.optionsOpen })}
                 onStartChange={setStart}
                 onStopChange={(i, e) => setStops(rows.map((r, j) => (j === i ? e : r)))}
@@ -363,7 +401,7 @@ export function AppShell() {
           {directions && current && (
             <RouteMapLayer
               routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : readyRoutes}
-              selectedId={current.id}
+              selectedId={shownId ?? current.id}
               mode={directions.detail ? (activeRow ? "step" : "detail") : "choice"}
               activeStep={
                 activeRow && directions.step !== null

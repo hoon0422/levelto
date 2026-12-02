@@ -1,5 +1,5 @@
-<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="22" height="22" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
 <g id="arrow-left">
-<path id="Icon" d="M15.8333 10H4.16667M10 4.16667L4.16667 10L10 15.8333" stroke-width="1.66667" stroke-linecap="round" stroke-linejoin="round" stroke="#667085"/>
+<path id="Icon" d="M17.4167 11H4.58333M11 4.58333L4.58333 11L11 17.4167" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#20202B"/>
 </g>
 </svg>

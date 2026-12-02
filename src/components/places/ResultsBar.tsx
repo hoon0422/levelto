@@ -9,7 +9,7 @@ const SINGULAR = {
   washroom: "Washroom",
 };
 
-/** Search field at the top of the results panel (Figma 1:3837): back, query, search and clear. */
+/** Search field at the top of the results panel (Figma A3, M3): back, query, search and clear. */
 export function ResultsBar({
   category,
   onBack,
@@ -20,11 +20,11 @@ export function ResultsBar({
   onOpenSearch: () => void;
 }) {
   const btn =
-    "block size-5 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]";
+    "block size-5 shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
   return (
-    // Phone (Figma PM3): a pill floating over the map that stays when the sheet is collapsed.
-    <div className="p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-3 max-md:z-20 max-md:p-0">
-      <div className="flex items-center justify-between rounded-lg border border-[#d0d5dd] bg-white px-[13px] py-[9px] shadow-[0_1px_2px_0_rgba(16,24,40,0.05)] max-md:h-12 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-[0_2px_12px_0_rgba(15,23,41,0.14)]">
+    // Phone (Figma M3): a pill floating over the map that stays when the sheet is collapsed.
+    <div className="p-2.5 max-md:visible max-md:fixed max-md:inset-x-4 max-md:top-[max(12px,env(safe-area-inset-top))] max-md:z-20 max-md:p-0">
+      <div className="flex items-center justify-between rounded-lg border border-line-control bg-surface px-3.5 py-2.5 max-md:h-12 max-md:rounded-3xl max-md:border-0 max-md:px-4 max-md:py-0 max-md:shadow-floating">
         <div className="flex min-w-0 items-center gap-2.5">
           <button type="button" aria-label="Back to home" onClick={onBack} className={btn}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -39,7 +39,7 @@ export function ResultsBar({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="text-left text-base leading-6 text-[#222] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] max-md:font-medium max-md:text-[#101828]"
+            className="text-left text-base leading-6 font-medium text-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus max-md:leading-[normal] max-md:tracking-[-0.43px]"
           >
             {SINGULAR[category]} near me
           </button>

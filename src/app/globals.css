@@ -24,6 +24,87 @@
   }
 }
 
+/* LevelTO design system tokens (Figma "Design System", section 7). Use as bg-brand, text-text-secondary, rounded-lg2, ... */
+:root {
+  --brand: #5654c4;
+  --brand-hover: #4946ad;
+  --brand-pressed: #353468;
+  --brand-focus: #7166d4;
+  --surface-selected: #f1f0f9;
+  --text: #20202b;
+  --text-secondary: #595968;
+  --text-placeholder: #686875;
+  --text-on-brand: #ffffff;
+  --bg: #f5f5f8;
+  --surface: #ffffff;
+  --surface-neutral: #f0eff5;
+  --surface-track: #ececf2;
+  --border-ds: #dadae4;
+  --border-control: #777785;
+  --status-yes: #1f6f82;
+  --status-yes-bg: #dfeef1;
+  --status-no: #b63c32;
+  --status-no-bg: #fae4e2;
+  --status-caution: #80520c;
+  --status-caution-bg: #f0eae2;
+  --cat-cafe: #c9782a;
+  --cat-restaurant: #db493b;
+  --cat-pharmacy: #199e6b;
+  --cat-washroom: #3476f6;
+  --cat-library: #895ad4;
+  --cat-transit: #288ca3;
+  --slope-flat: #5654c4;
+  --slope-gentle: #ffb700;
+  --slope-steep: #ff8a2a;
+  --slope-very-steep: #db493b;
+  --route-blocked: #db493b;
+  --route-other: #dbd8fa;
+  --rating: #f2be38;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-sheet: 20px;
+  --radius-full: 999px;
+  --shadow-sheet: 0 -2px 16px rgba(15, 23, 41, 0.12);
+  --shadow-floating: 0 2px 12px rgba(15, 23, 41, 0.14);
+  --shadow-panel: 0 8px 8px -4px rgba(16, 24, 40, 0.03), 0 20px 24px -4px rgba(16, 24, 40, 0.08);
+}
+
+@theme inline {
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-pressed: var(--brand-pressed);
+  --color-brand-focus: var(--brand-focus);
+  --color-surface-selected: var(--surface-selected);
+  --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-placeholder: var(--text-placeholder);
+  --color-text-on-brand: var(--text-on-brand);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-neutral: var(--surface-neutral);
+  --color-surface-track: var(--surface-track);
+  --color-line: var(--border-ds);
+  --color-line-control: var(--border-control);
+  --color-status-yes: var(--status-yes);
+  --color-status-yes-bg: var(--status-yes-bg);
+  --color-status-no: var(--status-no);
+  --color-status-no-bg: var(--status-no-bg);
+  --color-status-caution: var(--status-caution);
+  --color-status-caution-bg: var(--status-caution-bg);
+  --color-cat-cafe: var(--cat-cafe);
+  --color-cat-restaurant: var(--cat-restaurant);
+  --color-cat-pharmacy: var(--cat-pharmacy);
+  --color-cat-washroom: var(--cat-washroom);
+  --color-cat-library: var(--cat-library);
+  --color-cat-transit: var(--cat-transit);
+  --color-rating: var(--rating);
+  --shadow-sheet: var(--shadow-sheet);
+  --shadow-floating: var(--shadow-floating);
+  --shadow-panel: var(--shadow-panel);
+}
+
 /* Tailwind v4 preflight resets buttons to the default arrow; clickable things show a hand. */
 button:not(:disabled),
 [role="button"]:not([aria-disabled="true"]),

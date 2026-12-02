@@ -37,6 +37,10 @@ Target event: **Toronto Open Data Awards 2026** (submission deadline: **2026-12-
 4. **WCAG 2.1 AA Compliance**:
    - Full keyboard navigation, skip links, semantic landmarks, ARIA labels, `>= 4.5:1` contrast, and colorblind-safe slope encodings (combine line dash patterns + glyphs + numeric `%` labels, never color alone).
 
+## Design
+
+- UI follows the Figma design system. Tokens, type scale, component specs and screen status are in `DESIGN.md`; read it before changing UI and use the tokens, not hex values.
+
 ## Reference Prototype
 
 - The validated hybrid routing logic prototype (`hybrid-routing-prototype.html`) is archived on the throwaway git branch `prototype/hybrid-routing` (intentionally kept out of `main`).
