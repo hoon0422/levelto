@@ -8,7 +8,7 @@ import {
   type RoutePreference,
 } from "@/lib/routing/route-options";
 import { DEFAULT_GRADE_LIMIT_PCT } from "@/lib/routing/presets";
-import { GripVertical, Navigation as NavigationIcon, X } from "lucide-react";
+import { GripVertical, Info, Navigation as NavigationIcon, X } from "lucide-react";
 import {
   isBlank,
   MAX_STOPS,
@@ -540,6 +540,8 @@ function OptionsBlock({
   options: RouteOptions;
   onChange: (o: RouteOptions) => void;
 }) {
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
   const { prefer } = options;
   const up = options.maxUpPct;
   const down = options.maxDownPct;
@@ -562,18 +564,28 @@ function OptionsBlock({
             Avoid
           </legend>
           <Checkbox label="Stairs" checked={avoid.stairs} onChange={() => toggle("stairs")} />
-          <Checkbox
-            label="Road work zones"
-            checked={avoid.roadWork}
-            onChange={() => toggle("roadWork")}
-          />
+          <div className="flex items-start gap-1">
+            <Checkbox
+              label="Road work zones"
+              checked={avoid.roadWork}
+              onChange={() => toggle("roadWork")}
+            />
+            <button
+              type="button"
+              aria-label="About road work avoidance"
+              aria-expanded={infoOpen}
+              aria-controls={infoId}
+              onClick={() => setInfoOpen(!infoOpen)}
+              className={`-my-0.5 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-text-secondary ${focus}`}
+            >
+              <Info aria-hidden className="size-4" />
+            </button>
+          </div>
+          <p id={infoId} hidden={!infoOpen} className="-mt-2 text-xs leading-4 text-text-secondary">
+            Detours around City-reported work that mentions sidewalks. It may not list every
+            closure. Source: City of Toronto Open Data.
+          </p>
           <Checkbox label="Raised curbs" checked={false} onChange={() => {}} comingSoon />
-          {options.avoidRoadWork && (
-            <p className="text-xs leading-4 text-text-secondary">
-              Detours around City-reported work that mentions sidewalks. It may not list every
-              closure. Source: City of Toronto Open Data.
-            </p>
-          )}
         </fieldset>
         <fieldset className="flex min-w-px flex-1 flex-col gap-4">
           <legend className="mb-4 text-sm leading-5 font-semibold tracking-[-0.08px] text-text">
