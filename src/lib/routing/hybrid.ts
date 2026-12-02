@@ -174,6 +174,10 @@ function compareHybridCandidates(a: HybridRouteCandidate, b: HybridRouteCandidat
     ACCESSIBILITY_RANK[a.accessibilityStatus] - ACCESSIBILITY_RANK[b.accessibilityStatus];
   if (tierDiff !== 0) return tierDiff;
 
+  const aHasElevatorOutage = a.summary.elevatorOutageCount > 0 ? 1 : 0;
+  const bHasElevatorOutage = b.summary.elevatorOutageCount > 0 ? 1 : 0;
+  if (aHasElevatorOutage !== bHasElevatorOutage) return aHasElevatorOutage - bHasElevatorOutage;
+
   const aHasStairs = a.summary.stairWarningCount > 0 ? 1 : 0;
   const bHasStairs = b.summary.stairWarningCount > 0 ? 1 : 0;
   if (aHasStairs !== bHasStairs) return aHasStairs - bHasStairs;
@@ -199,6 +203,8 @@ function analyzeCandidateLegs(
   let stairWarningCount = 0;
   let unverifiedWalkLegCount = 0;
   let blockedWalkLegCount = 0;
+  let notAccessibleTransitLegCount = 0;
+  let elevatorOutageCount = 0;
   let hasPartialFallback = false;
 
   for (const leg of legs) {
@@ -206,6 +212,11 @@ function analyzeCandidateLegs(
       transitLegCount += 1;
       transitDistanceM += leg.distanceM;
       transitDurationSec += leg.durationSec;
+      if (leg.accessibility === "not_accessible") {
+        notAccessibleTransitLegCount += 1;
+      } else if (leg.accessibility === "elevator_outage") {
+        elevatorOutageCount += 1;
+      }
       continue;
     }
 
@@ -241,7 +252,11 @@ function analyzeCandidateLegs(
   }
 
   const accessibilityStatus: HybridAccessibilityStatus =
-    blockedWalkLegCount > 0 ? "blocked" : hasPartialFallback ? "partial" : "accessible";
+    blockedWalkLegCount > 0 || notAccessibleTransitLegCount > 0
+      ? "blocked"
+      : hasPartialFallback || elevatorOutageCount > 0
+        ? "partial"
+        : "accessible";
 
   return {
     accessibilityStatus,
@@ -260,6 +275,8 @@ function analyzeCandidateLegs(
       transferCount: Math.max(0, transitLegCount - 1),
       unverifiedWalkLegCount,
       blockedWalkLegCount,
+      notAccessibleTransitLegCount,
+      elevatorOutageCount,
     },
   };
 }
