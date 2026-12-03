@@ -589,6 +589,7 @@ describe("planRoute — multi-leg transfers, summary aggregation, and walk optio
         unverifiedWalkLegCount: 0,
         blockedWalkLegCount: 0,
         notAccessibleTransitLegCount: 0,
+        notAccessibleStationCount: 0,
         elevatorOutageCount: 0,
       });
     }
@@ -1272,6 +1273,7 @@ describe("planRoute — Ticket 03 Walk Leg edge policies", () => {
         unverifiedWalkLegCount: 1,
         blockedWalkLegCount: 1,
         notAccessibleTransitLegCount: 0,
+        notAccessibleStationCount: 0,
         elevatorOutageCount: 0,
       });
 
@@ -3314,6 +3316,136 @@ describe("planRoute — TTC transit accessibility contract, status classificatio
         { totalDurationSec: 500, walkDistanceM: 100, elevatorOutageCount: 1 },
         { totalDurationSec: 500, walkDistanceM: 200, elevatorOutageCount: 1 },
       ]);
+    }
+  });
+
+  it("counts distinct inaccessible stations in summary.notAccessibleStationCount across stops and shared transfer legs while preserving legacy leg fallback", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        d: { lat: 43.665, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e1",
+          u: "o",
+          v: "d",
+          len: 1550,
+          name: "Yonge St",
+          pts: [
+            [43.651, -79.395],
+            [43.665, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    // Candidate A: single leg with BOTH departure and arrival stops not_accessible -> 2 stations
+    const bothStopsInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY" },
+          departureStop: {
+            name: "College Station",
+            location: origin,
+            accessibility: "not_accessible",
+          },
+          arrivalStop: {
+            name: "Museum Station",
+            location: destination,
+            accessibility: "not_accessible",
+          },
+          durationSec: 300,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 300,
+    };
+
+    // Candidate B: two legs sharing the same inaccessible transfer station -> 1 distinct station
+    const sharedTransferInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY" },
+          departureStop: {
+            name: "Queen Station",
+            location: origin,
+            accessibility: "accessible",
+          },
+          arrivalStop: {
+            name: "College Station",
+            location: { lat: 43.658, lng: -79.395 },
+            accessibility: "not_accessible",
+          },
+          durationSec: 200,
+          accessibility: "not_accessible",
+        }),
+        makeTransitLeg({
+          line: { name: "506 Carlton", shortName: "506", vehicleType: "TRAM" },
+          departureStop: {
+            name: "  college station ",
+            location: { lat: 43.658, lng: -79.395 },
+            accessibility: "not_accessible",
+          },
+          arrivalStop: {
+            name: "Bay St",
+            location: destination,
+            accessibility: "accessible",
+          },
+          durationSec: 200,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 400,
+    };
+
+    // Candidate C: legacy fixture without per-stop accessibility -> falls back to 1 per inaccessible leg
+    const legacyInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 2", shortName: "2", vehicleType: "SUBWAY" },
+          departureStop: { name: "Legacy Stop A", location: origin },
+          arrivalStop: { name: "Legacy Stop B", location: destination },
+          durationSec: 500,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 500,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [bothStopsInaccessible, sharedTransferInaccessible, legacyInaccessible],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(3);
+      expect(result.candidates[0]!.summary.notAccessibleStationCount).toBe(2);
+      expect(result.candidates[0]!.summary.notAccessibleTransitLegCount).toBe(1);
+      expect(result.candidates[1]!.summary.notAccessibleStationCount).toBe(1);
+      expect(result.candidates[1]!.summary.notAccessibleTransitLegCount).toBe(2);
+      expect(result.candidates[2]!.summary.notAccessibleStationCount).toBe(1);
+      expect(result.candidates[2]!.summary.notAccessibleTransitLegCount).toBe(1);
     }
   });
 });

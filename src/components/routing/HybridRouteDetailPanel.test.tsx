@@ -270,8 +270,63 @@ describe("HybridRouteDetailPanel", () => {
 
     expect(html).toContain("Walking slope not verified along this route");
     expect(html).toContain("outside RollTO slope coverage");
-    expect(html).toContain("Not wheelchair accessible");
+    expect(html).toContain("Wheelchair inaccessible");
     expect(html).toContain("Walk blocked — gentlest slope is 11.2% (exceeds your 8.33% limit)");
     expect(html).not.toContain("Show stops");
+  });
+
+  it("displays distinct inaccessible station count in banner alongside per-stop warnings", () => {
+    const base = makeCandidate("1");
+    const transitLeg = base.legs[1]! as Extract<
+      HybridRouteCandidate["legs"][number],
+      { type: "transit" }
+    >;
+    const candidate = makeCandidate("1", {
+      accessibilityStatus: "blocked",
+      legs: [
+        base.legs[0]!,
+        {
+          ...transitLeg,
+          accessibility: "not_accessible",
+          departureStop: {
+            ...transitLeg.departureStop,
+            name: "College Station",
+            accessibility: "not_accessible",
+          },
+          arrivalStop: {
+            ...transitLeg.arrivalStop,
+            name: "Museum Station",
+            accessibility: "not_accessible",
+          },
+        },
+      ],
+      summary: {
+        ...base.summary,
+        notAccessibleTransitLegCount: 1,
+        notAccessibleStationCount: 2,
+      },
+    });
+
+    const html = renderToStaticMarkup(
+      <HybridRouteDetailPanel
+        endpoints={endpoints}
+        candidate={candidate}
+        limitPct={8.33}
+        expandedWalkLegs={[]}
+        expandedTransitLegs={[1]}
+        activeHybridStep={null}
+        onBack={vi.fn()}
+        onToggleWalkLeg={vi.fn()}
+        onToggleTransitStops={vi.fn()}
+        onSelectStep={vi.fn()}
+        nav={null}
+        navigation={idle}
+      />,
+    );
+
+    expect(html).toContain("Route blocked:");
+    expect(html).toContain("2 inaccessible stations");
+    expect(html).not.toContain("Accessible entrance: University NW Elevator");
+    expect(html.match(/Wheelchair inaccessible — station lacks step-free access/g)).toHaveLength(2);
   });
 });

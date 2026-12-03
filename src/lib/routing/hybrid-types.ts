@@ -35,6 +35,8 @@ export interface TransitStopInfo {
   timeIso?: string;
   timeText?: string;
   entrances?: TransitStationEntrance[];
+  accessibility?: TransitLegAccessibility;
+  elevatorAlerts?: TransitElevatorAlert[];
 }
 
 export interface TransitLineInfo {
@@ -162,6 +164,7 @@ export interface HybridRouteSummary {
   unverifiedWalkLegCount: number;
   blockedWalkLegCount: number;
   notAccessibleTransitLegCount: number;
+  notAccessibleStationCount?: number;
   elevatorOutageCount: number;
 }
 

@@ -520,6 +520,7 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
         unverifiedWalkLegCount: 0,
         blockedWalkLegCount: 0,
         notAccessibleTransitLegCount: 0,
+        notAccessibleStationCount: 0,
         elevatorOutageCount: 0,
       });
     }

@@ -203,16 +203,32 @@ function analyzeCandidateLegs(
   let unverifiedWalkLegCount = 0;
   let blockedWalkLegCount = 0;
   let notAccessibleTransitLegCount = 0;
+  const inaccessibleStationKeys = new Set<string>();
   let elevatorOutageCount = 0;
   let hasPartialFallback = false;
 
-  for (const leg of legs) {
+  for (let legIndex = 0; legIndex < legs.length; legIndex++) {
+    const leg = legs[legIndex]!;
     if (leg.type === "transit") {
       transitLegCount += 1;
       transitDistanceM += leg.distanceM;
       transitDurationSec += leg.durationSec;
+      let hasPerStopNotAccessible = false;
+      if (leg.departureStop.accessibility === "not_accessible") {
+        const key = leg.departureStop.name.trim().toLowerCase() || `leg:${legIndex}:dep`;
+        inaccessibleStationKeys.add(key);
+        hasPerStopNotAccessible = true;
+      }
+      if (leg.arrivalStop.accessibility === "not_accessible") {
+        const key = leg.arrivalStop.name.trim().toLowerCase() || `leg:${legIndex}:arr`;
+        inaccessibleStationKeys.add(key);
+        hasPerStopNotAccessible = true;
+      }
       if (leg.accessibility === "not_accessible") {
         notAccessibleTransitLegCount += 1;
+        if (!hasPerStopNotAccessible) {
+          inaccessibleStationKeys.add(`leg:${legIndex}`);
+        }
       } else if (leg.accessibility === "elevator_outage") {
         elevatorOutageCount += 1;
       }
@@ -275,6 +291,7 @@ function analyzeCandidateLegs(
       unverifiedWalkLegCount,
       blockedWalkLegCount,
       notAccessibleTransitLegCount,
+      notAccessibleStationCount: inaccessibleStationKeys.size,
       elevatorOutageCount,
     },
   };

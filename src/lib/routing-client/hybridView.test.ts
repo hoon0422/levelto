@@ -371,5 +371,33 @@ describe("hybridView", () => {
       accessibilityLabel: "Blocked · slope limit and inaccessible station",
       stairCount: 0,
     });
+
+    const transitBlockedCard = hybridChoiceCardView(
+      makeCandidate({
+        accessibilityStatus: "blocked",
+        summary: {
+          ...single.summary,
+          blockedWalkLegCount: 0,
+          notAccessibleTransitLegCount: 0,
+          notAccessibleStationCount: 2,
+        },
+      }),
+    );
+    expect(transitBlockedCard.accessibilityLabel).toBe("Blocked · wheelchair inaccessible station");
+
+    const bothBlockedViaStationCount = hybridChoiceCardView(
+      makeCandidate({
+        accessibilityStatus: "blocked",
+        summary: {
+          ...single.summary,
+          blockedWalkLegCount: 1,
+          notAccessibleTransitLegCount: 0,
+          notAccessibleStationCount: 1,
+        },
+      }),
+    );
+    expect(bothBlockedViaStationCount.accessibilityLabel).toBe(
+      "Blocked · slope limit and inaccessible station",
+    );
   });
 });

@@ -118,4 +118,40 @@ describe("HybridStatusBanner", () => {
     expect(blockedHtml).toContain("Route blocked:");
     expect(blockedHtml).toContain("2 inaccessible stations · 1 blocked walk leg");
   });
+
+  it("prefers summary.notAccessibleStationCount over notAccessibleTransitLegCount when present", () => {
+    const sharedTransfer = makeCandidate({
+      accessibilityStatus: "blocked",
+      summary: {
+        ...makeCandidate().summary,
+        notAccessibleTransitLegCount: 2,
+        notAccessibleStationCount: 1,
+      },
+    });
+    expect(hybridStatusBannerSummary(sharedTransfer)).toEqual({
+      status: "blocked",
+      title: "Route blocked",
+      detail: "1 inaccessible station",
+    });
+    expect(renderToStaticMarkup(<HybridStatusBanner candidate={sharedTransfer} />)).toContain(
+      "1 inaccessible station",
+    );
+
+    const bothStopsOnOneLeg = makeCandidate({
+      accessibilityStatus: "blocked",
+      summary: {
+        ...makeCandidate().summary,
+        notAccessibleTransitLegCount: 1,
+        notAccessibleStationCount: 2,
+      },
+    });
+    expect(hybridStatusBannerSummary(bothStopsOnOneLeg)).toEqual({
+      status: "blocked",
+      title: "Route blocked",
+      detail: "2 inaccessible stations",
+    });
+    expect(renderToStaticMarkup(<HybridStatusBanner candidate={bothStopsOnOneLeg} />)).toContain(
+      "2 inaccessible stations",
+    );
+  });
 });

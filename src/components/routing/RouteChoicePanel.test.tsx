@@ -161,7 +161,7 @@ describe("RouteChoicePanel", () => {
     expect(defaultHtml).toContain("Wheelchair accessible");
     expect(defaultHtml).toContain("Partial · 1 elevator outage");
     expect(defaultHtml).toContain("2 possible stairs");
-    expect(defaultHtml).toContain("Blocked · station not wheelchair accessible");
+    expect(defaultHtml).toContain("Blocked · wheelchair inaccessible station");
     expect(defaultHtml.match(/aria-current="true"/g)).toHaveLength(1);
     // One mode icon per card: subway and streetcar share the train, the bus has its own.
     expect(defaultHtml.match(/src="\/figma\/mode-train\.svg"/g)).toHaveLength(2);
