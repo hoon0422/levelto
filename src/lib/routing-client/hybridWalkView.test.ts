@@ -98,7 +98,7 @@ describe("hybridWalkView", () => {
       expect(out.isIndoorTransfer).toBe(false);
       expect(out.reason).toBe("OUT_OF_COVERAGE");
       expect(out.distanceLabel).toBe("1.3 km");
-      expect(out.headline).toBe("Unverified walk · 1.3 km — outside LevelTO slope coverage");
+      expect(out.headline).toBe("Unverified walk · 1.3 km — outside RollTO slope coverage");
 
       const gap = googleFallbackSummary(makeFallback("DISCONNECTED", 220));
       expect(gap.isIndoorTransfer).toBe(false);

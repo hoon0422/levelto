@@ -60,7 +60,7 @@ const FALLBACK_COPY: Record<
     detail: "Station concourse or transfer path; indoor step-free access is not verified.",
   },
   OUT_OF_COVERAGE: {
-    headline: (dist) => `Unverified walk · ${dist} — outside LevelTO slope coverage`,
+    headline: (dist) => `Unverified walk · ${dist} — outside RollTO slope coverage`,
     detail: "Pedestrian slope and curb-cut coverage are unavailable in this area.",
   },
   DISCONNECTED: {

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef } from "react";
-import { Check, Navigation as NavigationIcon, Square } from "lucide-react";
+import { Check } from "lucide-react";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import {
   legSummaries,
@@ -16,8 +16,8 @@ import {
 } from "@/lib/routing-client/routeView";
 import { presetBy } from "@/lib/routing-client/presetOptions";
 import type { MobilityPresetId, WalkStep } from "@/lib/routing/types";
-import { formatDistance } from "./format";
 import { ElevationChart } from "./ElevationChart";
+import { NavigationSection, NOTICE_TEXT } from "./NavigationSection";
 import { LegTitle } from "./RouteChoicePanel";
 import type { Navigation } from "./useNavigation";
 
@@ -66,18 +66,6 @@ function Row({
     <div className={className}>{children}</div>
   );
 }
-
-/** "about 12 min" for the time left; never below a minute. */
-const timeLeft = (sec: number) => `about ${Math.max(1, Math.round(sec / 60))} min`;
-
-const NOTICE_TEXT: Record<NonNullable<Navigation["notice"]>, string> = {
-  rerouting: "Rerouting",
-  reroute_failed: "Could not find a new route from here. Keeping your original route.",
-  reroute_no_coverage:
-    "You are outside the area this app has walking data for, so it cannot reroute. Keeping your original route.",
-};
-
-const navButton = `flex min-h-[50px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg px-4 text-base leading-5 font-semibold ${focus}`;
 
 /**
  * P7 and P8: one route, step by step. Picking a step highlights it (P8) and picking it again clears it.
@@ -216,72 +204,12 @@ export function RouteStepsPanel({
         </section>
       </div>
 
-      <section
-        aria-label="Navigation"
-        ref={navRef}
-        className={`flex flex-col gap-3 border-b border-line bg-surface px-[25px] py-3 ${nav ? "sticky top-0 z-10" : ""}`}
-      >
-        {nav ? (
-          <>
-            {arrived ? (
-              <p className="text-xl leading-7 font-semibold text-text">You have arrived</p>
-            ) : nav.status === "locating" ? (
-              <p className="text-sm leading-6 font-medium text-text-secondary">
-                Finding your location…
-              </p>
-            ) : (
-              progress && (
-                <p className="text-base leading-6 font-semibold text-text">
-                  {formatDistance(progress.remainingM)} left · {timeLeft(progress.remainingSec)}
-                </p>
-              )
-            )}
-            {nav.status === "active" && progress && !progress.joined && (
-              <p className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text">
-                You are {formatDistance(progress.offRouteM)} from this route. Head to{" "}
-                {endpoints.origin.name} to begin.
-              </p>
-            )}
-            {nav.notice && (
-              <p className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text">
-                {NOTICE_TEXT[nav.notice]}
-              </p>
-            )}
-            <button
-              type="button"
-              onClick={nav.stop}
-              className={`${navButton} border border-line bg-surface text-brand`}
-            >
-              {arrived ? (
-                "Done"
-              ) : (
-                <>
-                  <Square size={16} aria-hidden /> Stop navigation
-                </>
-              )}
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={navigation.start}
-            className={`${navButton} bg-brand text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed`}
-          >
-            <NavigationIcon size={18} aria-hidden /> Start navigation
-          </button>
-        )}
-        {navigation.error && (
-          <p
-            role="alert"
-            className="rounded-lg border border-line bg-bg p-3 text-sm leading-5 text-text"
-          >
-            {navigation.error}
-          </p>
-        )}
-        <p aria-live="polite" className="sr-only">
-          {spoken}
-        </p>
-      </section>
+      <NavigationSection
+        navigation={navigation}
+        originName={endpoints.origin.name}
+        spoken={spoken}
+        sectionRef={navRef}
+      />
 
       <div className="flex flex-col gap-4 px-[25px] pt-2.5 pb-4">
         <div className="flex flex-col leading-6">

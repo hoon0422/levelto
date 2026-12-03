@@ -6,7 +6,7 @@ import "./globals.css";
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
-  title: "LevelTO — Accessible Navigation for Toronto",
+  title: "RollTO — Accessible Navigation for Toronto",
   description:
     "Wheelchair and limited-mobility route planner combining Open Toronto data, terrain slope analysis, and TTC accessibility verification.",
 };

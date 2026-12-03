@@ -88,7 +88,7 @@ export function routeMessage(
         return {
           ...where,
           title: "Walking routes are not available here yet.",
-          detail: "LevelTO covers pedestrian sidewalks and paths across the City of Toronto.",
+          detail: "RollTO covers pedestrian sidewalks and paths across the City of Toronto.",
         };
       return {
         ...where,

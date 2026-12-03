@@ -8,10 +8,14 @@ import {
   hybridRangeLabel,
   hybridSteepestNote,
 } from "@/lib/routing-client/hybridView";
+import type { HybridNav } from "@/lib/routing-client/hybridNav";
 import type { ActiveHybridStep } from "./directionsState";
+import { NavigationSection, NOTICE_TEXT } from "./NavigationSection";
+import type { Navigation } from "./useNavigation";
 import { HybridStatusBanner } from "./HybridStatusBanner";
 import { HybridTransitLeg } from "./HybridTransitLeg";
 import { HybridWalkLeg } from "./HybridWalkLeg";
+import { formatDistance } from "./format";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
@@ -32,6 +36,8 @@ export function HybridRouteDetailPanel({
   onToggleWalkLeg,
   onToggleTransitStops,
   onSelectStep,
+  nav,
+  navigation,
 }: {
   endpoints: RouteEndpoints;
   candidate: HybridRouteCandidate;
@@ -43,11 +49,26 @@ export function HybridRouteDetailPanel({
   onToggleWalkLeg: (legIndex: number) => void;
   onToggleTransitStops: (legIndex: number) => void;
   onSelectStep: (step: ActiveHybridStep | null) => void;
+  /** The route made ready for following; null when part of it is blocked. */
+  nav: HybridNav | null;
+  navigation: Navigation;
 }) {
   const title = hybridHeaderTitle(candidate);
   const timeRange = hybridRangeLabel(candidate.summary);
   const distanceSubtitle = hybridDistanceSubtitle(candidate.summary);
   const steepest = hybridSteepestNote(candidate, limitPct);
+
+  const progress = navigation.status === "idle" ? null : navigation.progress;
+  const step = nav && progress ? nav.steps[progress.stepIndex] : undefined;
+  const stepEnd = nav && progress ? nav.line.stepEndsM[progress.stepIndex] : 0;
+  const spoken =
+    navigation.status === "arrived"
+      ? "You have arrived"
+      : navigation.notice
+        ? NOTICE_TEXT[navigation.notice]
+        : navigation.status === "active" && step && nav && progress
+          ? `Step ${progress.stepIndex + 1} of ${nav.steps.length}: ${step.instruction}`
+          : "";
 
   return (
     <div className="flex flex-col bg-surface">
@@ -107,6 +128,25 @@ export function HybridRouteDetailPanel({
       </div>
 
       <HybridStatusBanner candidate={candidate} />
+
+      {nav ? (
+        <NavigationSection
+          navigation={navigation}
+          originName={endpoints.origin.name}
+          spoken={spoken}
+        >
+          {navigation.status === "active" && step && progress && (
+            <p className="rounded-lg bg-surface-selected p-3 text-sm leading-5 font-semibold text-text">
+              Now: {step.instruction} · {formatDistance(Math.max(0, stepEnd - progress.alongM))} to
+              go
+            </p>
+          )}
+        </NavigationSection>
+      ) : (
+        <p className="border-b border-line px-4 py-3 text-sm leading-5 text-text-secondary">
+          Navigation is off for this route because part of it is blocked.
+        </p>
+      )}
 
       <div className="px-4 pt-3 pb-1">
         <p className="text-sm leading-5 font-semibold text-text">{endpoints.origin.name}</p>

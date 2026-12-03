@@ -68,11 +68,13 @@ export function useNavigation(
   preset: MobilityPresetId,
   enabled: boolean,
   options?: RouteOptions,
+  /** A line to follow instead of `route` (a transit trip). It has no trip and is never rerouted. */
+  fixedLine?: NavLine | null,
 ): Navigation {
   const [state, setState] = useState(IDLE);
-  const latest = useRef({ route, endpoints, preset, options });
+  const latest = useRef({ route, endpoints, preset, options, fixedLine });
   useEffect(() => {
-    latest.current = { route, endpoints, preset, options };
+    latest.current = { route, endpoints, preset, options, fixedLine };
   });
   const watch = useRef<number | null>(null);
   // Bumped on every start and stop, so answers that arrive late (a reroute) can tell they are stale.
@@ -80,7 +82,7 @@ export function useNavigation(
   const core = useRef<{
     line: NavLine;
     progress: NavProgress;
-    trip: NavigationTrip;
+    trip: NavigationTrip | null;
     lastAttempt: number | null;
     rerouting: boolean;
   } | null>(null);
@@ -109,7 +111,7 @@ export function useNavigation(
 
   const reroute = useCallback(async (from: LatLng, id: number) => {
     const c = core.current;
-    if (!c) return;
+    if (!c?.trip) return;
     c.rerouting = true;
     c.lastAttempt = Date.now();
     setState((s) => ({ ...s, notice: "rerouting" }));
@@ -166,16 +168,16 @@ export function useNavigation(
   }, []);
 
   const start = useCallback(() => {
-    const { route: r, endpoints: e } = latest.current;
-    if (!r) return;
+    const { route: r, endpoints: e, fixedLine: fixed } = latest.current;
+    if (!r && !fixed) return;
     if (!("geolocation" in navigator)) {
       setState({ ...IDLE, error: failureMessage("unsupported") });
       return;
     }
     clearWatch();
     const id = ++run.current;
-    const trip = { route: r, endpoints: e };
-    const line = buildNavLine(r);
+    const trip = fixed || !r ? null : { route: r, endpoints: e };
+    const line = fixed ?? buildNavLine(r!);
     core.current = {
       line,
       trip,
@@ -215,7 +217,7 @@ export function useNavigation(
           position: next.ignored ? s.position : { location, headingDeg: headingOf(coords) },
           notice: next.offStreak === 0 && s.notice !== "rerouting" ? null : s.notice,
         }));
-        if (!c.rerouting && shouldReroute(next, Date.now(), c.lastAttempt))
+        if (c.trip && !c.rerouting && shouldReroute(next, Date.now(), c.lastAttempt))
           void reroute(location, id);
       },
       (err) => {

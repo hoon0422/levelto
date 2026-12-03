@@ -90,7 +90,7 @@ Spec first, then where it lives in code.
 | Result card             | padding 25/10/16, gap 16, 1px divider                                                          | `PlaceList.tsx`                                       |
 | Suggestion list         | r10, 1px `line`, row h64 padding 12/14, first row `surface-selected`                           | `SearchPanel.tsx`                                     |
 | Info rows               | 20px icon, gap 20, body type, rows 24 high gap 4                                               | `PlaceDetailsPanel.tsx`                               |
-| Route cards             | selected: `surface-selected` + 6px brand bar, radio 24                                         | `RouteChoicePanel.tsx`                                |
+| Route cards             | selected: `surface-selected` + 6px brand bar; 24px mode icon left (wheelchair, train, bus)     | `RouteChoicePanel.tsx`                                |
 | Step list               | active row `surface-selected` + 4px brand bar                                                  | `RouteStepsPanel.tsx`                                 |
 | Place tooltip (desktop) | 317 wide, r8, padding 8/16/16/16                                                               | `PlaceTooltip.tsx`                                    |
 
@@ -116,6 +116,9 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 4. Google Places data is shown, never stored. Only place ids are saved (the heart, `localStorage` key `levelto:saved-places`).
 
 5. Route options without data (Raised curbs, Prefer underground) are greyed out with a "Coming soon" note. Road work uses City of Toronto restrictions that mention sidewalks; that limit and the source open in a small card from an info button beside the option (closed by its X, Escape or a press outside).
+6. The map has no pin key (removed on the product owner's request). Pins keep their shape cues and cards list the same facts as text.
+7. The RollTO logo (`Logo.tsx`) tops the desktop panel; on route choice it replaces the design's earlier menu icon. Phone has no logo.
+8. Tapping a route card opens its Details at once, so the cards have no "Details" link. Transit Details has "Start navigation" too (not in the design): it follows all legs on one line, never reroutes, and is off when part of the route is blocked.
 
 ## 7. Open items in the design (from Figma section 6)
 
@@ -141,7 +144,7 @@ These keep WCAG 2.1 AA (see `CLAUDE.md`). Do not remove them to match Figma pixe
 **Legacy styling still in the code** (old blue `#206ade`, `var(--primary)`, grey hex values). Migrate screen by screen, not all at once:
 
 - `RouteMapLayer.tsx` (6) · `AppShell.tsx` (5)
-- (`RouteLegend`, `RouteMessage`, `CategoryChips`, `ZoomControls`, `PinKey` now use tokens)
+- (`RouteLegend`, `RouteMessage`, `CategoryChips`, `ZoomControls` now use tokens)
 - `slopeStyle.ts`, `ElevationChart.tsx`, `LocateButton.tsx`, `SheetHandle.tsx`, `layout.tsx` (1 each)
 
 `slopeStyle.ts` is the biggest gap: it still has five tiers with its own colours (`#0f52ba`, `#15803d`, `#b45309`, `#b91c1c`, `#101828`) and no edge line or chevrons. The Slope system board uses `--slope-*` and the edge/chevron anatomy above.
