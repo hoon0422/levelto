@@ -1083,7 +1083,7 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
     }
   });
 
-  it("falls back to walk_only at <= 3,000 m and unavailable without tile fetches at > 3,000 m when quota is exhausted or Google returns 502", async () => {
+  it("falls back to walk_only at any distance (including > 3,000 m) when quota is exhausted or Google returns 502", async () => {
     const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
@@ -1138,11 +1138,15 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
       { origin, destination: beyond3km, preset: "manual" },
     );
     expect(quotaFetch).not.toHaveBeenCalled();
-    expect(over3kmTileSource.fetchTile).not.toHaveBeenCalled();
+    expect(over3kmTileSource.fetchTile).toHaveBeenCalled();
     expect(over3kmQuota).toEqual({
-      kind: "unavailable",
+      kind: "walk_only",
       reason: "TRANSIT_UNAVAILABLE",
       straightDistanceM: expect.any(Number),
+      walk: {
+        status: "OUT_OF_COVERAGE",
+        nearestNodeDistM: expect.any(Number),
+      },
       transitError: {
         code: "DAILY_LIMIT",
         message: "Transit routing is paused to stay within the free limit.",
@@ -1182,11 +1186,15 @@ describe("Seam 3 E2E — createGoogleTransitProvider + real routeWalk + planRout
       { tileSource: over3kmErrTiles.source, transitProvider: upstreamErrProvider },
       { origin, destination: beyond3km, preset: "manual" },
     );
-    expect(over3kmErrTiles.fetchTile).not.toHaveBeenCalled();
+    expect(over3kmErrTiles.fetchTile).toHaveBeenCalled();
     expect(over3kmUpstream).toEqual({
-      kind: "unavailable",
+      kind: "walk_only",
       reason: "TRANSIT_UNAVAILABLE",
       straightDistanceM: expect.any(Number),
+      walk: {
+        status: "OUT_OF_COVERAGE",
+        nearestNodeDistM: expect.any(Number),
+      },
       transitError: {
         code: "UPSTREAM_ERROR",
         message: "Google Routes returned 502.",

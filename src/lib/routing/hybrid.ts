@@ -19,7 +19,6 @@ import { routeWalk } from "./route-walk";
 import type { LatLng, TileSource } from "./types";
 
 export const HYBRID_THRESHOLD_M = 1000;
-export const WALK_FALLBACK_MAX_STRAIGHT_M = 3000;
 export const INDOOR_TRANSFER_MAX_STRAIGHT_M = 100;
 export const MAX_HYBRID_CANDIDATES = 3;
 
@@ -316,21 +315,12 @@ async function resolveTransitFallback(
   reason: "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE",
   transitError?: TransitProviderError,
 ): Promise<PlanRouteResult> {
-  if (straightDistanceM <= WALK_FALLBACK_MAX_STRAIGHT_M) {
-    const walk = await runRecommendedWalk(tileSource, req.origin, req.destination, req);
-    return {
-      kind: "walk_only",
-      reason,
-      straightDistanceM,
-      walk,
-      ...(transitError ? { transitError } : {}),
-    };
-  }
-
+  const walk = await runRecommendedWalk(tileSource, req.origin, req.destination, req);
   return {
-    kind: "unavailable",
+    kind: "walk_only",
     reason,
     straightDistanceM,
+    walk,
     ...(transitError ? { transitError } : {}),
   };
 }
