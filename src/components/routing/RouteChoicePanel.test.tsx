@@ -4,6 +4,7 @@ import type { HybridRouteCandidate } from "@/lib/routing";
 import { DEFAULT_ROUTE_OPTIONS } from "@/lib/routing/route-options";
 import type { RouteEndpoints } from "@/lib/routing-client/endpoints";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { testRoute } from "@/lib/routing-client/testRoutes";
 import { RouteChoicePanel } from "./RouteChoicePanel";
 
 const endpoints: RouteEndpoints = {
@@ -20,19 +21,45 @@ const endpoints: RouteEndpoints = {
   },
 };
 
-function makeCandidate(
-  shortName: string,
-  accessibilityStatus: HybridRouteCandidate["accessibilityStatus"],
-  transitDurationSec: number,
-): HybridRouteCandidate {
+function makeCandidate({
+  shortName,
+  lineName,
+  vehicleType = "SUBWAY",
+  accessibilityStatus,
+  transitDurationSec,
+  stairWarningCount = 0,
+  walkDistanceM = 450,
+  maxAbsGradePct = 4.2,
+}: {
+  shortName: string;
+  lineName: string;
+  vehicleType?: string;
+  accessibilityStatus: HybridRouteCandidate["accessibilityStatus"];
+  transitDurationSec: number;
+  stairWarningCount?: number;
+  walkDistanceM?: number;
+  maxAbsGradePct?: number | null;
+}): HybridRouteCandidate {
+  const walkRoute = testRoute("recommended");
   return {
     accessibilityStatus,
     legs: [
+      ...(walkDistanceM > 0
+        ? [
+            {
+              type: "walk" as const,
+              source: "levelto" as const,
+              origin: endpoints.origin.location,
+              destination: endpoints.destination.location,
+              route: walkRoute,
+            },
+          ]
+        : []),
       {
         type: "transit",
-        departureStop: { name: "Stop A", location: endpoints.origin.location },
-        arrivalStop: { name: "Stop B", location: endpoints.destination.location },
-        line: { name: `Line ${shortName}`, shortName, vehicleType: "SUBWAY" },
+        departureStop: { name: "Queen's Park Station", location: endpoints.origin.location },
+        arrivalStop: { name: "Museum Station", location: endpoints.destination.location },
+        line: { name: lineName, shortName, vehicleType },
         stopCount: 2,
         distanceM: 1200,
         durationSec: transitDurationSec,
@@ -44,17 +71,17 @@ function makeCandidate(
       },
     ],
     summary: {
-      totalDistanceM: 1200,
+      totalDistanceM: 1200 + walkDistanceM,
       totalDurationSec: transitDurationSec,
-      walkDistanceM: 0,
+      walkDistanceM,
       walkDurationSec: 0,
       transitDistanceM: 1200,
       transitDurationSec,
       waitDurationSec: 0,
-      maxAbsGradePct: null,
+      maxAbsGradePct,
       totalClimbM: 0,
       totalDescentM: 0,
-      stairWarningCount: 0,
+      stairWarningCount,
       transferCount: 0,
       unverifiedWalkLegCount: 0,
       blockedWalkLegCount: 0,
@@ -65,12 +92,37 @@ function makeCandidate(
 }
 
 describe("RouteChoicePanel", () => {
-  it("summarizes the selected hybrid candidate on the re-entry card and defaults to candidate 0", () => {
+  it("renders selectable hybrid route cards matching walk cards, descriptive names, status chips, and out-of-bounds fallback", () => {
     const trip: TripRoutesState = {
       status: "hybrid",
-      tripKey: "trip-reentry",
+      tripKey: "trip-choice",
       straightDistanceM: 1500,
-      candidates: [makeCandidate("1", "accessible", 600), makeCandidate("510", "partial", 1200)],
+      candidates: [
+        makeCandidate({
+          shortName: "1",
+          lineName: "Line 1 Yonge-University",
+          vehicleType: "SUBWAY",
+          accessibilityStatus: "accessible",
+          transitDurationSec: 600,
+        }),
+        makeCandidate({
+          shortName: "510",
+          lineName: "Spadina",
+          vehicleType: "TRAM",
+          accessibilityStatus: "partial",
+          transitDurationSec: 1200,
+          stairWarningCount: 2,
+        }),
+        makeCandidate({
+          shortName: "7",
+          lineName: "Bathurst",
+          vehicleType: "BUS",
+          accessibilityStatus: "blocked",
+          transitDurationSec: 900,
+          walkDistanceM: 0,
+          maxAbsGradePct: null,
+        }),
+      ],
     };
 
     const baseProps = {
@@ -85,6 +137,8 @@ describe("RouteChoicePanel", () => {
       onPreview: vi.fn(),
       onDetails: vi.fn(),
       onStart: vi.fn(),
+      onSelectHybrid: vi.fn(),
+      onPreviewHybrid: vi.fn(),
       onOpenHybridDetail: vi.fn(),
       onToggleOptions: vi.fn(),
       onStartChange: vi.fn(),
@@ -97,20 +151,39 @@ describe("RouteChoicePanel", () => {
     };
 
     const defaultHtml = renderToStaticMarkup(<RouteChoicePanel {...baseProps} />);
-    expect(defaultHtml).toContain("Open details for 1, about 10 min");
+    expect(defaultHtml).toContain('aria-label="Transit routes"');
+    expect(defaultHtml).not.toContain('aria-label="Routes"');
+    expect(defaultHtml).toContain("Subway Line 1 Yonge-University");
+    expect(defaultHtml).toContain("Streetcar 510 Spadina");
+    expect(defaultHtml).toContain("Bus 7 Bathurst");
+    expect(defaultHtml).toContain(">Line 1<");
+    expect(defaultHtml).toContain(">510<");
+    expect(defaultHtml).toContain(">7<");
+    expect(defaultHtml).toContain("From Queen&#x27;s Park Station · Walk 450 m · Max slope 4.2%");
     expect(defaultHtml).toContain("Wheelchair accessible");
-    expect(defaultHtml).toContain("2 transit options");
+    expect(defaultHtml).toContain("Partial · 1 elevator outage");
+    expect(defaultHtml).toContain("2 possible stairs");
+    expect(defaultHtml).toContain("Blocked · station not wheelchair accessible");
+    expect(defaultHtml.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(defaultHtml.match(/<img src="\/figma\/route-radio-selected\.svg"/g)).toHaveLength(1);
+    expect(defaultHtml.match(/<img src="\/figma\/route-radio\.svg"/g)).toHaveLength(2);
+    expect(defaultHtml.match(/>Details<\/button>/g)).toHaveLength(1);
+    expect(defaultHtml).toContain(
+      "Show Subway Line 1 Yonge-University on the map, about 10 min, 1.6 km",
+    );
+    expect(defaultHtml).toContain("Open details for Subway Line 1 Yonge-University");
 
     const selectedSecondHtml = renderToStaticMarkup(
       <RouteChoicePanel {...baseProps} hybridCandidateIndex={1} />,
     );
-    expect(selectedSecondHtml).toContain("Open details for 510, about 20 min");
-    expect(selectedSecondHtml).toContain("Partial · 1 elevator outage");
-    expect(selectedSecondHtml).toContain("2 transit options");
+    expect(selectedSecondHtml.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(selectedSecondHtml.match(/>Details<\/button>/g)).toHaveLength(1);
+    expect(selectedSecondHtml).toContain("Open details for Streetcar 510 Spadina");
+    expect(selectedSecondHtml).not.toContain("Open details for Subway Line 1 Yonge-University");
 
     const outOfBoundsHtml = renderToStaticMarkup(
       <RouteChoicePanel {...baseProps} hybridCandidateIndex={9} />,
     );
-    expect(outOfBoundsHtml).toContain("Open details for 1, about 10 min");
+    expect(outOfBoundsHtml).toContain("Open details for Subway Line 1 Yonge-University");
   });
 });

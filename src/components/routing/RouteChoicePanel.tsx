@@ -8,7 +8,15 @@ import {
   type RoutePreference,
 } from "@/lib/routing/route-options";
 import { DEFAULT_GRADE_LIMIT_PCT } from "@/lib/routing/presets";
-import { GripVertical, Info, Navigation as NavigationIcon, X } from "lucide-react";
+import {
+  Bus,
+  GripVertical,
+  Info,
+  Navigation as NavigationIcon,
+  TrainFront,
+  TramFront,
+  X,
+} from "lucide-react";
 import {
   isBlank,
   MAX_STOPS,
@@ -30,7 +38,8 @@ import {
   viaName,
   type OkRoute,
 } from "@/lib/routing-client/routeView";
-import { hybridReentrySummary } from "@/lib/routing-client/hybridView";
+import type { TransitVehicleKind } from "@/lib/routing-client/hybridTransitView";
+import { hybridChoiceCardView } from "@/lib/routing-client/hybridView";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
 import { walkFallbackNotice } from "./messageText";
@@ -680,6 +689,12 @@ function OptionsBlock({
   );
 }
 
+function VehicleKindIcon({ kind }: { kind: TransitVehicleKind }) {
+  if (kind === "bus") return <Bus size={14} aria-hidden className="shrink-0 text-text" />;
+  if (kind === "tram") return <TramFront size={14} aria-hidden className="shrink-0 text-text" />;
+  return <TrainFront size={14} aria-hidden className="shrink-0 text-text" />;
+}
+
 /** P5 and P6: pick between route alternatives, with the route options open or closed. */
 export function RouteChoicePanel({
   endpoints,
@@ -694,6 +709,8 @@ export function RouteChoicePanel({
   onPreview,
   onDetails,
   onStart,
+  onSelectHybrid,
+  onPreviewHybrid,
   onOpenHybridDetail,
   onToggleOptions,
   onStartChange,
@@ -720,7 +737,9 @@ export function RouteChoicePanel({
   onDetails: (id: RouteId) => void;
   /** Opens the route's details and starts navigation at once. */
   onStart: (id: RouteId) => void;
-  onOpenHybridDetail?: () => void;
+  onSelectHybrid?: (index: number) => void;
+  onPreviewHybrid?: (index: number | null) => void;
+  onOpenHybridDetail?: (index: number) => void;
   onToggleOptions: () => void;
   onStartChange: (e: RouteEndpoint) => void;
   /** `index` counts the stop rows, the destination being the last. */
@@ -740,14 +759,11 @@ export function RouteChoicePanel({
     (state.status === "ready" || state.status === "blocked") && state.fallbackReason
       ? walkFallbackNotice(state.fallbackReason, state.straightDistanceM)
       : null;
-  const activeHybridCandidate =
-    state.status === "hybrid"
-      ? (state.candidates[hybridCandidateIndex] ?? state.candidates[0])
-      : undefined;
-  const hybridSummary =
-    state.status === "hybrid" && activeHybridCandidate
-      ? hybridReentrySummary(activeHybridCandidate, state.candidates.length)
-      : null;
+  const hybridCandidates = state.status === "hybrid" ? state.candidates : [];
+  const selectedHybridIndex =
+    hybridCandidateIndex >= 0 && hybridCandidateIndex < hybridCandidates.length
+      ? hybridCandidateIndex
+      : 0;
   return (
     <div>
       {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
@@ -830,142 +846,232 @@ export function RouteChoicePanel({
       {state.status !== "ready" && state.status !== "hybrid" && (
         <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
       )}
-      {hybridSummary && (
-        <ul aria-label="Transit route summary">
-          <li className="border-b border-[#e3e3e3]">
-            <div className="relative border-l-[6px] border-[#5654c4] pt-2.5 pr-4 pb-4 pl-4 hover:bg-[#f9fafb]">
-              <button
-                type="button"
-                aria-label={`Open details for ${hybridSummary.lineChain}, about ${hybridSummary.timeLabel.replace("–", " to ")}`}
-                onClick={() => onOpenHybridDetail?.()}
-                className={`absolute inset-0 cursor-pointer ${focus}`}
-              />
-              <div className="pointer-events-none relative flex flex-col gap-2.5">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="min-w-px flex-1 text-base leading-6 font-semibold text-[#222]">
-                    {hybridSummary.lineChain}
-                  </p>
-                  <div className="flex shrink-0 flex-col items-end text-sm leading-6">
-                    <p className="flex items-center gap-1 font-semibold text-[#222]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/figma/wheelchair.png"
-                        alt=""
-                        className="h-[19.089px] w-[15.365px] object-cover"
-                      />
-                      {hybridSummary.timeLabel}
-                    </p>
-                    <p className="font-medium text-[#655f5f]">{hybridSummary.distanceLabel}</p>
+      {hybridCandidates.length > 0 && (
+        <ul aria-label="Transit routes">
+          {hybridCandidates.map((candidate, index) => {
+            const selected = index === selectedHybridIndex;
+            const card = hybridChoiceCardView(candidate);
+            const statusChip =
+              card.accessibilityStatus === "accessible"
+                ? {
+                    cls: "bg-status-yes-bg text-status-yes",
+                    icon: "/figma/chip-check.svg",
+                  }
+                : card.accessibilityStatus === "blocked"
+                  ? {
+                      cls: "bg-status-no-bg text-status-no",
+                      icon: "/figma/chip-slash.svg",
+                    }
+                  : {
+                      cls: "bg-status-caution-bg text-status-caution",
+                      icon: "/figma/chip-alert.svg",
+                    };
+
+            return (
+              <li key={index} className="border-b border-line">
+                <div
+                  onPointerEnter={(e) => e.pointerType === "mouse" && onPreviewHybrid?.(index)}
+                  onPointerLeave={() => onPreviewHybrid?.(null)}
+                  className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
+                >
+                  <button
+                    type="button"
+                    aria-current={selected ? "true" : undefined}
+                    aria-label={`Show ${card.title} on the map, about ${card.timeLabel.replace("–", " to ")}, ${card.totalDistanceLabel}`}
+                    onClick={() => onSelectHybrid?.(index)}
+                    className={`absolute inset-0 cursor-pointer ${focus}`}
+                  />
+                  <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+                    {img(
+                      selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg",
+                      24,
+                    )}
+                    <div className="flex min-w-px flex-1 flex-col gap-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-px flex-col gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            {card.badges.length > 0 && (
+                              <div
+                                aria-hidden="true"
+                                className="flex flex-wrap items-center gap-1.5"
+                              >
+                                {card.badges.map((badge, badgeIndex) => (
+                                  <span key={badgeIndex} className="inline-flex items-center gap-1">
+                                    {badgeIndex > 0 && (
+                                      <span className="text-xs leading-none text-text-secondary">
+                                        →
+                                      </span>
+                                    )}
+                                    <VehicleKindIcon kind={badge.vehicleKind} />
+                                    <span
+                                      className="rounded px-1.5 py-0.5 text-xs leading-none font-bold"
+                                      style={{
+                                        backgroundColor: badge.backgroundColor,
+                                        color: badge.textColor,
+                                      }}
+                                    >
+                                      {badge.label}
+                                    </span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+                              {card.title}
+                            </p>
+                            {card.metaLine && (
+                              <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                                {card.metaLine}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <span
+                              className={`flex h-[26px] items-center gap-1 self-start rounded-full px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap ${statusChip.cls}`}
+                            >
+                              {img(statusChip.icon, 14)}
+                              {card.accessibilityLabel}
+                            </span>
+                            {card.stairCount > 0 && (
+                              <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
+                                {img("/figma/chip-alert.svg", 14)}
+                                {card.stairCount} possible stair{card.stairCount > 1 ? "s" : ""}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end justify-center gap-1">
+                          <p
+                            className="flex items-center gap-1 text-[17px] leading-6 font-semibold whitespace-nowrap text-text"
+                            aria-label={`About ${card.timeLabel.replace("–", " to ")} ${presetBy(preset)}, estimate`}
+                          >
+                            {img("/figma/wheelchair.svg", 20)}
+                            {card.timeLabel}
+                          </p>
+                          <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
+                            {card.totalDistanceLabel}
+                          </p>
+                        </div>
+                      </div>
+                      {selected && (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            aria-label={`Open details for ${card.title}`}
+                            onClick={() => onOpenHybridDetail?.(index)}
+                            className={`pointer-events-auto ${link}`}
+                          >
+                            Details
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-                <ul className="flex flex-col gap-1.5 rounded-lg bg-[#f5f5f5] px-3 py-2.5 text-sm leading-5 font-medium text-[#655f5f]">
-                  <li>{hybridSummary.accessibilityLabel}</li>
-                  {hybridSummary.candidateCountLabel && (
-                    <li>{hybridSummary.candidateCountLabel}</li>
-                  )}
-                </ul>
-                <span aria-hidden className="self-start text-sm leading-6 font-bold text-[#206ade]">
-                  Details
-                </span>
-              </div>
-            </div>
-          </li>
+              </li>
+            );
+          })}
         </ul>
       )}
-      <ul aria-label="Routes">
-        {routes.map(({ id, result }) => {
-          const selected = id === selectedId;
-          const stairs = stairCount(result);
-          const via = viaName(result);
-          const legCount = result.legs?.length ?? 0;
-          return (
-            <li key={id} className="border-b border-line">
-              {/* The whole card shows its route on the map through one button laid over it (a mouse resting
+      {routes.length > 0 && (
+        <ul aria-label="Routes">
+          {routes.map(({ id, result }) => {
+            const selected = id === selectedId;
+            const stairs = stairCount(result);
+            const via = viaName(result);
+            const legCount = result.legs?.length ?? 0;
+            return (
+              <li key={id} className="border-b border-line">
+                {/* The whole card shows its route on the map through one button laid over it (a mouse resting
                   on the card previews it); the content above lets clicks through, except the buttons
                   that have their own job: "Start navigation", "Details" and "Show legs". */}
-              <div
-                onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
-                onPointerLeave={() => onPreview(null)}
-                className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
-              >
-                <button
-                  type="button"
-                  aria-current={selected ? "true" : undefined}
-                  aria-label={`Show ${via} on the map, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
-                  onClick={() => onSelect(id)}
-                  className={`absolute inset-0 cursor-pointer ${focus}`}
-                />
-                <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
-                  {/* Decorative: the overlay button above is the real control. */}
-                  {img(selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg", 24)}
-                  <div className="flex min-w-px flex-1 flex-col gap-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex min-w-px flex-col gap-4">
-                        <div className="flex flex-col gap-1.5">
-                          <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
-                            {via}
-                          </p>
-                          <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
-                            Steepness {averageSteepnessPct(result).toFixed(1)}% ·{" "}
-                            {sidewalkLabel(result)}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {stairs ? (
-                            <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
-                              {img("/figma/chip-alert.svg", 14)}
-                              {stairs} possible stair{stairs > 1 ? "s" : ""}
-                            </span>
-                          ) : (
-                            <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
-                              {img("/figma/chip-check.svg", 14)}
-                              No stairs
-                            </span>
-                          )}
-                          <RoadWorkChip route={result} />
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end justify-center gap-1">
-                        <p
-                          className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
-                          aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
-                        >
-                          {img("/figma/wheelchair.svg", 20)}
-                          {rangeLabel(result.summary.durationSec)}
-                        </p>
-                        <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
-                          {Math.round(result.summary.distanceM)} m
-                        </p>
-                      </div>
-                    </div>
-                    <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
-                    {selected && (
-                      <div className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Open details for ${via}`}
-                          onClick={() => onDetails(id)}
-                          className={`pointer-events-auto ${link}`}
-                        >
-                          Details
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Start navigation via ${via}`}
-                          onClick={() => onStart(id)}
-                          className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13px] leading-5 font-semibold text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed ${focus}`}
-                        >
-                          <NavigationIcon size={16} aria-hidden /> Start navigation
-                        </button>
-                      </div>
+                <div
+                  onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
+                  onPointerLeave={() => onPreview(null)}
+                  className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
+                >
+                  <button
+                    type="button"
+                    aria-current={selected ? "true" : undefined}
+                    aria-label={`Show ${via} on the map, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                    onClick={() => onSelect(id)}
+                    className={`absolute inset-0 cursor-pointer ${focus}`}
+                  />
+                  <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+                    {/* Decorative: the overlay button above is the real control. */}
+                    {img(
+                      selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg",
+                      24,
                     )}
+                    <div className="flex min-w-px flex-1 flex-col gap-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-px flex-col gap-4">
+                          <div className="flex flex-col gap-1.5">
+                            <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+                              {via}
+                            </p>
+                            <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                              Steepness {averageSteepnessPct(result).toFixed(1)}% ·{" "}
+                              {sidewalkLabel(result)}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {stairs ? (
+                              <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
+                                {img("/figma/chip-alert.svg", 14)}
+                                {stairs} possible stair{stairs > 1 ? "s" : ""}
+                              </span>
+                            ) : (
+                              <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
+                                {img("/figma/chip-check.svg", 14)}
+                                No stairs
+                              </span>
+                            )}
+                            <RoadWorkChip route={result} />
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col items-end justify-center gap-1">
+                          <p
+                            className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
+                            aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
+                          >
+                            {img("/figma/wheelchair.svg", 20)}
+                            {rangeLabel(result.summary.durationSec)}
+                          </p>
+                          <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
+                            {Math.round(result.summary.distanceM)} m
+                          </p>
+                        </div>
+                      </div>
+                      <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
+                      {selected && (
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            aria-label={`Open details for ${via}`}
+                            onClick={() => onDetails(id)}
+                            className={`pointer-events-auto ${link}`}
+                          >
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Start navigation via ${via}`}
+                            onClick={() => onStart(id)}
+                            className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13px] leading-5 font-semibold text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed ${focus}`}
+                          >
+                            <NavigationIcon size={16} aria-hidden /> Start navigation
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

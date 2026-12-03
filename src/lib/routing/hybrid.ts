@@ -36,10 +36,9 @@ function buildItineraryDedupKey(itinerary: TransitItinerary): string {
   const transitTuples = itinerary.legs
     .filter((leg): leg is TransitLeg => leg.type === "transit")
     .map((leg) => [
-      leg.line.shortName || leg.line.name,
-      leg.departureStop.name,
-      leg.arrivalStop.name,
-      leg.departureStop.timeIso ?? "",
+      leg.line.shortName?.trim() || leg.line.name.trim(),
+      leg.departureStop.name.trim(),
+      leg.arrivalStop.name.trim(),
     ]);
   return JSON.stringify(transitTuples);
 }

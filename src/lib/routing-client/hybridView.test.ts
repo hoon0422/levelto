@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { HybridRouteCandidate } from "@/lib/routing";
+import {
+  formatTransitLineName,
+  transitLineBadgeLabel,
+  transitVehicleLabel,
+} from "./hybridTransitView";
 import { testRoute } from "./testRoutes";
 import {
+  hybridChoiceCardView,
   hybridDistanceSubtitle,
   hybridDurationRangeMin,
   hybridHeaderTitle,
   hybridRangeLabel,
-  hybridReentrySummary,
   hybridSteepestNote,
 } from "./hybridView";
 
@@ -164,11 +169,117 @@ describe("hybridView", () => {
     });
   });
 
-  it("formats header title and reentry summary", () => {
+  it("formats descriptive transit line names, badge labels, and vehicle labels without substring collisions", () => {
+    expect(transitVehicleLabel("SUBWAY")).toBe("Subway");
+    expect(transitVehicleLabel("METRO_RAIL")).toBe("Subway");
+    expect(transitVehicleLabel("TRAM")).toBe("Streetcar");
+    expect(transitVehicleLabel("STREETCAR")).toBe("Streetcar");
+    expect(transitVehicleLabel("LIGHT_RAIL")).toBe("Light rail");
+    expect(transitVehicleLabel("BUS")).toBe("Bus");
+    expect(transitVehicleLabel("COMMUTER_TRAIN")).toBe("Train");
+    expect(transitVehicleLabel("FERRY")).toBe("Ferry");
+    expect(transitVehicleLabel("TRANSIT")).toBeNull();
+
+    expect(
+      transitLineBadgeLabel({
+        name: "Line 1 Yonge-University",
+        shortName: "1",
+        vehicleType: "SUBWAY",
+      }),
+    ).toBe("Line 1");
+    expect(transitLineBadgeLabel({ name: "Spadina", shortName: "510", vehicleType: "TRAM" })).toBe(
+      "510",
+    );
+    expect(transitLineBadgeLabel({ name: "Bathurst", shortName: "7", vehicleType: "BUS" })).toBe(
+      "7",
+    );
+    expect(
+      transitLineBadgeLabel({
+        name: "Lakeshore West",
+        shortName: "LW",
+        vehicleType: "COMMUTER_TRAIN",
+      }),
+    ).toBe("LW");
+
+    expect(
+      formatTransitLineName({
+        name: "Line 1 Yonge-University",
+        shortName: "1",
+        vehicleType: "SUBWAY",
+      }),
+    ).toBe("Subway Line 1 Yonge-University");
+    expect(formatTransitLineName({ name: "Line 1", shortName: "1", vehicleType: "SUBWAY" })).toBe(
+      "Subway Line 1",
+    );
+    expect(formatTransitLineName({ name: "1", shortName: "1", vehicleType: "SUBWAY" })).toBe(
+      "Subway Line 1",
+    );
+    expect(
+      formatTransitLineName({ name: "Yonge-University", shortName: "1", vehicleType: "SUBWAY" }),
+    ).toBe("Subway Line 1 Yonge-University");
+    expect(formatTransitLineName({ name: "Line 10", shortName: "1", vehicleType: "SUBWAY" })).toBe(
+      "Subway Line 1 Line 10",
+    );
+    expect(formatTransitLineName({ name: "Spadina", shortName: "510", vehicleType: "TRAM" })).toBe(
+      "Streetcar 510 Spadina",
+    );
+    expect(
+      formatTransitLineName({ name: "Spadina Streetcar", shortName: "510", vehicleType: "TRAM" }),
+    ).toBe("510 Spadina Streetcar");
+    expect(formatTransitLineName({ name: "Bathurst", shortName: "7", vehicleType: "BUS" })).toBe(
+      "Bus 7 Bathurst",
+    );
+    expect(
+      formatTransitLineName({
+        name: "Lakeshore West",
+        shortName: "LW",
+        vehicleType: "COMMUTER_TRAIN",
+      }),
+    ).toBe("Train LW Lakeshore West");
+    expect(
+      formatTransitLineName({ name: "Eglinton LRT", shortName: "5", vehicleType: "LIGHT_RAIL" }),
+    ).toBe("Line 5 Eglinton LRT");
+  });
+
+  it("formats header title and choice card view for single, multi-leg, and edge accessibility states", () => {
     const single = makeCandidate();
-    expect(hybridHeaderTitle(single)).toBe("Line 1 · 7:52–8:07 AM");
+    expect(hybridHeaderTitle(single)).toBe("Subway Line 1 Yonge-University · 7:52–8:07 AM");
+
+    const minimalSubway = makeCandidate({
+      legs: [
+        single.legs[0]!,
+        {
+          ...(single.legs[1]! as Extract<
+            HybridRouteCandidate["legs"][number],
+            { type: "transit" }
+          >),
+          line: { name: "1", shortName: "1", vehicleType: "SUBWAY" },
+        },
+      ],
+    });
+    expect(hybridHeaderTitle(minimalSubway)).toBe("Subway Line 1 · 7:52–8:07 AM");
+
+    const singleCard = hybridChoiceCardView(single);
+    expect(singleCard).toEqual({
+      title: "Subway Line 1 Yonge-University",
+      badges: [
+        {
+          label: "Line 1",
+          vehicleKind: "subway_rail",
+          backgroundColor: "#1F7488",
+          textColor: "#ffffff",
+        },
+      ],
+      metaLine: "From Queen's Park Station · Walk 450 m · Max slope 6.8%",
+      timeLabel: "16–19 min",
+      totalDistanceLabel: "1.6 km",
+      accessibilityStatus: "accessible",
+      accessibilityLabel: "Wheelchair accessible",
+      stairCount: 0,
+    });
 
     const multi = makeCandidate({
+      accessibilityStatus: "partial",
       legs: [
         single.legs[1]!,
         {
@@ -176,18 +287,89 @@ describe("hybridView", () => {
             HybridRouteCandidate["legs"][number],
             { type: "transit" }
           >),
-          line: { name: "King", shortName: "504", vehicleType: "TRAM" },
-          departureStop: { name: "King", location: null, timeText: "8:10 AM" },
-          arrivalStop: { name: "Spadina", location: null, timeText: "8:22 AM" },
+          line: { name: "King", shortName: "504", vehicleType: "TRAM", color: "#DB493B" },
+          departureStop: { name: "King Station", location: null, timeText: "8:10 AM" },
+          arrivalStop: { name: "Spadina Ave", location: null, timeText: "8:22 AM" },
         },
       ],
+      summary: {
+        ...single.summary,
+        transferCount: 1,
+        stairWarningCount: 2,
+        elevatorOutageCount: 1,
+      },
     });
-    expect(hybridHeaderTitle(multi)).toBe("1 → 504 · 7:52–8:22 AM");
+    expect(hybridHeaderTitle(multi)).toBe(
+      "Subway Line 1 Yonge-University → Streetcar 504 King · 7:52–8:22 AM",
+    );
 
-    const summary = hybridReentrySummary(multi, 3);
-    expect(summary.lineChain).toBe("1 → 504");
-    expect(summary.timeLabel).toBe("16–19 min");
-    expect(summary.accessibilityLabel).toBe("Wheelchair accessible");
-    expect(summary.candidateCountLabel).toBe("3 transit options");
+    const multiCard = hybridChoiceCardView(multi);
+    expect(multiCard).toEqual({
+      title: "Subway Line 1 Yonge-University → Streetcar 504 King",
+      badges: [
+        {
+          label: "Line 1",
+          vehicleKind: "subway_rail",
+          backgroundColor: "#1F7488",
+          textColor: "#ffffff",
+        },
+        {
+          label: "504",
+          vehicleKind: "tram",
+          backgroundColor: "#DB493B",
+          textColor: "#ffffff",
+        },
+      ],
+      metaLine: "From Queen's Park Station · 1 transfer · Walk 450 m · Max slope 6.8%",
+      timeLabel: "16–19 min",
+      totalDistanceLabel: "1.6 km",
+      accessibilityStatus: "partial",
+      accessibilityLabel: "Partial · 1 elevator outage",
+      stairCount: 2,
+    });
+
+    const blockedCard = hybridChoiceCardView(
+      makeCandidate({
+        accessibilityStatus: "blocked",
+        legs: [
+          {
+            type: "transit",
+            departureStop: { name: "Stop A", location: null },
+            arrivalStop: { name: "Stop B", location: null },
+            line: { name: "Bathurst", shortName: "7", vehicleType: "BUS" },
+            stopCount: 3,
+            distanceM: 900,
+            durationSec: 360,
+            points: [],
+            accessibility: "not_accessible",
+          },
+        ],
+        summary: {
+          ...single.summary,
+          walkDistanceM: 0,
+          walkDurationSec: 0,
+          maxAbsGradePct: null,
+          blockedWalkLegCount: 1,
+          notAccessibleTransitLegCount: 1,
+        },
+      }),
+    );
+    expect(blockedCard).toEqual({
+      title: "Bus 7 Bathurst",
+      badges: [
+        {
+          label: "7",
+          vehicleKind: "bus",
+          backgroundColor: "#1F7488",
+          textColor: "#ffffff",
+        },
+      ],
+      metaLine: "From Stop A · Walk blocked",
+      timeLabel: "12 min",
+      totalDistanceLabel: "1.6 km",
+      accessibilityStatus: "blocked",
+      accessibilityLabel: "Blocked · slope limit and inaccessible station",
+      stairCount: 0,
+    });
   });
 });

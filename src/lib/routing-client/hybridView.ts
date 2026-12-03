@@ -1,6 +1,19 @@
 import { formatDistance } from "@/components/routing/format";
-import type { HybridRouteCandidate, HybridRouteSummary, TransitLeg } from "@/lib/routing";
+import type {
+  HybridAccessibilityStatus,
+  HybridRouteCandidate,
+  HybridRouteSummary,
+  TransitLeg,
+} from "@/lib/routing";
 import type { WalkRouteSegment } from "@/lib/routing/types";
+import {
+  classifyVehicleType,
+  formatTransitLineName,
+  transitLineBadgeLabel,
+  transitLineColors,
+  type TransitBadgeView,
+  type TransitVehicleKind,
+} from "./hybridTransitView";
 import { steepestNoteFromSegments } from "./routeView";
 
 const WALK_LOW = 0.85;
@@ -66,18 +79,6 @@ export function hybridSteepestNote(
   };
 }
 
-function primaryLineLabel(leg: TransitLeg): string {
-  const short = leg.line.shortName?.trim();
-  const name = leg.line.name.trim();
-  if (short && leg.line.vehicleType.toUpperCase() === "SUBWAY" && /^\d+$/.test(short)) {
-    return `Line ${short}`;
-  }
-  if (short && name && !name.includes(short)) {
-    return `${short} ${name}`;
-  }
-  return name || short || "Transit";
-}
-
 function formatTimeSpan(dep?: string, arr?: string): string | null {
   const d = dep?.trim();
   const a = arr?.trim();
@@ -93,15 +94,12 @@ function formatTimeSpan(dep?: string, arr?: string): string | null {
   return d ?? a ?? null;
 }
 
-/** Primary transit line(s) + departure–arrival timeText, e.g. "Line 1 · 7:52–8:07 AM". */
+/** Descriptive transit line(s) + departure–arrival timeText, e.g. "Subway Line 1 Yonge-University · 7:52–8:07 AM". */
 export function hybridHeaderTitle(candidate: HybridRouteCandidate): string {
   const transitLegs = candidate.legs.filter((l): l is TransitLeg => l.type === "transit");
   if (transitLegs.length === 0) return "Transit route";
 
-  const linePart =
-    transitLegs.length === 1
-      ? primaryLineLabel(transitLegs[0]!)
-      : transitLegs.map((l) => l.line.shortName?.trim() || l.line.name.trim()).join(" → ");
+  const linePart = transitLegs.map((l) => formatTransitLineName(l.line)).join(" → ");
 
   const firstDep = transitLegs[0]!.departureStop.timeText;
   const lastArr = transitLegs[transitLegs.length - 1]!.arrivalStop.timeText;
@@ -110,12 +108,19 @@ export function hybridHeaderTitle(candidate: HybridRouteCandidate): string {
   return timePart ? `${linePart} · ${timePart}` : linePart;
 }
 
-export interface HybridReentrySummary {
-  lineChain: string;
+export interface HybridChoiceBadge extends TransitBadgeView {
+  vehicleKind: TransitVehicleKind;
+}
+
+export interface HybridChoiceCardView {
+  title: string;
+  badges: HybridChoiceBadge[];
+  metaLine: string;
   timeLabel: string;
-  distanceLabel: string;
+  totalDistanceLabel: string;
+  accessibilityStatus: HybridAccessibilityStatus;
   accessibilityLabel: string;
-  candidateCountLabel: string | null;
+  stairCount: number;
 }
 
 function candidateAccessibilityLabel(candidate: HybridRouteCandidate): string {
@@ -142,22 +147,48 @@ function candidateAccessibilityLabel(candidate: HybridRouteCandidate): string {
   return issues.length > 0 ? `Partial · ${issues.join(", ")}` : "Partial accessibility";
 }
 
-/** Summary card data shown in RouteChoicePanel when user returns from HybridRouteDetailPanel via ←. */
-export function hybridReentrySummary(
-  candidate: HybridRouteCandidate,
-  candidateCount: number,
-): HybridReentrySummary {
+/** Route card view model for selectable hybrid candidates in RouteChoicePanel. */
+export function hybridChoiceCardView(candidate: HybridRouteCandidate): HybridChoiceCardView {
   const transitLegs = candidate.legs.filter((l): l is TransitLeg => l.type === "transit");
-  const lineChain =
+  const title =
     transitLegs.length > 0
-      ? transitLegs.map((l) => l.line.shortName?.trim() || l.line.name.trim()).join(" → ")
+      ? transitLegs.map((l) => formatTransitLineName(l.line)).join(" → ")
       : "Transit route";
 
+  const badges: HybridChoiceBadge[] = transitLegs.map((leg) => ({
+    label: transitLineBadgeLabel(leg.line),
+    vehicleKind: classifyVehicleType(leg.line.vehicleType),
+    ...transitLineColors(leg.line),
+  }));
+
+  const { summary } = candidate;
+  const firstStopName = transitLegs[0]?.departureStop.name.trim();
+  const slopePart =
+    summary.maxAbsGradePct !== null
+      ? `Max slope ${summary.maxAbsGradePct.toFixed(1)}%`
+      : summary.blockedWalkLegCount > 0
+        ? "Walk blocked"
+        : summary.unverifiedWalkLegCount > 0
+          ? "Slope unverified"
+          : null;
+
+  const metaParts = [
+    firstStopName ? `From ${firstStopName}` : null,
+    summary.transferCount > 0
+      ? `${summary.transferCount} transfer${summary.transferCount > 1 ? "s" : ""}`
+      : null,
+    summary.walkDistanceM > 0 ? `Walk ${formatDistance(summary.walkDistanceM)}` : null,
+    slopePart,
+  ].filter((part): part is string => Boolean(part));
+
   return {
-    lineChain,
-    timeLabel: hybridRangeLabel(candidate.summary),
-    distanceLabel: hybridDistanceSubtitle(candidate.summary),
+    title,
+    badges,
+    metaLine: metaParts.join(" · "),
+    timeLabel: hybridRangeLabel(summary),
+    totalDistanceLabel: formatDistance(summary.totalDistanceM),
+    accessibilityStatus: candidate.accessibilityStatus,
     accessibilityLabel: candidateAccessibilityLabel(candidate),
-    candidateCountLabel: candidateCount > 1 ? `${candidateCount} transit options` : null,
+    stairCount: summary.stairWarningCount,
   };
 }

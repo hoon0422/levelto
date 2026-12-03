@@ -193,6 +193,10 @@ describe("HybridWalkLeg", () => {
 
     let state = initialDirectionsState();
     state = directionsReducer(state, {
+      type: "OPEN_HYBRID_DETAIL",
+      tripKey: trip.tripKey,
+    });
+    state = directionsReducer(state, {
       type: "TOGGLE_WALK_LEG",
       tripKey: trip.tripKey,
       legIndex: 0,

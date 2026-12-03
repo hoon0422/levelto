@@ -32,6 +32,7 @@ export function HybridRouteMapLayer({
   candidate,
   tripKey,
   candidateIndex,
+  fitCandidateIndex,
   expandedTransitLegs,
   activeStep,
   endpoints,
@@ -39,13 +40,14 @@ export function HybridRouteMapLayer({
   candidate: HybridRouteCandidate;
   tripKey: string;
   candidateIndex: number;
+  fitCandidateIndex?: number;
   expandedTransitLegs: number[];
   activeStep: HybridActiveStepInput | null;
   endpoints: RouteEndpoints;
 }) {
   const map = useMap();
   const lastFitKey = useRef<string | null>(null);
-  const fitKey = `${tripKey}:${candidateIndex}`;
+  const fitKey = `${tripKey}:${fitCandidateIndex ?? candidateIndex}`;
 
   const model = buildHybridMapModel({
     candidate,

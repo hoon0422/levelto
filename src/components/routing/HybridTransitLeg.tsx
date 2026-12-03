@@ -4,7 +4,9 @@ import { AlertTriangle, Bus, ChevronDown, ChevronUp, TrainFront, TramFront } fro
 import type { TransitLeg } from "@/lib/routing";
 import {
   classifyVehicleType,
+  formatTransitLineName,
   selectEntranceHint,
+  transitLineBadgeLabel,
   transitLineColors,
 } from "@/lib/routing-client/hybridTransitView";
 import { TRANSIT_COLOR } from "./slopeStyle";
@@ -34,6 +36,9 @@ export function HybridTransitLeg({
   const intermediateStops = leg.intermediateStops ?? [];
   const hasIntermediate = intermediateStops.length > 0;
   const { backgroundColor: badgeBg, textColor: badgeFg } = transitLineColors(leg.line);
+  const badgeLabel = transitLineBadgeLabel(leg.line);
+  const lineName = formatTransitLineName(leg.line);
+  const showLineName = lineName.toLowerCase() !== badgeLabel.toLowerCase();
   const depEntrance = selectEntranceHint(leg.departureStop.entrances);
   const arrEntrance = selectEntranceHint(leg.arrivalStop.entrances);
   const stopsListId = `hybrid-transit-stops-${legIndex}`;
@@ -76,10 +81,15 @@ export function HybridTransitLeg({
               className="rounded px-2 py-0.5 text-xs leading-4 font-bold"
               style={{ backgroundColor: badgeBg, color: badgeFg }}
             >
-              {leg.line.shortName?.trim() || leg.line.name}
+              {badgeLabel}
             </span>
+            {showLineName && (
+              <span className="text-xs leading-4 font-semibold text-text">{lineName}</span>
+            )}
             {leg.line.headsign && (
-              <span className="text-xs leading-4 text-[#595968]">{leg.line.headsign}</span>
+              <span className="text-xs leading-4 text-text-secondary">
+                {showLineName ? `· ${leg.line.headsign}` : leg.line.headsign}
+              </span>
             )}
           </div>
 
