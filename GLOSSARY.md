@@ -20,6 +20,9 @@ _Avoid_: slope (when a number is meant), incline
 **Peak Grade**:
 The steepest short stretch inside a segment; shown and warned about, never used to block a route.
 
+**Slope Tier**:
+One of five Grade bands for a Segment: `Flat` (0–2%), `Gentle` (2–5%), `Steep` (5–8%), `Very steep` (8–10%), and `Inaccessible` (10%+).
+
 **Stairs**:
 A physical flight of steps on or beside a segment, known only with low confidence.
 _Avoid_: steps (that word means guidance steps)

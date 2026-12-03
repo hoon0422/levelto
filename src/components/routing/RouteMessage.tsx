@@ -1,5 +1,4 @@
-import { routeMessage } from "./messageText";
-import type { WalkRoutesState } from "./useWalkRoutes";
+import { routeMessage, type RouteMessageState } from "./messageText";
 
 /** Loading, error and "no route" states of the directions panel, shown where the route cards go. */
 export function RouteMessage({
@@ -7,7 +6,7 @@ export function RouteMessage({
   limitPct,
   placeNames,
 }: {
-  state: Exclude<WalkRoutesState, { status: "ready" }>;
+  state: RouteMessageState;
   limitPct: number;
   /** The start and the stops in order, to name a failed leg. */
   placeNames?: string[];

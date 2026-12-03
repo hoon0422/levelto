@@ -1745,6 +1745,161 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
     }
   });
 
+  it("collapses multiple departure times of the same transit route into the earliest departure so distinct routes fill MAX_HYBRID_CANDIDATES", async () => {
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        a1: { lat: 43.651, lng: -79.395, z: 80 },
+        a2: { lat: 43.6525, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "a1",
+          v: "a2",
+          len: 167,
+          name: "Access Ave",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+      ],
+    };
+    const r0c1: GraphTile = {
+      tileId: "r0_c1",
+      nodes: {
+        d1: { lat: 43.6525, lng: -79.37, z: 80 },
+        d2: { lat: 43.662, lng: -79.37, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_skipped_departure",
+          u: "d1",
+          v: "d2",
+          len: 100,
+          name: "Skipped Departure St",
+          pts: [
+            [43.6525, -79.37],
+            [43.662, -79.37],
+          ],
+        }),
+      ],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0, r0_c1: r0c1 });
+
+    const makeTimeSlot = (
+      shortName: string,
+      depName: string,
+      arrName: string,
+      timeIso: string,
+      waitDurationSec: number,
+      lng = -79.395,
+    ): TransitItinerary => ({
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng },
+          distanceM: 167,
+          durationSec: 130,
+          points: [
+            [43.651, -79.395],
+            [43.6525, lng],
+          ],
+          instructions: [`Walk to ${depName}`],
+        },
+        makeTransitLeg({
+          line: { name: `Route ${shortName}`, shortName, vehicleType: "SUBWAY" },
+          departureStop: { name: depName, location: { lat: 43.6525, lng }, timeIso },
+          arrivalStop: { name: arrName, location: { lat: 43.662, lng: -79.395 } },
+          durationSec: 300,
+        }),
+      ],
+      waitDurationSec,
+      totalDistanceM: 1067,
+      totalDurationSec: 430 + waitDurationSec,
+    });
+
+    const earliestSameRoute = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:05:00Z",
+      60,
+    );
+    const laterSameRoute1 = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:10:00Z",
+      360,
+      -79.37,
+    );
+    const laterSameRoute2 = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:15:00Z",
+      660,
+      -79.37,
+    );
+    const altDifferentLine = makeTimeSlot(
+      "510",
+      "Spadina Ave",
+      "College St",
+      "2026-12-01T14:08:00Z",
+      120,
+    );
+    const altDifferentStops = makeTimeSlot(
+      "1",
+      "St Patrick",
+      "St George",
+      "2026-12-01T14:09:00Z",
+      150,
+    );
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [
+              earliestSameRoute,
+              laterSameRoute1,
+              laterSameRoute2,
+              altDifferentLine,
+              altDifferentStops,
+            ],
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.662, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalledWith("r0_c1");
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(3);
+      const summaries = result.candidates.map((c) => {
+        const transit = c.legs.find((l) => l.type === "transit");
+        return transit?.type === "transit"
+          ? [transit.line.shortName, transit.departureStop.name, transit.departureStop.timeIso]
+          : null;
+      });
+      expect(summaries).toEqual([
+        ["1", "Queen's Park", "2026-12-01T14:05:00Z"],
+        ["510", "Spadina Ave", "2026-12-01T14:08:00Z"],
+        ["1", "St Patrick", "2026-12-01T14:09:00Z"],
+      ]);
+    }
+  });
+
   it("ranks candidates by accessibilityStatus (accessible -> partial -> blocked) even when blocked/partial candidates are faster", async () => {
     const tile: GraphTile = {
       tileId: "r0_c0",

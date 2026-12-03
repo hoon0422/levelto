@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   averageSteepnessPct,
+  formatStepMapLabel,
   gradeText,
   legSummaries,
   rangeLabel,
   sidewalkLabel,
   stairCount,
   steepestNote,
+  steepestNoteFromSegments,
   stepGradeText,
   stepHasAps,
   stepRows,
@@ -46,6 +48,14 @@ describe("route summary helpers", () => {
     expect(steepestNote(yonge, 8.33).level).toBe("within");
     expect(steepestNote(bay, 6).level).toBe("over");
     expect(steepestNote(bay, 12.5).level).toBe("within");
+    expect(steepestNoteFromSegments([], 8.33)).toBeNull();
+    expect(steepestNoteFromSegments(bay.segments, 8.33)).toEqual(steepestNote(bay, 8.33));
+  });
+  it("formats active step map callout labels with optional max grade", () => {
+    expect(formatStepMapLabel(1, { distanceM: 220.4, maxGradePct: 6.84 })).toBe(
+      "Step 2 · 220 m · up to 6.8%",
+    );
+    expect(formatStepMapLabel(0, { distanceM: 45, maxGradePct: 0 })).toBe("Step 1 · 45 m");
   });
   it("formats grade direction", () => {
     expect(gradeText(1.2)).toBe("Uphill 1.2%");

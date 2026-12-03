@@ -1,13 +1,37 @@
-import type { WalkRoutesState } from "./useWalkRoutes";
+import type { TripFallbackReason, TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { formatDistance } from "./format";
 
 export type RouteMessageText = { title: string; leg?: string; detail?: string; hint?: string };
+
+export type RouteMessageState = Exclude<
+  TripRoutesState,
+  { status: "ready" } | { status: "hybrid" }
+>;
+
+export function walkFallbackNotice(
+  reason: TripFallbackReason,
+  straightDistanceM?: number,
+): { title: string; detail: string } {
+  const distText =
+    straightDistanceM !== undefined ? ` for this ${formatDistance(straightDistanceM)} trip` : "";
+  if (reason === "NO_TRANSIT_FOUND") {
+    return {
+      title: "Showing walking routes instead",
+      detail: `No transit route was found${distText}.`,
+    };
+  }
+  return {
+    title: "Showing walking routes instead",
+    detail: `Transit routing is unavailable right now${distText}.`,
+  };
+}
 
 /**
  * Words for every state of the directions panel that is not a route. Plain sentences, no codes.
  * `placeNames` are the start and the stops in order; they name the failed leg of a trip with stops.
  */
 export function routeMessage(
-  state: Exclude<WalkRoutesState, { status: "ready" }>,
+  state: RouteMessageState,
   limitPct: number,
   placeNames: string[] = [],
 ): RouteMessageText {
@@ -28,6 +52,21 @@ export function routeMessage(
       return { title: "Could not get routes. Try again." };
     case "same_place":
       return { title: "Start and destination are the same place." };
+    case "unavailable": {
+      const dist = formatDistance(state.straightDistanceM);
+      if (state.reason === "NO_TRANSIT_FOUND") {
+        return {
+          title: "No transit route found.",
+          detail: `No public transit itinerary was found for this ${dist} trip, which is too far for walk-only routing.`,
+          hint: "Try adjusting your start or destination.",
+        };
+      }
+      return {
+        title: "Transit routing is temporarily unavailable.",
+        detail: `Could not check transit options for this ${dist} trip, which is beyond the 3.0 km walk fallback limit.`,
+        hint: "Try again shortly.",
+      };
+    }
     case "blocked": {
       const r = state.result;
       const { leg } = state;
