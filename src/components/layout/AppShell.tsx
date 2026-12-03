@@ -165,6 +165,7 @@ export function AppShell() {
   }, [directionsView?.screen, current, startNav]);
   // Route under the mouse in the list; the map shows it as the chosen one until the pointer leaves.
   const [previewId, setPreviewId] = useState<RouteId | null>(null);
+  const [hybridPreviewIndex, setHybridPreviewIndex] = useState<number | null>(null);
   const shownId =
     directionsView?.screen === "choice" && readyRoutes.some((r) => r.id === previewId)
       ? previewId
@@ -177,17 +178,20 @@ export function AppShell() {
       ? stepList[directionsView.walkStep]
       : undefined;
   const hybridCandidateIndex =
-    directionsView?.screen === "hybrid_detail"
+    directionsView?.screen === "hybrid_detail" || directionsView?.screen === "choice"
       ? directionsView.candidateIndex
-      : trip.status === "hybrid" &&
-          directions?.activeHybridTripKey === trip.tripKey &&
-          directions.candidateIndex >= 0 &&
-          directions.candidateIndex < trip.candidates.length
-        ? directions.candidateIndex
-        : 0;
+      : 0;
+  const shownHybridIndex =
+    directionsView?.screen === "choice" &&
+    trip.status === "hybrid" &&
+    hybridPreviewIndex !== null &&
+    hybridPreviewIndex >= 0 &&
+    hybridPreviewIndex < trip.candidates.length
+      ? hybridPreviewIndex
+      : hybridCandidateIndex;
   const hybridCandidate =
     trip.status === "hybrid"
-      ? (trip.candidates[hybridCandidateIndex] ?? trip.candidates[0])
+      ? (trip.candidates[shownHybridIndex] ?? trip.candidates[0])
       : undefined;
   const hybridExpandedTransitLegs =
     directionsView?.screen === "hybrid_detail" ? directionsView.expandedTransitLegs : [];
@@ -221,7 +225,16 @@ export function AppShell() {
   const startDirections = () => {
     setStops(null);
     setStart(located);
+    setHybridPreviewIndex(null);
     setDirections(initialDirectionsState());
+  };
+  const markTripEdited = () => {
+    setHybridPreviewIndex(null);
+    dispatchDirections({ type: "TRIP_EDITED" });
+  };
+  const closeDirections = () => {
+    setHybridPreviewIndex(null);
+    setDirections(null);
   };
   // Phone sheet height. A new screen opens at half height again, so the mode belongs to one screen.
   const view = directionsView
@@ -286,7 +299,7 @@ export function AppShell() {
         <button
           type="button"
           aria-label="Close directions"
-          onClick={() => setDirections(null)}
+          onClick={closeDirections}
           className="fixed top-3 left-4 z-30 flex size-10 cursor-pointer items-center justify-center rounded-full bg-surface shadow-[0_2px_8px_rgba(15,23,41,0.18)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus md:hidden"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -309,11 +322,12 @@ export function AppShell() {
           className={`panel-scroll min-h-0 flex-1 overflow-y-auto ${view === "home" ? "bg-bg" : "bg-white"} ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
           {directionsView ? (
-            directionsView.screen === "hybrid_detail" && trip.status === "hybrid" ? (
+            directionsView.screen === "hybrid_detail" &&
+            trip.status === "hybrid" &&
+            directionsView.candidate ? (
               <HybridRouteDetailPanel
                 endpoints={endpoints}
-                candidates={trip.candidates}
-                candidateIndex={directionsView.candidateIndex}
+                candidate={directionsView.candidate}
                 limitPct={limitPct}
                 expandedWalkLegs={directionsView.expandedWalkLegs}
                 expandedTransitLegs={directionsView.expandedTransitLegs}
@@ -322,13 +336,6 @@ export function AppShell() {
                   dispatchDirections({
                     type: "BACK_FROM_HYBRID",
                     tripKey: directionsView.tripKey,
-                  })
-                }
-                onSelectCandidate={(index) =>
-                  dispatchDirections({
-                    type: "SELECT_CANDIDATE",
-                    tripKey: directionsView.tripKey,
-                    index,
                   })
                 }
                 onToggleWalkLeg={(legIndex) =>
@@ -390,46 +397,60 @@ export function AppShell() {
                   startOnDetail.current = true;
                   dispatchDirections({ type: "OPEN_WALK_DETAIL", routeId });
                 }}
+                onSelectHybrid={
+                  trip.status === "hybrid"
+                    ? (index) =>
+                        dispatchDirections({
+                          type: "SELECT_CANDIDATE",
+                          tripKey: trip.tripKey,
+                          index,
+                        })
+                    : undefined
+                }
+                onPreviewHybrid={trip.status === "hybrid" ? setHybridPreviewIndex : undefined}
                 onOpenHybridDetail={
                   trip.status === "hybrid"
-                    ? () =>
+                    ? (index) => {
+                        setHybridPreviewIndex(null);
                         dispatchDirections({
                           type: "OPEN_HYBRID_DETAIL",
                           tripKey: trip.tripKey,
-                        })
+                          index,
+                        });
+                      }
                     : undefined
                 }
                 onToggleOptions={() => dispatchDirections({ type: "TOGGLE_OPTIONS" })}
                 onStartChange={(e) => {
                   setStart(e);
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
                 onStopChange={(i, e) => {
                   setStops(rows.map((r, j) => (j === i ? e : r)));
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
                 onAddStop={() => {
                   if (rows.length >= MAX_STOPS) return;
                   setStops([...rows, blankEndpoint(origin)]);
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
                 onReorderStop={(from, to) => {
                   setStops(moveStop(rows, from, to));
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
                 onRemoveStop={(i) => {
                   if (rows.length <= 1) return;
                   setStops(rows.filter((_, j) => j !== i));
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
                 onSwap={() => {
                   if (!start || hasBlankStop) return;
                   const swapped = swapEndpoints(endpoints);
                   setStart(swapped.origin);
                   setStops(stopRows(swapped));
-                  dispatchDirections({ type: "TRIP_EDITED" });
+                  markTripEdited();
                 }}
-                onClose={() => setDirections(null)}
+                onClose={closeDirections}
               />
             )
           ) : selected ? (
@@ -514,7 +535,8 @@ export function AppShell() {
             <HybridRouteMapLayer
               candidate={hybridCandidate}
               tripKey={trip.tripKey}
-              candidateIndex={hybridCandidateIndex}
+              candidateIndex={shownHybridIndex}
+              fitCandidateIndex={hybridCandidateIndex}
               expandedTransitLegs={hybridExpandedTransitLegs}
               activeStep={hybridActiveStep}
               endpoints={endpoints}

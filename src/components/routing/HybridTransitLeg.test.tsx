@@ -86,6 +86,8 @@ describe("HybridTransitLeg", () => {
     expect(streetcarHtml).toContain(`background-color:${TRANSIT_BADGE_FALLBACK_BG}`);
     expect(streetcarHtml).toContain("color:#ffffff");
     expect(streetcarHtml).toContain(`border-color:${TRANSIT_COLOR}`);
+    expect(streetcarHtml).toContain(">510<");
+    expect(streetcarHtml).toContain("Streetcar 510 Spadina");
     expect(streetcarHtml).toContain("Spadina Station");
     expect(streetcarHtml).toContain("King St West");
     expect(streetcarHtml).not.toContain("7:52 AM");
@@ -108,6 +110,8 @@ describe("HybridTransitLeg", () => {
     );
     expect(busHtml).toContain("lucide-bus");
     expect(busHtml).toContain("background-color:#D92D20;color:#FFFFFF");
+    expect(busHtml).toContain(">7<");
+    expect(busHtml).toContain("Bus 7 Bathurst");
     expect(busHtml).toContain("7:52 AM");
     expect(busHtml).toContain("8:07 AM");
 
@@ -116,6 +120,8 @@ describe("HybridTransitLeg", () => {
     );
     expect(subwayHtml).toContain("lucide-train-front");
     expect(subwayHtml).toContain("background-color:#F0CC49;color:#20202b");
+    expect(subwayHtml).toContain(">Line 1<");
+    expect(subwayHtml).toContain("Subway Line 1 Yonge-University");
   });
 
   it("omits intermediate stops toggle when undefined or empty, and toggles ordered stop list when present", () => {

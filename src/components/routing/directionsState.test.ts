@@ -60,7 +60,7 @@ function makeCandidate(shortName = "1"): HybridRouteCandidate {
 }
 
 describe("directionsState", () => {
-  it("auto-enters hybrid_detail for a new hybrid tripKey, returns to choice on BACK_FROM_HYBRID, re-enters on OPEN_HYBRID_DETAIL or new tripKey", () => {
+  it("lands on choice for a new hybrid trip, updates selection on SELECT_CANDIDATE, and enters hybrid_detail only via OPEN_HYBRID_DETAIL", () => {
     const tripA: TripRoutesState = {
       status: "hybrid",
       tripKey: "trip-A",
@@ -85,31 +85,63 @@ describe("directionsState", () => {
       }).screen,
     ).toBe("choice");
 
-    // Auto-detail for trip-A
-    const viewA1 = selectDirectionsView(state, tripA);
-    expect(viewA1.screen).toBe("hybrid_detail");
-    if (viewA1.screen === "hybrid_detail") {
-      expect(viewA1.candidateIndex).toBe(0);
-      expect(viewA1.expandedWalkLegs).toEqual([]);
-      expect(viewA1.expandedTransitLegs).toEqual([]);
-      expect(viewA1.activeHybridStep).toBeNull();
+    // New hybrid trip stays on choice (no auto-detail) with candidateIndex 0
+    const initialChoice = selectDirectionsView(state, tripA);
+    expect(initialChoice).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      optionsOpen: false,
+    });
+
+    // SELECT_CANDIDATE updates candidateIndex while remaining on choice
+    state = directionsReducer(state, { type: "SELECT_CANDIDATE", tripKey: "trip-A", index: 1 });
+    const afterSelectChoice = selectDirectionsView(state, tripA);
+    expect(afterSelectChoice).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 1,
+      optionsOpen: false,
+    });
+
+    // OPEN_HYBRID_DETAIL enters hybrid_detail for the selected candidate
+    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-A" });
+    const detailSelected = selectDirectionsView(state, tripA);
+    expect(detailSelected.screen).toBe("hybrid_detail");
+    if (detailSelected.screen === "hybrid_detail") {
+      expect(detailSelected.candidateIndex).toBe(1);
+      expect(detailSelected.expandedWalkLegs).toEqual([]);
+      expect(detailSelected.expandedTransitLegs).toEqual([]);
+      expect(detailSelected.activeHybridStep).toBeNull();
     }
 
-    // Back from hybrid stays in choice for same tripKey
+    // BACK_FROM_HYBRID returns to choice preserving candidateIndex
     state = directionsReducer(state, { type: "BACK_FROM_HYBRID", tripKey: "trip-A" });
-    expect(selectDirectionsView(state, tripA).screen).toBe("choice");
+    expect(selectDirectionsView(state, tripA)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 1,
+      optionsOpen: false,
+    });
 
-    // Clicking Details re-opens hybrid_detail
-    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-A" });
-    expect(selectDirectionsView(state, tripA).screen).toBe("hybrid_detail");
+    // OPEN_HYBRID_DETAIL can jump to an explicit candidate index
+    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-A", index: 0 });
+    const detailExplicit = selectDirectionsView(state, tripA);
+    expect(detailExplicit.screen).toBe("hybrid_detail");
+    if (detailExplicit.screen === "hybrid_detail") {
+      expect(detailExplicit.candidateIndex).toBe(0);
+    }
 
-    // Back again, then changing tripKey to trip-B auto-enters hybrid_detail again
-    state = directionsReducer(state, { type: "BACK_FROM_HYBRID", tripKey: "trip-A" });
-    expect(selectDirectionsView(state, tripA).screen).toBe("choice");
-    expect(selectDirectionsView(state, tripB).screen).toBe("hybrid_detail");
+    // Changing tripKey returns to choice with candidateIndex reset to 0 for the new tripKey
+    expect(selectDirectionsView(state, tripB)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      optionsOpen: false,
+    });
   });
 
-  it("resets dismissedAutoDetailTripKey and active step selections on TRIP_EDITED so returning to Hybrid A auto-enters hybrid_detail", () => {
+  it("resets hybridDetail, walkDetail, and active step selections on TRIP_EDITED", () => {
     const tripA: TripRoutesState = {
       status: "hybrid",
       tripKey: "trip-A",
@@ -122,24 +154,25 @@ describe("directionsState", () => {
     };
 
     let state = initialDirectionsState();
+    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-A" });
     state = directionsReducer(state, { type: "SELECT_WALK_STEP", step: 1 });
     state = directionsReducer(state, {
       type: "SELECT_HYBRID_STEP",
       tripKey: "trip-A",
       step: { legIndex: 0, stepIndex: 1 },
     });
-    state = directionsReducer(state, { type: "BACK_FROM_HYBRID", tripKey: "trip-A" });
-    expect(selectDirectionsView(state, tripA).screen).toBe("choice");
+    expect(selectDirectionsView(state, tripA).screen).toBe("hybrid_detail");
 
-    // Editing the trip clears dismissedAutoDetailTripKey and step selections
+    // Editing the trip exits detail and clears active step selections
     state = directionsReducer(state, { type: "TRIP_EDITED" });
-    expect(state.dismissedAutoDetailTripKey).toBeNull();
+    expect(state.hybridDetail).toBe(false);
+    expect(state.walkDetail).toBe(false);
     expect(state.walkStep).toBeNull();
     expect(state.activeHybridStep).toBeNull();
 
-    // User visits Walk B, then returns to Hybrid A -> auto-enters hybrid_detail again
+    // Returning to Hybrid A lands on choice instead of auto-entering hybrid_detail
     expect(selectDirectionsView(state, walkB).screen).toBe("choice");
-    expect(selectDirectionsView(state, tripA).screen).toBe("hybrid_detail");
+    expect(selectDirectionsView(state, tripA).screen).toBe("choice");
   });
 
   it("resets expanded legs and activeHybridStep when switching candidate or collapsing the owning walk leg", () => {
@@ -157,6 +190,7 @@ describe("directionsState", () => {
     };
 
     let state = initialDirectionsState();
+    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-A" });
     state = directionsReducer(state, { type: "TOGGLE_WALK_LEG", tripKey: "trip-A", legIndex: 0 });
     state = directionsReducer(state, {
       type: "TOGGLE_TRANSIT_STOPS",
@@ -225,8 +259,11 @@ describe("directionsState", () => {
       expect(view.activeHybridStep).toBeNull();
     }
 
-    // New tripKey B scopes out trip-A's candidateIndex & expansions
+    // Opening a new tripKey B lands on choice with candidateIndex 0, and OPEN_HYBRID_DETAIL scopes out trip-A
+    expect(selectDirectionsView(state, tripB).screen).toBe("choice");
+    state = directionsReducer(state, { type: "OPEN_HYBRID_DETAIL", tripKey: "trip-B" });
     const viewB = selectDirectionsView(state, tripB);
+    expect(viewB.screen).toBe("hybrid_detail");
     if (viewB.screen === "hybrid_detail") {
       expect(viewB.candidateIndex).toBe(0);
       expect(viewB.expandedWalkLegs).toEqual([]);
@@ -245,6 +282,7 @@ describe("directionsState", () => {
     expect(selectDirectionsView(state, walkReady)).toEqual({
       screen: "choice",
       routeId: "recommended",
+      candidateIndex: 0,
       optionsOpen: false,
     });
 
@@ -270,6 +308,7 @@ describe("directionsState", () => {
     expect(selectDirectionsView(state, walkReady)).toEqual({
       screen: "choice",
       routeId: "shortest",
+      candidateIndex: 0,
       optionsOpen: true,
     });
   });

@@ -94,25 +94,23 @@ function makeCandidate(
 }
 
 describe("HybridRouteDetailPanel", () => {
-  it("renders header, walk-only time range, distance subtitle, Steepest part banner, and omits Start navigation and ElevationChart", () => {
+  it("renders header, walk-only time range, distance subtitle, Steepest part banner, and omits tabs, Start navigation, and ElevationChart", () => {
     const html = renderToStaticMarkup(
       <HybridRouteDetailPanel
         endpoints={endpoints}
-        candidates={[makeCandidate("1")]}
-        candidateIndex={0}
+        candidate={makeCandidate("1")}
         limitPct={8.33}
         expandedWalkLegs={[]}
         expandedTransitLegs={[]}
         activeHybridStep={null}
         onBack={vi.fn()}
-        onSelectCandidate={vi.fn()}
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}
       />,
     );
 
-    expect(html).toContain("Line 1 · 7:52–8:07 AM");
+    expect(html).toContain("Subway Line 1 Yonge-University · 7:52–8:07 AM");
     expect(html).toContain("16–19 min");
     expect(html).toContain("Walk 450 m · 1.6 km total");
     expect(html).toContain("Steepest part 6.8% for 84 m · close to your 8.33% limit");
@@ -127,7 +125,7 @@ describe("HybridRouteDetailPanel", () => {
     expect(html).not.toContain("Elevation along the route");
   });
 
-  it("renders candidate tabs when 2+ candidates exist, partial status banner, and expands transit/walk legs", () => {
+  it("renders partial status banner and expands transit/walk legs for the selected candidate without tabs", () => {
     const c1 = makeCandidate("1", {
       accessibilityStatus: "partial",
       summary: {
@@ -148,39 +146,30 @@ describe("HybridRouteDetailPanel", () => {
         },
       ],
     });
-    const c2 = makeCandidate("510");
 
     const html = renderToStaticMarkup(
       <HybridRouteDetailPanel
         endpoints={endpoints}
-        candidates={[c1, c2]}
-        candidateIndex={0}
+        candidate={c1}
         limitPct={8.33}
         expandedWalkLegs={[0]}
         expandedTransitLegs={[1]}
         activeHybridStep={{ legIndex: 0, stepIndex: 1 }}
         onBack={vi.fn()}
-        onSelectCandidate={vi.fn()}
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}
       />,
     );
 
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('role="tab"');
-    expect(html).toContain('id="hybrid-candidate-tab-0"');
-    expect(html).toContain('aria-controls="hybrid-candidate-panel"');
-    expect(html).toContain('id="hybrid-candidate-panel"');
-    expect(html).toContain('role="tabpanel"');
-    expect(html).toContain('aria-labelledby="hybrid-candidate-tab-0"');
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain("510");
+    expect(html).not.toContain('role="tablist"');
+    expect(html).not.toContain('role="tabpanel"');
+    expect(html).not.toContain("aria-labelledby");
     expect(html).toContain("Elevator out of service at Museum");
     expect(html).toContain("Wellesley Station");
     expect(html).toContain("Turn right onto Bay St");
     expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain("#f0eff5");
+    expect(html).toContain("bg-surface-neutral");
   });
 
   it("renders unverified steepest note, google_fallback, blocked walk leg, and not_accessible transit leg", () => {
@@ -237,14 +226,12 @@ describe("HybridRouteDetailPanel", () => {
     const html = renderToStaticMarkup(
       <HybridRouteDetailPanel
         endpoints={endpoints}
-        candidates={[blockedCandidate]}
-        candidateIndex={0}
+        candidate={blockedCandidate}
         limitPct={8.33}
         expandedWalkLegs={[]}
         expandedTransitLegs={[]}
         activeHybridStep={null}
         onBack={vi.fn()}
-        onSelectCandidate={vi.fn()}
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}

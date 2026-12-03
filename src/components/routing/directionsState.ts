@@ -10,9 +10,9 @@ export interface ActiveHybridStep {
 export interface DirectionsState {
   routeId: RouteId;
   walkDetail: boolean;
+  hybridDetail: boolean;
   optionsOpen: boolean;
   walkStep: number | null;
-  dismissedAutoDetailTripKey: string | null;
   activeHybridTripKey: string | null;
   candidateIndex: number;
   expandedWalkLegs: number[];
@@ -27,7 +27,7 @@ export type DirectionsAction =
   | { type: "SELECT_WALK_STEP"; step: number | null }
   | { type: "TOGGLE_OPTIONS" }
   | { type: "BACK_FROM_HYBRID"; tripKey: string }
-  | { type: "OPEN_HYBRID_DETAIL"; tripKey: string }
+  | { type: "OPEN_HYBRID_DETAIL"; tripKey: string; index?: number }
   | { type: "SELECT_CANDIDATE"; tripKey: string; index: number }
   | { type: "TOGGLE_WALK_LEG"; tripKey: string; legIndex: number }
   | { type: "TOGGLE_TRANSIT_STOPS"; tripKey: string; legIndex: number }
@@ -38,6 +38,7 @@ export type DirectionsView =
   | {
       screen: "choice";
       routeId: RouteId;
+      candidateIndex: number;
       optionsOpen: boolean;
     }
   | {
@@ -59,9 +60,9 @@ export function initialDirectionsState(): DirectionsState {
   return {
     routeId: "recommended",
     walkDetail: false,
+    hybridDetail: false,
     optionsOpen: false,
     walkStep: null,
-    dismissedAutoDetailTripKey: null,
     activeHybridTripKey: null,
     candidateIndex: 0,
     expandedWalkLegs: [],
@@ -109,16 +110,21 @@ export function directionsReducer(
     case "BACK_FROM_HYBRID":
       return {
         ...state,
-        dismissedAutoDetailTripKey: action.tripKey,
+        hybridDetail: false,
         activeHybridStep: null,
       };
     case "OPEN_HYBRID_DETAIL": {
       const scoped = scopedHybridState(state, action.tripKey);
+      const nextIndex = action.index ?? scoped.candidateIndex;
+      const changedCandidate = nextIndex !== scoped.candidateIndex;
       return {
         ...state,
-        ...scoped,
-        dismissedAutoDetailTripKey: null,
+        candidateIndex: nextIndex,
+        expandedWalkLegs: changedCandidate ? [] : scoped.expandedWalkLegs,
+        expandedTransitLegs: changedCandidate ? [] : scoped.expandedTransitLegs,
+        hybridDetail: true,
         activeHybridTripKey: action.tripKey,
+        activeHybridStep: null,
       };
     }
     case "SELECT_CANDIDATE":
@@ -172,7 +178,8 @@ export function directionsReducer(
     case "TRIP_EDITED":
       return {
         ...state,
-        dismissedAutoDetailTripKey: null,
+        walkDetail: false,
+        hybridDetail: false,
         walkStep: null,
         activeHybridStep: null,
       };
@@ -184,26 +191,29 @@ export function selectDirectionsView(
   trip: TripRoutesState,
 ): DirectionsView {
   if (trip.status === "hybrid") {
-    if (state.dismissedAutoDetailTripKey === trip.tripKey) {
-      return {
-        screen: "choice",
-        routeId: state.routeId,
-        optionsOpen: state.optionsOpen,
-      };
-    }
     const scoped = scopedHybridState(state, trip.tripKey);
     const candidateIndex =
       scoped.candidateIndex >= 0 && scoped.candidateIndex < trip.candidates.length
         ? scoped.candidateIndex
         : 0;
+
+    if (state.hybridDetail && state.activeHybridTripKey === trip.tripKey) {
+      return {
+        screen: "hybrid_detail",
+        tripKey: trip.tripKey,
+        candidateIndex,
+        candidate: trip.candidates[candidateIndex],
+        expandedWalkLegs: scoped.expandedWalkLegs,
+        expandedTransitLegs: scoped.expandedTransitLegs,
+        activeHybridStep: scoped.activeHybridStep,
+      };
+    }
+
     return {
-      screen: "hybrid_detail",
-      tripKey: trip.tripKey,
+      screen: "choice",
+      routeId: state.routeId,
       candidateIndex,
-      candidate: trip.candidates[candidateIndex],
-      expandedWalkLegs: scoped.expandedWalkLegs,
-      expandedTransitLegs: scoped.expandedTransitLegs,
-      activeHybridStep: scoped.activeHybridStep,
+      optionsOpen: state.optionsOpen,
     };
   }
 
@@ -218,6 +228,7 @@ export function selectDirectionsView(
   return {
     screen: "choice",
     routeId: state.routeId,
+    candidateIndex: 0,
     optionsOpen: state.optionsOpen,
   };
 }
