@@ -128,7 +128,7 @@ describe("buildWalkMapModel", () => {
     expect(walkedModel.segments[1].walkedPart!.path).toHaveLength(2);
   });
 
-  it("emits segmentLabel callouts for Steep+ and Stairs? segments outside step mode", () => {
+  it("emits segmentLabel callouts for Steep+ and Possible stairs segments outside step mode", () => {
     const detailModel = buildWalkMapModel({
       route: makeFiveTierRoute(),
       mode: "detail",
@@ -137,7 +137,26 @@ describe("buildWalkMapModel", () => {
       ["fx-2", "6%"],
       ["fx-3", "9%"],
       ["seg-inacc", "11% Inaccessible"],
-      ["fx-5", "Stairs?"],
+      ["fx-5", "Possible stairs"],
+    ]);
+
+    const combinedRoute = makeFiveTierRoute();
+    const combinedModel = buildWalkMapModel({
+      route: {
+        ...combinedRoute,
+        segments: combinedRoute.segments.map((s) =>
+          s.edgeId === "fx-3" || s.edgeId === "seg-inacc"
+            ? { ...s, flags: { ...s.flags, stairsSuspected: true } }
+            : s,
+        ),
+      },
+      mode: "detail",
+    });
+    expect(combinedModel.segmentCallouts.map((c) => [c.edgeId, c.text])).toEqual([
+      ["fx-2", "6%"],
+      ["fx-3", "9% · Possible stairs"],
+      ["seg-inacc", "11% Inaccessible · Possible stairs"],
+      ["fx-5", "Possible stairs"],
     ]);
 
     const stepModel = buildWalkMapModel({

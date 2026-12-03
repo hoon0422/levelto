@@ -136,13 +136,45 @@ describe("buildHybridMapModel", () => {
     expect(model.segmentCallouts.map((c) => [c.edgeId, c.text])).toEqual([
       ["h-steep", "6%"],
       ["h-very-steep", "9%"],
-      ["h-inacc", "11% Inaccessible Stairs?"],
+      ["h-inacc", "11% Inaccessible · Possible stairs"],
     ]);
     expect(model.stairHazards).toHaveLength(1);
     expect(model.stairHazards[0]).toMatchObject({
       legIndex: 0,
       edgeId: "h-inacc",
     });
+
+    const baseWalkLeg = candidate.legs[0];
+    if (baseWalkLeg.type !== "walk" || baseWalkLeg.source !== "levelto") {
+      throw new Error("Expected levelto walk leg");
+    }
+    const stairsModel = buildHybridMapModel({
+      candidate: {
+        ...candidate,
+        legs: [
+          {
+            ...baseWalkLeg,
+            route: {
+              ...baseWalkLeg.route,
+              segments: baseWalkLeg.route.segments.map((s) =>
+                s.edgeId === "h-flat" || s.edgeId === "h-very-steep"
+                  ? { ...s, flags: { ...s.flags, stairsSuspected: true } }
+                  : s,
+              ),
+            },
+          },
+        ],
+      },
+      expandedTransitLegs: [],
+      activeStep: null,
+      endpoints,
+    });
+    expect(stairsModel.segmentCallouts.map((c) => [c.edgeId, c.text])).toEqual([
+      ["h-flat", "Possible stairs"],
+      ["h-steep", "6%"],
+      ["h-very-steep", "9% · Possible stairs"],
+      ["h-inacc", "11% Inaccessible · Possible stairs"],
+    ]);
   });
 
   it("renders TransitLeg teal polyline, stop dots, vehicle box, and emits intermediateStopMarkers only when legIndex is expanded", () => {
