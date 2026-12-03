@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { routeMessage } from "./messageText";
+import { routeMessage, walkFallbackNotice } from "./messageText";
 
 describe("routeMessage", () => {
   it("explains a slope limit failure with the grade that would be needed", () => {
@@ -60,5 +60,40 @@ describe("routeMessage", () => {
   });
   it("asks for a place in every stop row", () => {
     expect(routeMessage({ status: "no_stop" }, 8.33).title).toBe("Choose a place for every stop.");
+  });
+
+  it("explains unavailable transit beyond 3 km for NO_TRANSIT_FOUND and TRANSIT_UNAVAILABLE with formatted distance", () => {
+    const noTransit = routeMessage(
+      {
+        status: "unavailable",
+        reason: "NO_TRANSIT_FOUND",
+        straightDistanceM: 4200,
+      },
+      8.33,
+    );
+    expect(noTransit.title).toBe("No transit route found.");
+    expect(noTransit.detail).toContain("4.2 km");
+
+    const unavailable = routeMessage(
+      {
+        status: "unavailable",
+        reason: "TRANSIT_UNAVAILABLE",
+        straightDistanceM: 3500,
+        transitError: { code: "DAILY_LIMIT", message: "Daily limit reached" },
+      },
+      8.33,
+    );
+    expect(unavailable.title).toBe("Transit routing is temporarily unavailable.");
+    expect(unavailable.detail).toContain("3.5 km");
+  });
+
+  it("returns fallback banner wording for 1-3 km walk fallbacks", () => {
+    const noTransit = walkFallbackNotice("NO_TRANSIT_FOUND", 1800);
+    expect(noTransit.title).toBe("Showing walking routes instead");
+    expect(noTransit.detail).toContain("1.8 km");
+
+    const unavailable = walkFallbackNotice("TRANSIT_UNAVAILABLE");
+    expect(unavailable.title).toBe("Showing walking routes instead");
+    expect(unavailable.detail).toMatch(/unavailable/i);
   });
 });

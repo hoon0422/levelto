@@ -54,11 +54,36 @@ Options and cutover behavior:
 - `--prune` (deletes stale/orphaned `r{row}_c{col}.json` tiles from the bucket after `index.json` succeeds)
 - Atomic upload order: non-index tile JSON files upload first in parallel (`cache-control: 3600`, `x-upsert: true`), and `index.json` uploads last (`cache-control: 60`) only if every tile upload succeeds.
 
+## Build & Upload TTC Static GTFS
+
+Extract lightweight `stops.json`, `patterns.json`, and `manifest.json` from Open Toronto's official `merged-gtfs-ttc-routes-and-schedules` (`completegtfs.zip`) into `../public/data/ttc/` (raw archive cached under `pipeline/raw/ttc/`):
+
+```bash
+uv run --directory pipeline python -m levelto_pipeline.ttc
+```
+
+Options:
+
+- `--raw-dir <dir>` (local raw cache directory; TTC archive stored under `<raw-dir>/ttc/`, defaults to `pipeline/raw`)
+- `--out-dir <dir>` (output directory for `stops.json`, `patterns.json`, and `manifest.json`, defaults to `public/data/ttc`)
+- `--gtfs-zip <path>` / `--force-refresh` / `--skip-fetch` (mutually exclusive source controls)
+
+Upload the extracted TTC JSON bundle to the `ttc/` prefix of the public Supabase Storage bucket `pedestrian-tiles` (reads `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` from `../.env`):
+
+```bash
+uv run --directory pipeline python scripts/upload_ttc.py
+```
+
+Options and cutover behavior:
+
+- `[ttc_dir]` (optional positional path; defaults to `../public/data/ttc/`)
+- Atomic upload order: `ttc/stops.json` and `ttc/patterns.json` upload first (`cache-control: 3600`, `x-upsert: true`), and `ttc/manifest.json` uploads last (`cache-control: 60`) only if both data files succeed.
+
 ## Datasets (`raw/` is gitignored)
 
 - Open Toronto Pedestrian Network (87,105 edges) & Toronto Centreline
 - NRCan HRDEM `hrdem-mosaic-1m` DTM COG (partial windowed reads in `EPSG:3979`; fetched 1m DTM blocks are cached compressed in `pipeline/raw/hrdem/`)
 - OpenStreetMap Overpass `highway=steps` (indoor/underground & `railway=subway_entrance` filtered; 1m+ asymmetric stairs matching) & `bridge=*` (with mirror failover and `raw/osm/` cache)
 - Open Toronto Traffic Signals Tabular (APS `PX` integer join)
-- Open Toronto TTC Routes and Schedules GTFS (`stops.txt` `wheelchair_boarding`)
+- Open Toronto Merged TTC GTFS (`merged-gtfs-ttc-routes-and-schedules` / `completegtfs.zip`, cached in `pipeline/raw/ttc/`)
 - Open Toronto Park Washroom Facilities + CREM Public Washrooms

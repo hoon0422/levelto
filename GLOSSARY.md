@@ -20,6 +20,9 @@ _Avoid_: slope (when a number is meant), incline
 **Peak Grade**:
 The steepest short stretch inside a segment; shown and warned about, never used to block a route.
 
+**Slope Tier**:
+One of five Grade bands for a Segment: `Flat` (0–2%), `Gentle` (2–5%), `Steep` (5–8%), `Very steep` (8–10%), and `Inaccessible` (10%+).
+
 **Stairs**:
 A physical flight of steps on or beside a segment, known only with low confidence.
 _Avoid_: steps (that word means guidance steps)
@@ -67,3 +70,25 @@ _Avoid_: leg, direction
 
 **Unroutable Under Preset**:
 The outcome when no Recommended Route exists because of the Grade Limit or Barriers.
+
+### Hybrid Routing
+
+**Hybrid Route**:
+A trip combining public transit with Pedestrian Network walking routes.
+_Avoid_: multimodal route, mixed route
+
+**Walk Leg**:
+A walking stretch within a Hybrid Route, either routed on the Pedestrian Network or kept as an unverified fallback.
+_Avoid_: walk segment, walk step
+
+**Transit Leg**:
+A single public transit ride within a Hybrid Route between a boarding stop and an alighting stop.
+_Avoid_: transit segment, transit step
+
+**Elevator Outage**:
+A live TTC accessibility alert reporting an out-of-service elevator at a station, warning riders and demoting affected Transit Legs without blocking the route.
+_Avoid_: escalator outage, service alert, disruption
+
+**Station Entrance**:
+A named street-level access point of a TTC station surfaced as a navigational hint without changing Walk Leg endpoints.
+_Avoid_: exit number, portal
