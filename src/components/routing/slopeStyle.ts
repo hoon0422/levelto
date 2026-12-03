@@ -86,8 +86,8 @@ export function segmentLabel(seg: WalkRouteSegment): string | null {
   } else if (seg.slopeTier === "steep" || seg.slopeTier === "very_steep") {
     parts.push(`${Math.round(Math.abs(seg.gradePct))}%`);
   }
-  if (seg.flags.stairsSuspected) parts.push("Stairs?");
-  return parts.length ? parts.join(" ") : null;
+  if (seg.flags.stairsSuspected) parts.push("Possible stairs");
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /** Middle vertex of the segment path (average of the two middle ones for an even count). */
