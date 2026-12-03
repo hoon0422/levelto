@@ -5,9 +5,13 @@ import {
   MAX_HYBRID_CANDIDATES,
   WALK_FALLBACK_MAX_STRAIGHT_M,
   planRoute,
+  type TransitElevatorAlert,
+  type TransitIntermediateStop,
   type TransitItinerary,
   type TransitLeg,
+  type TransitLegAccessibility,
   type TransitProvider,
+  type TransitStationEntrance,
 } from "@/lib/routing";
 import type { GraphTile } from "@/lib/routing/types";
 import { createFixtureSource, makeEdge } from "./hybrid-test-fixtures";
@@ -584,6 +588,8 @@ describe("planRoute — multi-leg transfers, summary aggregation, and walk optio
         transferCount: 0,
         unverifiedWalkLegCount: 0,
         blockedWalkLegCount: 0,
+        notAccessibleTransitLegCount: 0,
+        elevatorOutageCount: 0,
       });
     }
   });
@@ -1265,6 +1271,8 @@ describe("planRoute — Ticket 03 Walk Leg edge policies", () => {
         transferCount: 0,
         unverifiedWalkLegCount: 1,
         blockedWalkLegCount: 1,
+        notAccessibleTransitLegCount: 0,
+        elevatorOutageCount: 0,
       });
 
       expect(candidate.legs[0]).toEqual({
@@ -1734,6 +1742,161 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
         return transit?.type === "transit" ? transit.line.shortName : undefined;
       });
       expect(lineNames).toEqual(["510", "504", "501"]);
+    }
+  });
+
+  it("collapses multiple departure times of the same transit route into the earliest departure so distinct routes fill MAX_HYBRID_CANDIDATES", async () => {
+    const r0c0: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        a1: { lat: 43.651, lng: -79.395, z: 80 },
+        a2: { lat: 43.6525, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "a1",
+          v: "a2",
+          len: 167,
+          name: "Access Ave",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+      ],
+    };
+    const r0c1: GraphTile = {
+      tileId: "r0_c1",
+      nodes: {
+        d1: { lat: 43.6525, lng: -79.37, z: 80 },
+        d2: { lat: 43.662, lng: -79.37, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_skipped_departure",
+          u: "d1",
+          v: "d2",
+          len: 100,
+          name: "Skipped Departure St",
+          pts: [
+            [43.6525, -79.37],
+            [43.662, -79.37],
+          ],
+        }),
+      ],
+    };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0, r0_c1: r0c1 });
+
+    const makeTimeSlot = (
+      shortName: string,
+      depName: string,
+      arrName: string,
+      timeIso: string,
+      waitDurationSec: number,
+      lng = -79.395,
+    ): TransitItinerary => ({
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng },
+          distanceM: 167,
+          durationSec: 130,
+          points: [
+            [43.651, -79.395],
+            [43.6525, lng],
+          ],
+          instructions: [`Walk to ${depName}`],
+        },
+        makeTransitLeg({
+          line: { name: `Route ${shortName}`, shortName, vehicleType: "SUBWAY" },
+          departureStop: { name: depName, location: { lat: 43.6525, lng }, timeIso },
+          arrivalStop: { name: arrName, location: { lat: 43.662, lng: -79.395 } },
+          durationSec: 300,
+        }),
+      ],
+      waitDurationSec,
+      totalDistanceM: 1067,
+      totalDurationSec: 430 + waitDurationSec,
+    });
+
+    const earliestSameRoute = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:05:00Z",
+      60,
+    );
+    const laterSameRoute1 = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:10:00Z",
+      360,
+      -79.37,
+    );
+    const laterSameRoute2 = makeTimeSlot(
+      "1",
+      "Queen's Park",
+      "Museum",
+      "2026-12-01T14:15:00Z",
+      660,
+      -79.37,
+    );
+    const altDifferentLine = makeTimeSlot(
+      "510",
+      "Spadina Ave",
+      "College St",
+      "2026-12-01T14:08:00Z",
+      120,
+    );
+    const altDifferentStops = makeTimeSlot(
+      "1",
+      "St Patrick",
+      "St George",
+      "2026-12-01T14:09:00Z",
+      150,
+    );
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [
+              earliestSameRoute,
+              laterSameRoute1,
+              laterSameRoute2,
+              altDifferentLine,
+              altDifferentStops,
+            ],
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.662, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(fetchTile).not.toHaveBeenCalledWith("r0_c1");
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(3);
+      const summaries = result.candidates.map((c) => {
+        const transit = c.legs.find((l) => l.type === "transit");
+        return transit?.type === "transit"
+          ? [transit.line.shortName, transit.departureStop.name, transit.departureStop.timeIso]
+          : null;
+      });
+      expect(summaries).toEqual([
+        ["1", "Queen's Park", "2026-12-01T14:05:00Z"],
+        ["510", "Spadina Ave", "2026-12-01T14:08:00Z"],
+        ["1", "St Patrick", "2026-12-01T14:09:00Z"],
+      ]);
     }
   });
 
@@ -2406,5 +2569,751 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
       },
     });
     expect(unavailableResult.straightDistanceM).toBeGreaterThan(WALK_FALLBACK_MAX_STRAIGHT_M);
+  });
+});
+
+describe("planRoute — TTC transit accessibility contract, status classification, and elevator outage ranking", () => {
+  it("preserves extended TransitLeg/TransitStopInfo fields and keeps accessible and unknown legs in accessible status with zero outage/blocked counts", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s1: { lat: 43.6525, lng: -79.395, z: 80 },
+        s3: { lat: 43.6615, lng: -79.395, z: 80 },
+        d: { lat: 43.663, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "o",
+          v: "s1",
+          len: 167,
+          name: "Queen St W",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_egress",
+          u: "s3",
+          v: "d",
+          len: 167,
+          name: "Bloor St W",
+          pts: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const depEntrance: TransitStationEntrance = {
+      name: "Queen & Spadina Entrance",
+      location: { lat: 43.6526, lng: -79.3951 },
+      wheelchairBoarding: "accessible",
+    };
+    const arrEntrance: TransitStationEntrance = {
+      name: "Bloor North Entrance",
+      location: { lat: 43.6606, lng: -79.3951 },
+      wheelchairBoarding: "unknown",
+    };
+    const intermediateStops: TransitIntermediateStop[] = [
+      { name: "Dundas Station", location: { lat: 43.6561, lng: -79.3802 } },
+    ];
+    const alerts: TransitElevatorAlert[] = [];
+    const accessibleState: TransitLegAccessibility = "accessible";
+    const unknownState: TransitLegAccessibility = "unknown";
+
+    const itinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk to station"],
+        },
+        makeTransitLeg({
+          departureStop: {
+            name: "Queen Station",
+            location: { lat: 43.6525, lng: -79.395 },
+            entrances: [depEntrance],
+          },
+          arrivalStop: {
+            name: "Bloor-Yonge Station",
+            location: { lat: 43.6605, lng: -79.395 },
+            entrances: [arrEntrance],
+          },
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY", agencyName: "TTC" },
+          accessibility: accessibleState,
+          intermediateStops,
+          elevatorAlerts: alerts,
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.6605, lng: -79.395 },
+          endLocation: { lat: 43.6615, lng: -79.395 },
+          distanceM: 60,
+          durationSec: 50,
+          points: [
+            [43.6605, -79.395],
+            [43.6615, -79.395],
+          ],
+          instructions: ["Transfer indoors"],
+        },
+        makeTransitLeg({
+          departureStop: { name: "Regional Bus Terminal", location: { lat: 43.661, lng: -79.395 } },
+          arrivalStop: { name: "Stop C", location: { lat: 43.6615, lng: -79.395 } },
+          line: {
+            name: "GO Bus 21",
+            shortName: "21",
+            vehicleType: "BUS",
+            agencyName: "GO Transit",
+          },
+          accessibility: unknownState,
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.6615, lng: -79.395 },
+          endLocation: { lat: 43.663, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+          instructions: ["Walk to destination"],
+        },
+      ],
+      waitDurationSec: 60,
+      totalDistanceM: 2200,
+      totalDurationSec: 1100,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({ status: "OK", itineraries: [itinerary] }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.663, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      const candidate = result.candidates[0]!;
+      expect(candidate.accessibilityStatus).toBe("accessible");
+      expect(candidate.summary.notAccessibleTransitLegCount).toBe(0);
+      expect(candidate.summary.elevatorOutageCount).toBe(0);
+
+      const subwayLeg = candidate.legs[1];
+      expect(subwayLeg?.type).toBe("transit");
+      if (subwayLeg?.type === "transit") {
+        expect(subwayLeg.accessibility).toBe("accessible");
+        expect(subwayLeg.departureStop.entrances).toEqual([depEntrance]);
+        expect(subwayLeg.arrivalStop.entrances).toEqual([arrEntrance]);
+        expect(subwayLeg.intermediateStops).toEqual(intermediateStops);
+        expect(subwayLeg.elevatorAlerts).toEqual([]);
+      }
+    }
+  });
+
+  it("marks candidate as blocked and counts notAccessibleTransitLegCount when any TransitLeg is not_accessible even if all WalkLegs pass", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s1: { lat: 43.6525, lng: -79.395, z: 80 },
+        s2: { lat: 43.6615, lng: -79.395, z: 80 },
+        d: { lat: 43.663, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "o",
+          v: "s1",
+          len: 167,
+          name: "College St",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_egress",
+          u: "s2",
+          v: "d",
+          len: 167,
+          name: "King St",
+          pts: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const itinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk to College Station"],
+        },
+        makeTransitLeg({
+          departureStop: { name: "College Station", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "King Station", location: { lat: 43.6615, lng: -79.395 } },
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY", agencyName: "TTC" },
+          accessibility: "not_accessible",
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.6615, lng: -79.395 },
+          endLocation: { lat: 43.663, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+          instructions: ["Walk to destination"],
+        },
+      ],
+      waitDurationSec: 60,
+      totalDistanceM: 1234,
+      totalDurationSec: 760,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({ status: "OK", itineraries: [itinerary] }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.663, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      const candidate = result.candidates[0]!;
+      expect(candidate.accessibilityStatus).toBe("blocked");
+      expect(candidate.summary.blockedWalkLegCount).toBe(0);
+      expect(candidate.summary.notAccessibleTransitLegCount).toBe(1);
+      expect(candidate.summary.elevatorOutageCount).toBe(0);
+    }
+  });
+
+  it("marks candidate as partial and counts elevatorOutageCount when a TransitLeg has elevator_outage without blocking legs, while keeping blocked precedence", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s1: { lat: 43.6525, lng: -79.395, z: 80 },
+        s2: { lat: 43.6615, lng: -79.395, z: 80 },
+        d: { lat: 43.663, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_access",
+          u: "o",
+          v: "s1",
+          len: 167,
+          name: "Queen St W",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_egress",
+          u: "s2",
+          v: "d",
+          len: 167,
+          name: "Bloor St W",
+          pts: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const outageAlert: TransitElevatorAlert = {
+      stationName: "Bloor-Yonge Station",
+      headerText: "Bloor-Yonge: Elevator out of service between Line 1 and Line 2.",
+      activePeriodStart: 1796130000,
+      activePeriodEnd: 0,
+    };
+
+    const outageOnlyItinerary: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: { lat: 43.651, lng: -79.395 },
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk to Queen Station"],
+        },
+        makeTransitLeg({
+          departureStop: { name: "Queen Station", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "Bloor-Yonge Station", location: { lat: 43.6605, lng: -79.395 } },
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY", agencyName: "TTC" },
+          accessibility: "elevator_outage",
+          elevatorAlerts: [outageAlert],
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.6605, lng: -79.395 },
+          endLocation: { lat: 43.6615, lng: -79.395 },
+          distanceM: 60,
+          durationSec: 50,
+          points: [
+            [43.6605, -79.395],
+            [43.6615, -79.395],
+          ],
+          instructions: ["Transfer indoors"],
+        },
+        makeTransitLeg({
+          departureStop: { name: "Bloor-Yonge Station", location: { lat: 43.6605, lng: -79.395 } },
+          arrivalStop: { name: "Bay Station", location: { lat: 43.6615, lng: -79.395 } },
+          line: { name: "Line 2", shortName: "2", vehicleType: "SUBWAY", agencyName: "TTC" },
+          accessibility: "elevator_outage",
+          elevatorAlerts: [outageAlert],
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.6615, lng: -79.395 },
+          endLocation: { lat: 43.663, lng: -79.395 },
+          distanceM: 167,
+          durationSec: 140,
+          points: [
+            [43.6615, -79.395],
+            [43.663, -79.395],
+          ],
+          instructions: ["Walk to destination"],
+        },
+      ],
+      waitDurationSec: 60,
+      totalDistanceM: 2000,
+      totalDurationSec: 900,
+    };
+
+    const outageAndBlockedItinerary: TransitItinerary = {
+      ...outageOnlyItinerary,
+      legs: [
+        outageOnlyItinerary.legs[0]!,
+        makeTransitLeg({
+          departureStop: { name: "Queen Station", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "College Station", location: { lat: 43.658, lng: -79.395 } },
+          line: {
+            name: "Line 1 Southbound",
+            shortName: "1",
+            vehicleType: "SUBWAY",
+            agencyName: "TTC",
+          },
+          accessibility: "not_accessible",
+        }),
+        outageOnlyItinerary.legs[2]!,
+        outageOnlyItinerary.legs[3]!,
+        outageOnlyItinerary.legs[4]!,
+      ],
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [outageAndBlockedItinerary, outageOnlyItinerary],
+          }),
+        },
+      },
+      {
+        origin: { lat: 43.651, lng: -79.395 },
+        destination: { lat: 43.663, lng: -79.395 },
+        preset: "manual",
+      },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(2);
+      const partialCand = result.candidates[0]!;
+      const blockedCand = result.candidates[1]!;
+
+      expect(partialCand.accessibilityStatus).toBe("partial");
+      expect(partialCand.summary.elevatorOutageCount).toBe(2);
+      expect(partialCand.summary.notAccessibleTransitLegCount).toBe(0);
+
+      expect(blockedCand.accessibilityStatus).toBe("blocked");
+      expect(blockedCand.summary.notAccessibleTransitLegCount).toBe(1);
+      expect(blockedCand.summary.elevatorOutageCount).toBe(1);
+    }
+  });
+
+  it("ranks partial candidates with elevatorOutageCount === 0 ahead of elevatorOutageCount > 0, then stair-free, duration, and walk distance", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_stairs_outage: { lat: 43.6525, lng: -79.395, z: 80 },
+        s_flat_outage: { lat: 43.651, lng: -79.392, z: 80 },
+        s_ooc_mid: { lat: 43.651, lng: -79.3975, z: 80 },
+        s_ooc_dest: { lat: 43.665, lng: -79.395, z: 80 },
+        d: { lat: 43.6665, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_stairs_outage",
+          u: "o",
+          v: "s_stairs_outage",
+          len: 100,
+          name: "Stairs Shortcut",
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_flat_outage",
+          u: "o",
+          v: "s_flat_outage",
+          len: 200,
+          name: "Flat Ramp Ave",
+          stairs: false,
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+        }),
+        makeEdge({
+          id: "e_ooc_access_stairs",
+          u: "o",
+          v: "s_ooc_mid",
+          len: 150,
+          name: "OOC Access Stairs",
+          stairs: true,
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+        }),
+        makeEdge({
+          id: "e_egress_ok",
+          u: "s_ooc_dest",
+          v: "d",
+          len: 100,
+          name: "Dest St",
+          pts: [
+            [43.665, -79.395],
+            [43.6665, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.6665, lng: -79.395 };
+
+    // 1) Partial via OUT_OF_COVERAGE egress (elevatorOutageCount: 0, stairWarningCount: 1, slowest 700s) -> should rank #1
+    const partialFallbackWithStairs: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.3975 },
+          distanceM: 150,
+          durationSec: 150,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+          instructions: ["Walk OOC access"],
+        },
+        makeTransitLeg({
+          line: { name: "OOC Fallback Line", shortName: "O1", vehicleType: "BUS" },
+          departureStop: { name: "Stop OOC", location: { lat: 43.651, lng: -79.3975 } },
+          arrivalStop: { name: "Remote Stop", location: { lat: 43.67, lng: -79.37 } },
+          durationSec: 450,
+          accessibility: "accessible",
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.67, lng: -79.37 },
+          endLocation: destination,
+          distanceM: 120,
+          durationSec: 100,
+          points: [
+            [43.67, -79.37],
+            [43.6665, -79.395],
+          ],
+          instructions: ["Walk outside tile coverage"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1170,
+      totalDurationSec: 700,
+    };
+
+    // 2) Partial via elevator_outage, stair-free (elevatorOutageCount: 1, stairWarningCount: 0, 500s) -> should rank #2
+    const partialOutageStairFree: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.651, lng: -79.392 },
+          distanceM: 200,
+          durationSec: 200,
+          points: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+          instructions: ["Walk flat"],
+        },
+        makeTransitLeg({
+          line: { name: "Outage Flat Line", shortName: "E1", vehicleType: "SUBWAY" },
+          departureStop: { name: "Flat Outage Stop", location: { lat: 43.651, lng: -79.392 } },
+          arrivalStop: { name: "Dest Stop", location: { lat: 43.665, lng: -79.395 } },
+          durationSec: 200,
+          accessibility: "elevator_outage",
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.665, lng: -79.395 },
+          endLocation: destination,
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.665, -79.395],
+            [43.6665, -79.395],
+          ],
+          instructions: ["Walk to dest"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1200,
+      totalDurationSec: 500,
+    };
+
+    // 3) Partial via elevator_outage with stairs (elevatorOutageCount: 1, stairWarningCount: 1, fastest 300s) -> should rank #3
+    const partialOutageWithStairs: TransitItinerary = {
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: { lat: 43.6525, lng: -79.395 },
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+          instructions: ["Walk stairs"],
+        },
+        makeTransitLeg({
+          line: { name: "Outage Stairs Line", shortName: "E2", vehicleType: "SUBWAY" },
+          departureStop: { name: "Stairs Outage Stop", location: { lat: 43.6525, lng: -79.395 } },
+          arrivalStop: { name: "Dest Stop", location: { lat: 43.665, lng: -79.395 } },
+          durationSec: 100,
+          accessibility: "elevator_outage",
+        }),
+        {
+          type: "walk",
+          startLocation: { lat: 43.665, lng: -79.395 },
+          endLocation: destination,
+          distanceM: 100,
+          durationSec: 100,
+          points: [
+            [43.665, -79.395],
+            [43.6665, -79.395],
+          ],
+          instructions: ["Walk to dest"],
+        },
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1100,
+      totalDurationSec: 300,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [
+              partialOutageWithStairs,
+              partialOutageStairFree,
+              partialFallbackWithStairs,
+            ],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates.map((c) => c.accessibilityStatus)).toEqual([
+        "partial",
+        "partial",
+        "partial",
+      ]);
+      expect(
+        result.candidates.map((c) => {
+          const transit = c.legs.find((l) => l.type === "transit");
+          return transit?.type === "transit" ? transit.line.shortName : undefined;
+        }),
+      ).toEqual(["O1", "E1", "E2"]);
+    }
+  });
+
+  it("tie-breaks partial candidates with elevatorOutageCount > 0 by totalDurationSec ascending then walkDistanceM ascending", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        s_long: { lat: 43.6525, lng: -79.395, z: 80 },
+        s_short: { lat: 43.651, lng: -79.392, z: 80 },
+        s_fast: { lat: 43.651, lng: -79.3975, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e_long",
+          u: "o",
+          v: "s_long",
+          len: 200,
+          name: "Long Walk St",
+          pts: [
+            [43.651, -79.395],
+            [43.6525, -79.395],
+          ],
+        }),
+        makeEdge({
+          id: "e_short",
+          u: "o",
+          v: "s_short",
+          len: 100,
+          name: "Short Walk St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.392],
+          ],
+        }),
+        makeEdge({
+          id: "e_fast",
+          u: "o",
+          v: "s_fast",
+          len: 150,
+          name: "Fast Walk St",
+          pts: [
+            [43.651, -79.395],
+            [43.651, -79.3975],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    const makeOutageCandidate = (
+      shortName: string,
+      stop: { lat: number; lng: number },
+      walkM: number,
+      transitSec: number,
+    ): TransitItinerary => ({
+      legs: [
+        {
+          type: "walk",
+          startLocation: origin,
+          endLocation: stop,
+          distanceM: walkM,
+          durationSec: walkM,
+          points: [
+            [origin.lat, origin.lng],
+            [stop.lat, stop.lng],
+          ],
+          instructions: [`Walk ${shortName}`],
+        },
+        makeTransitLeg({
+          line: { name: `Line ${shortName}`, shortName, vehicleType: "SUBWAY" },
+          departureStop: { name: `Stop ${shortName}`, location: stop },
+          arrivalStop: { name: "Dest Stop", location: destination },
+          durationSec: transitSec,
+          accessibility: "elevator_outage",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: walkM + 900,
+      totalDurationSec: walkM + transitSec,
+    });
+
+    const tiedLongWalk = makeOutageCandidate("L1", { lat: 43.6525, lng: -79.395 }, 200, 300); // 500s, 200m
+    const tiedShortWalk = makeOutageCandidate("S1", { lat: 43.651, lng: -79.392 }, 100, 400); // 500s, 100m
+    const fastestTotal = makeOutageCandidate("F1", { lat: 43.651, lng: -79.3975 }, 150, 250); // 400s, 150m
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [tiedLongWalk, tiedShortWalk, fastestTotal],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(
+        result.candidates.map((c) => ({
+          totalDurationSec: c.summary.totalDurationSec,
+          walkDistanceM: c.summary.walkDistanceM,
+          elevatorOutageCount: c.summary.elevatorOutageCount,
+        })),
+      ).toEqual([
+        { totalDurationSec: 400, walkDistanceM: 150, elevatorOutageCount: 1 },
+        { totalDurationSec: 500, walkDistanceM: 100, elevatorOutageCount: 1 },
+        { totalDurationSec: 500, walkDistanceM: 200, elevatorOutageCount: 1 },
+      ]);
+    }
   });
 });

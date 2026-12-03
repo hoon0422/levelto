@@ -144,10 +144,14 @@ export type SteepestNote = {
   text: string;
 };
 
-/** "Steepest part 6.8% for 84 m · close to your 8.33% limit". */
-export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
-  const max = Math.max(...r.segments.map((s) => Math.abs(s.gradePct)));
-  const lengthM = r.segments
+/** Compute steepest-segment summary and limit verdict across a list of segments, or null if empty. */
+export function steepestNoteFromSegments(
+  segments: WalkRouteSegment[],
+  limitPct: number,
+): SteepestNote | null {
+  if (segments.length === 0) return null;
+  const max = Math.max(...segments.map((s) => Math.abs(s.gradePct)));
+  const lengthM = segments
     .filter((s) => Math.abs(s.gradePct) === max)
     .reduce((m, s) => m + s.lengthM, 0);
   const level = max > limitPct ? "over" : max >= limitPct * CLOSE_SHARE ? "close" : "within";
@@ -161,14 +165,26 @@ export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
   };
 }
 
-/** Colour for a grade, from the Figma slope scale (flat to the steepest). */
-export function slopeColor(gradePct: number): string {
-  const g = Math.abs(gradePct);
-  return g < 2 ? "#fbd78b" : g < 5 ? "#f59e42" : "#7a1f5c";
+/** "Steepest part 6.8% for 84 m · close to your 8.33% limit". */
+export function steepestNote(r: OkRoute, limitPct: number): SteepestNote {
+  return (
+    steepestNoteFromSegments(r.segments, limitPct) ?? {
+      maxPct: 0,
+      lengthM: 0,
+      level: "within",
+      text: `Steepest part 0% for 0 m · within your ${limitPct}% limit`,
+    }
+  );
 }
 
-export const SLOPE_SCALE_GRADIENT =
-  "linear-gradient(90deg, rgb(251, 215, 139) 0%, rgb(245, 158, 66) 33%, rgb(217, 72, 59) 66%, rgb(122, 31, 92) 100%)";
+/** Format active-step callout text shown on the map for both walk and hybrid routes. */
+export function formatStepMapLabel(
+  stepIndex: number,
+  step: Pick<WalkStep, "distanceM" | "maxGradePct">,
+): string {
+  const grade = step.maxGradePct ? ` · up to ${Number(step.maxGradePct.toFixed(1))}%` : "";
+  return `Step ${stepIndex + 1} · ${Math.round(step.distanceM)} m${grade}`;
+}
 
 export function gradeText(g: number): string {
   return `${g >= 0 ? "Uphill" : "Downhill"} ${Number(Math.abs(g).toFixed(1))}%`;
