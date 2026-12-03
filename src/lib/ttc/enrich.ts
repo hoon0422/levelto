@@ -463,18 +463,13 @@ function collectStopElevatorAlerts(
   const candidates = alertsByParent.get(parentId);
   if (!candidates || candidates.length === 0) return [];
 
-  const out: TransitElevatorAlert[] = [];
-  const seen = new Set<string>();
   const legEpoch = parseIsoEpoch(info.timeIso) ?? nowEpoch;
+  const active: TransitElevatorAlert[] = [];
   for (const alert of candidates) {
     const match = findMatchingActivePeriod(alert.activePeriods, legEpoch);
     if (!match.matched) continue;
 
-    const dedupKey = `${alert.stationName}\0${alert.headerText}`;
-    if (seen.has(dedupKey)) continue;
-    seen.add(dedupKey);
-
-    out.push({
+    active.push({
       stationName: alert.stationName,
       headerText: alert.headerText,
       ...(match.period
@@ -486,7 +481,7 @@ function collectStopElevatorAlerts(
     });
   }
 
-  return out;
+  return mergeUniqueAlerts(active);
 }
 
 function mergeUniqueAlerts(
@@ -656,6 +651,13 @@ function restoreIntermediateStops(
   return pickByPolylineProximity(afterHeadsign, leg.points);
 }
 
+const ACCESSIBILITY_PRIORITY: Record<TransitLegAccessibility, number> = {
+  not_accessible: 0,
+  elevator_outage: 1,
+  unknown: 2,
+  accessible: 3,
+};
+
 function resolveStopAccessibility(
   stop: StaticStop | null,
   stopAlerts: readonly TransitElevatorAlert[],
@@ -677,33 +679,12 @@ function resolveStopAccessibility(
 }
 
 function resolveAccessibility(
-  depStop: StaticStop | null,
-  arrStop: StaticStop | null,
-  elevatorAlerts: readonly TransitElevatorAlert[],
-  rtOk: boolean,
+  depAccessibility: TransitLegAccessibility,
+  arrAccessibility: TransitLegAccessibility,
 ): TransitLegAccessibility {
-  if (
-    depStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE ||
-    arrStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE
-  ) {
-    return "not_accessible";
-  }
-  if (elevatorAlerts.length > 0) {
-    return "elevator_outage";
-  }
-  if (
-    !depStop ||
-    !arrStop ||
-    depStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN ||
-    arrStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN
-  ) {
-    return "unknown";
-  }
-  const hasParent = Boolean(depStop.parentStationId || arrStop.parentStationId);
-  if (hasParent && !rtOk) {
-    return "unknown";
-  }
-  return "accessible";
+  return ACCESSIBILITY_PRIORITY[depAccessibility] <= ACCESSIBILITY_PRIORITY[arrAccessibility]
+    ? depAccessibility
+    : arrAccessibility;
 }
 
 function mapEntranceWheelchair(
@@ -871,9 +852,11 @@ export async function enrichTransitItineraries(
       leg.arrivalStop.entrances = arrEntrances;
     }
 
-    leg.departureStop.accessibility = resolveStopAccessibility(depStop, depAlerts, rtOk);
-    leg.arrivalStop.accessibility = resolveStopAccessibility(arrStop, arrAlerts, rtOk);
-    leg.accessibility = resolveAccessibility(depStop, arrStop, elevatorAlerts, rtOk);
+    const depAccessibility = resolveStopAccessibility(depStop, depAlerts, rtOk);
+    const arrAccessibility = resolveStopAccessibility(arrStop, arrAlerts, rtOk);
+    leg.departureStop.accessibility = depAccessibility;
+    leg.arrivalStop.accessibility = arrAccessibility;
+    leg.accessibility = resolveAccessibility(depAccessibility, arrAccessibility);
   }
 
   return cloned;

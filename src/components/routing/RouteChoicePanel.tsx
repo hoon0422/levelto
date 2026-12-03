@@ -40,7 +40,7 @@ import {
 } from "@/lib/routing-client/routeView";
 import type { TransitVehicleKind } from "@/lib/routing-client/hybridTransitView";
 import { hybridChoiceCardView } from "@/lib/routing-client/hybridView";
-import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { isPassableWalkRoute, type TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
 import { routeMessage, walkFallbackNotice } from "./messageText";
 import { formatDistance } from "./format";
@@ -911,11 +911,7 @@ export function RouteChoicePanel({
       : null;
   const hybridCandidates = state.status === "hybrid" ? state.candidates : [];
   const companionWalk =
-    state.status === "hybrid" &&
-    state.walkRoute?.status === "OK" &&
-    state.walkRoute.segments.length > 0
-      ? state.walkRoute
-      : null;
+    state.status === "hybrid" && isPassableWalkRoute(state.walkRoute) ? state.walkRoute : null;
   const blockedCompanionWalk =
     state.status === "hybrid" && state.walkRoute && state.walkRoute.status !== "OK"
       ? state.walkRoute

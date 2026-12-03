@@ -12,6 +12,7 @@ import type {
   TransitItineraryLeg,
   TransitLeg,
   TransitProviderError,
+  TransitStopInfo,
   WalkLeg,
   WalkLegFallbackReason,
 } from "./hybrid-types";
@@ -186,6 +187,10 @@ function compareHybridCandidates(a: HybridRouteCandidate, b: HybridRouteCandidat
   return a.summary.walkDistanceM - b.summary.walkDistanceM;
 }
 
+function inaccessibleStationKey(stop: TransitStopInfo, fallbackKey: string): string {
+  return stop.name.trim().toLowerCase() || fallbackKey;
+}
+
 function analyzeCandidateLegs(
   legs: HybridRouteLeg[],
   waitDurationSec: number,
@@ -214,13 +219,13 @@ function analyzeCandidateLegs(
       transitDurationSec += leg.durationSec;
       let hasPerStopNotAccessible = false;
       if (leg.departureStop.accessibility === "not_accessible") {
-        const key = leg.departureStop.name.trim().toLowerCase() || `leg:${legIndex}:dep`;
-        inaccessibleStationKeys.add(key);
+        inaccessibleStationKeys.add(
+          inaccessibleStationKey(leg.departureStop, `leg:${legIndex}:dep`),
+        );
         hasPerStopNotAccessible = true;
       }
       if (leg.arrivalStop.accessibility === "not_accessible") {
-        const key = leg.arrivalStop.name.trim().toLowerCase() || `leg:${legIndex}:arr`;
-        inaccessibleStationKeys.add(key);
+        inaccessibleStationKeys.add(inaccessibleStationKey(leg.arrivalStop, `leg:${legIndex}:arr`));
         hasPerStopNotAccessible = true;
       }
       if (leg.accessibility === "not_accessible") {

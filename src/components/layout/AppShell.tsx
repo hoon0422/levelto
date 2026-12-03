@@ -36,7 +36,7 @@ import {
 import { useNavigation } from "@/components/routing/useNavigation";
 import { useTripRoutes } from "@/components/routing/useTripRoutes";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
-import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { isPassableWalkRoute, type TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import {
   BLOOR_YONGE,
   BLOOR_YONGE_LABEL,
@@ -144,9 +144,7 @@ export function AppShell() {
   const walkRoutes =
     trip.status === "ready"
       ? trip.routes
-      : trip.status === "hybrid" &&
-          trip.walkRoute?.status === "OK" &&
-          trip.walkRoute.segments.length > 0
+      : trip.status === "hybrid" && isPassableWalkRoute(trip.walkRoute)
         ? [{ id: "recommended" as const, result: trip.walkRoute }]
         : [];
   // Falls back to the first route if the chosen one is not in the answer.

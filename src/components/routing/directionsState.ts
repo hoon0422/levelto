@@ -1,5 +1,5 @@
 import type { HybridRouteCandidate } from "@/lib/routing";
-import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { isPassableWalkRoute, type TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { RouteId } from "./useWalkRoutes";
 
 export interface ActiveHybridStep {
@@ -97,46 +97,38 @@ function toggleIndex(list: number[], index: number): number[] {
   return list.includes(index) ? list.filter((i) => i !== index) : [...list, index];
 }
 
+function withSelectedWalkRoute(
+  state: DirectionsState,
+  routeId: RouteId,
+  tripKey?: string,
+): DirectionsState {
+  if (!tripKey) {
+    return { ...state, routeId };
+  }
+  const scoped = scopedHybridState(state, tripKey);
+  return {
+    ...state,
+    ...scoped,
+    activeHybridTripKey: tripKey,
+    hybridChoice: "walk",
+    routeId,
+  };
+}
+
 export function directionsReducer(
   state: DirectionsState,
   action: DirectionsAction,
 ): DirectionsState {
   switch (action.type) {
-    case "SELECT_WALK_ROUTE": {
-      if (action.tripKey) {
-        const scoped = scopedHybridState(state, action.tripKey);
-        return {
-          ...state,
-          ...scoped,
-          activeHybridTripKey: action.tripKey,
-          hybridChoice: "walk",
-          routeId: action.routeId,
-        };
-      }
-      return { ...state, routeId: action.routeId };
-    }
-    case "OPEN_WALK_DETAIL": {
-      if (action.tripKey) {
-        const scoped = scopedHybridState(state, action.tripKey);
-        return {
-          ...state,
-          ...scoped,
-          activeHybridTripKey: action.tripKey,
-          hybridChoice: "walk",
-          routeId: action.routeId,
-          walkDetail: true,
-          hybridDetail: false,
-          walkStep: null,
-        };
-      }
+    case "SELECT_WALK_ROUTE":
+      return withSelectedWalkRoute(state, action.routeId, action.tripKey);
+    case "OPEN_WALK_DETAIL":
       return {
-        ...state,
-        routeId: action.routeId,
+        ...withSelectedWalkRoute(state, action.routeId, action.tripKey),
         walkDetail: true,
         hybridDetail: false,
         walkStep: null,
       };
-    }
     case "BACK_FROM_WALK":
       return { ...state, walkDetail: false, walkStep: null };
     case "SELECT_WALK_STEP":
@@ -231,8 +223,7 @@ export function isWalkPromoted(trip: TripRoutesState): boolean {
     trip.status === "hybrid" &&
     trip.candidates.length > 0 &&
     trip.candidates.every((c) => c.accessibilityStatus === "blocked") &&
-    trip.walkRoute?.status === "OK" &&
-    trip.walkRoute.segments.length > 0
+    isPassableWalkRoute(trip.walkRoute)
   );
 }
 
@@ -247,7 +238,7 @@ export function selectDirectionsView(
       scoped.candidateIndex >= 0 && scoped.candidateIndex < trip.candidates.length
         ? scoped.candidateIndex
         : 0;
-    const hasPassableWalk = trip.walkRoute?.status === "OK" && trip.walkRoute.segments.length > 0;
+    const hasPassableWalk = isPassableWalkRoute(trip.walkRoute);
     const hybridChoice: "transit" | "walk" = isSameTrip
       ? scoped.hybridChoice === "walk" && hasPassableWalk
         ? "walk"

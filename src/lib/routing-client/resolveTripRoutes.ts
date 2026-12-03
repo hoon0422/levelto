@@ -47,6 +47,10 @@ export type TripRoutesState =
       tripKey: string;
     };
 
+export function isPassableWalkRoute(walk: WalkRouteResult | undefined): walk is OkRoute {
+  return walk?.status === "OK" && walk.segments.length > 0;
+}
+
 export function buildTripKey(
   origin: LatLng,
   stops: TripStop[],
@@ -129,10 +133,7 @@ export async function resolveTripRoutes(
   ]);
 
   if (result.kind === "walk_only") {
-    const shortest =
-      companionWalk.status === "OK" && companionWalk.segments.length > 0
-        ? await runShortest()
-        : companionWalk;
+    const shortest = isPassableWalkRoute(companionWalk) ? await runShortest() : companionWalk;
     const combined = combineRoutes(companionWalk, shortest);
     if (
       result.reason !== "UNDER_THRESHOLD" &&
