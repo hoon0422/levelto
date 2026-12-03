@@ -413,4 +413,144 @@ describe("directionsState", () => {
       optionsOpen: false,
     });
   });
+
+  it("auto-promotes passable companion walk as default choice only when all hybrid candidates are blocked", () => {
+    const blockedCandidate = {
+      ...makeCandidate("1"),
+      accessibilityStatus: "blocked" as const,
+    };
+    const partialCandidate = {
+      ...makeCandidate("510"),
+      accessibilityStatus: "partial" as const,
+    };
+    const allBlockedWithWalk: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-all-blocked",
+      straightDistanceM: 1500,
+      candidates: [blockedCandidate, blockedCandidate],
+      walkRoute: testRoute("recommended"),
+    };
+    const partialWithWalk: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-partial",
+      straightDistanceM: 1500,
+      candidates: [blockedCandidate, partialCandidate],
+      walkRoute: testRoute("recommended"),
+    };
+    const allBlockedWithBlockedWalk: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-both-blocked",
+      straightDistanceM: 1500,
+      candidates: [blockedCandidate],
+      walkRoute: {
+        status: "UNROUTABLE_UNDER_PRESET",
+        reason: "SLOPE_LIMIT_EXCEEDED",
+        diagnostic: { minRequiredGradePct: 12.1, blockingWarnings: [] },
+      },
+    };
+
+    const state = initialDirectionsState();
+    expect(selectDirectionsView(state, allBlockedWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "walk",
+      optionsOpen: false,
+    });
+    expect(selectDirectionsView(state, partialWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+    expect(selectDirectionsView(state, allBlockedWithBlockedWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+  });
+
+  it("preserves explicit transit choice on a promoted trip until a new tripKey recalculates promotion", () => {
+    const blocked1 = { ...makeCandidate("1"), accessibilityStatus: "blocked" as const };
+    const blocked2 = { ...makeCandidate("510"), accessibilityStatus: "blocked" as const };
+    const accessible1 = { ...makeCandidate("1"), accessibilityStatus: "accessible" as const };
+
+    const promotedTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-opt-1",
+      straightDistanceM: 1500,
+      candidates: [blocked1, blocked2],
+      walkRoute: testRoute("recommended"),
+    };
+    const tightenedWalkTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-opt-2",
+      straightDistanceM: 1500,
+      candidates: [blocked1, blocked2],
+      walkRoute: { status: "DISCONNECTED" },
+    };
+    const relaxedPromotedTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-opt-3",
+      straightDistanceM: 1500,
+      candidates: [blocked1, blocked2],
+      walkRoute: testRoute("recommended"),
+    };
+    const unblockedTransitTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-opt-4",
+      straightDistanceM: 1500,
+      candidates: [accessible1, blocked2],
+      walkRoute: testRoute("recommended"),
+    };
+
+    let state = initialDirectionsState();
+    expect(selectDirectionsView(state, promotedTrip).screen).toBe("choice");
+
+    // User opens a blocked transit card, then returns: stays on that transit card for trip-opt-1
+    state = directionsReducer(state, {
+      type: "OPEN_HYBRID_DETAIL",
+      tripKey: "trip-opt-1",
+      index: 1,
+    });
+    expect(selectDirectionsView(state, promotedTrip).screen).toBe("hybrid_detail");
+    state = directionsReducer(state, { type: "BACK_FROM_HYBRID", tripKey: "trip-opt-1" });
+    expect(selectDirectionsView(state, promotedTrip)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 1,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+
+    // Changing RouteOptions yields a new tripKey with blocked walk -> falls back to transit 0
+    expect(selectDirectionsView(state, tightenedWalkTrip)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+
+    // Relaxing RouteOptions again yields a new tripKey with passable walk -> re-promotes walk
+    expect(selectDirectionsView(state, relaxedPromotedTrip)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "walk",
+      optionsOpen: false,
+    });
+
+    // If transit unblocks on a new tripKey, transit 0 becomes default again
+    expect(selectDirectionsView(state, unblockedTransitTrip)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+  });
 });

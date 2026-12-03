@@ -226,19 +226,35 @@ export function directionsReducer(
   }
 }
 
+export function isWalkPromoted(trip: TripRoutesState): boolean {
+  return (
+    trip.status === "hybrid" &&
+    trip.candidates.length > 0 &&
+    trip.candidates.every((c) => c.accessibilityStatus === "blocked") &&
+    trip.walkRoute?.status === "OK" &&
+    trip.walkRoute.segments.length > 0
+  );
+}
+
 export function selectDirectionsView(
   state: DirectionsState,
   trip: TripRoutesState,
 ): DirectionsView {
   if (trip.status === "hybrid") {
+    const isSameTrip = state.activeHybridTripKey === trip.tripKey;
     const scoped = scopedHybridState(state, trip.tripKey);
     const candidateIndex =
       scoped.candidateIndex >= 0 && scoped.candidateIndex < trip.candidates.length
         ? scoped.candidateIndex
         : 0;
     const hasPassableWalk = trip.walkRoute?.status === "OK" && trip.walkRoute.segments.length > 0;
-    const hybridChoice: "transit" | "walk" =
-      scoped.hybridChoice === "walk" && hasPassableWalk ? "walk" : "transit";
+    const hybridChoice: "transit" | "walk" = isSameTrip
+      ? scoped.hybridChoice === "walk" && hasPassableWalk
+        ? "walk"
+        : "transit"
+      : isWalkPromoted(trip)
+        ? "walk"
+        : "transit";
 
     if (state.walkDetail && state.activeHybridTripKey === trip.tripKey && hasPassableWalk) {
       return {

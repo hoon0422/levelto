@@ -42,11 +42,12 @@ import type { TransitVehicleKind } from "@/lib/routing-client/hybridTransitView"
 import { hybridChoiceCardView } from "@/lib/routing-client/hybridView";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
-import { walkFallbackNotice } from "./messageText";
+import { routeMessage, walkFallbackNotice } from "./messageText";
 import { formatDistance } from "./format";
+import { isWalkPromoted } from "./directionsState";
 import { Logo } from "@/components/layout/Logo";
 import { RouteMessage } from "./RouteMessage";
-import type { RouteId } from "./useWalkRoutes";
+import type { NotOkResult, RouteId } from "./useWalkRoutes";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
@@ -818,6 +819,37 @@ function WalkRouteCard({
   );
 }
 
+function BlockedWalkCard({
+  result,
+  limitPct,
+  placeNames,
+}: {
+  result: NotOkResult;
+  limitPct: number;
+  placeNames: string[];
+}) {
+  const { title, detail } = routeMessage({ status: "blocked", result }, limitPct, placeNames);
+  return (
+    <li className="border-b border-line">
+      <div className="border-l-[6px] border-surface pt-2.5 pb-4">
+        <div className="flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+          <ModeIcon />
+          <div className="flex min-w-px flex-1 flex-col gap-1.5">
+            <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+              {title}
+            </p>
+            {detail && (
+              <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                {detail}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** P5 and P6: pick between route alternatives, with the route options open or closed. */
 export function RouteChoicePanel({
   endpoints,
@@ -884,12 +916,39 @@ export function RouteChoicePanel({
     state.walkRoute.segments.length > 0
       ? state.walkRoute
       : null;
+  const blockedCompanionWalk =
+    state.status === "hybrid" && state.walkRoute && state.walkRoute.status !== "OK"
+      ? state.walkRoute
+      : null;
+  const walkPromoted = isWalkPromoted(state);
   const walkSelected =
     state.status === "hybrid" && selectedId === "recommended" && companionWalk !== null;
   const selectedHybridIndex =
     hybridCandidateIndex >= 0 && hybridCandidateIndex < hybridCandidates.length
       ? hybridCandidateIndex
       : 0;
+  const companionWalkList = companionWalk ? (
+    <ul aria-label="Walking route">
+      <WalkRouteCard
+        id="recommended"
+        result={companionWalk}
+        selected={walkSelected}
+        preset={preset}
+        placeNames={placeNames}
+        onPreview={onPreview}
+        onDetails={onDetails}
+        onStart={onStart}
+      />
+    </ul>
+  ) : blockedCompanionWalk ? (
+    <ul aria-label="Walking route">
+      <BlockedWalkCard
+        result={blockedCompanionWalk}
+        limitPct={overallLimitPct(options)}
+        placeNames={placeNames}
+      />
+    </ul>
+  ) : null;
   return (
     <div>
       {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
@@ -969,6 +1028,7 @@ export function RouteChoicePanel({
       {state.status !== "ready" && state.status !== "hybrid" && (
         <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
       )}
+      {walkPromoted && companionWalkList}
       {hybridCandidates.length > 0 && (
         <ul aria-label="Transit routes">
           {hybridCandidates.map((candidate, index) => {
@@ -1084,20 +1144,7 @@ export function RouteChoicePanel({
           })}
         </ul>
       )}
-      {companionWalk && (
-        <ul aria-label="Walking route">
-          <WalkRouteCard
-            id="recommended"
-            result={companionWalk}
-            selected={walkSelected}
-            preset={preset}
-            placeNames={placeNames}
-            onPreview={onPreview}
-            onDetails={onDetails}
-            onStart={onStart}
-          />
-        </ul>
-      )}
+      {!walkPromoted && companionWalkList}
       {routes.length > 0 && (
         <ul aria-label="Routes">
           {routes.map(({ id, result }) => (

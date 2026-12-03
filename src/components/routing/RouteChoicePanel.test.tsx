@@ -281,4 +281,181 @@ describe("RouteChoicePanel", () => {
     expect(longReadyHtml).toContain("1.5 km");
     expect(longReadyHtml).not.toContain("1520 m");
   });
+
+  it("promotes the passable companion walk card above all-blocked transit candidates, but keeps it below when any candidate is accessible or partial", () => {
+    const blockedSubway = makeCandidate({
+      shortName: "1",
+      lineName: "Line 1 Yonge-University",
+      vehicleType: "SUBWAY",
+      accessibilityStatus: "blocked",
+      transitDurationSec: 600,
+    });
+    const partialStreetcar = makeCandidate({
+      shortName: "510",
+      lineName: "Spadina",
+      vehicleType: "TRAM",
+      accessibilityStatus: "partial",
+      transitDurationSec: 900,
+    });
+    const baseWalk = testRoute("recommended");
+
+    const baseProps = {
+      endpoints,
+      selectedId: null as "recommended" | "shortest" | null,
+      preset: "manual" as const,
+      options: DEFAULT_ROUTE_OPTIONS,
+      onOptionsChange: vi.fn(),
+      optionsOpen: false,
+      onPreview: vi.fn(),
+      onDetails: vi.fn(),
+      onStart: vi.fn(),
+      onPreviewHybrid: vi.fn(),
+      onOpenHybridDetail: vi.fn(),
+      onToggleOptions: vi.fn(),
+      onStartChange: vi.fn(),
+      onStopChange: vi.fn(),
+      onAddStop: vi.fn(),
+      onRemoveStop: vi.fn(),
+      onReorderStop: vi.fn(),
+      onSwap: vi.fn(),
+      onClose: vi.fn(),
+    };
+
+    const promotedTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-promoted",
+      straightDistanceM: 1500,
+      candidates: [blockedSubway],
+      walkRoute: baseWalk,
+    };
+    const promotedHtml = renderToStaticMarkup(
+      <RouteChoicePanel {...baseProps} state={promotedTrip} selectedId="recommended" />,
+    );
+    expect(promotedHtml.indexOf('aria-label="Walking route"')).toBeLessThan(
+      promotedHtml.indexOf('aria-label="Transit routes"'),
+    );
+    expect(promotedHtml.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(promotedHtml).toMatch(/aria-current="true" aria-label="Open details for via Bay St/);
+    expect(promotedHtml).toContain("Start navigation");
+
+    const mixedWithPartialTrip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-partial",
+      straightDistanceM: 1500,
+      candidates: [blockedSubway, partialStreetcar],
+      walkRoute: baseWalk,
+    };
+    const partialHtml = renderToStaticMarkup(
+      <RouteChoicePanel {...baseProps} state={mixedWithPartialTrip} />,
+    );
+    expect(partialHtml.indexOf('aria-label="Transit routes"')).toBeLessThan(
+      partialHtml.indexOf('aria-label="Walking route"'),
+    );
+    expect(partialHtml).toMatch(
+      /aria-current="true" aria-label="Open details for Subway Line 1 Yonge-University/,
+    );
+  });
+
+  it("renders a non-navigable informational card when transit exists and the companion walk fails", () => {
+    const blockedSubway = makeCandidate({
+      shortName: "1",
+      lineName: "Line 1 Yonge-University",
+      vehicleType: "SUBWAY",
+      accessibilityStatus: "blocked",
+      transitDurationSec: 600,
+    });
+    const baseProps = {
+      endpoints,
+      selectedId: "recommended" as const,
+      preset: "manual" as const,
+      options: { ...DEFAULT_ROUTE_OPTIONS, maxUpPct: 6, maxDownPct: 6 },
+      onOptionsChange: vi.fn(),
+      optionsOpen: false,
+      onPreview: vi.fn(),
+      onDetails: vi.fn(),
+      onStart: vi.fn(),
+      onPreviewHybrid: vi.fn(),
+      onOpenHybridDetail: vi.fn(),
+      onToggleOptions: vi.fn(),
+      onStartChange: vi.fn(),
+      onStopChange: vi.fn(),
+      onAddStop: vi.fn(),
+      onRemoveStop: vi.fn(),
+      onReorderStop: vi.fn(),
+      onSwap: vi.fn(),
+      onClose: vi.fn(),
+    };
+
+    const unroutableHtml = renderToStaticMarkup(
+      <RouteChoicePanel
+        {...baseProps}
+        state={{
+          status: "hybrid",
+          tripKey: "trip-unroutable",
+          straightDistanceM: 1500,
+          candidates: [blockedSubway],
+          walkRoute: {
+            status: "UNROUTABLE_UNDER_PRESET",
+            reason: "SLOPE_LIMIT_EXCEEDED",
+            diagnostic: { minRequiredGradePct: 9.4, blockingWarnings: [] },
+          },
+        }}
+      />,
+    );
+    const walkListMatch = unroutableHtml.match(/<ul aria-label="Walking route">[\s\S]*?<\/ul>/);
+    expect(walkListMatch).not.toBeNull();
+    const walkListHtml = walkListMatch![0];
+    expect(unroutableHtml.indexOf('aria-label="Transit routes"')).toBeLessThan(
+      unroutableHtml.indexOf('aria-label="Walking route"'),
+    );
+    expect(walkListHtml).toContain('src="/figma/mode-wheelchair.png"');
+    expect(walkListHtml).toContain("No route within your limits.");
+    expect(walkListHtml).toContain(
+      "The gentlest way there still has a slope of 9.4%, steeper than your 6% limit.",
+    );
+    expect(walkListHtml).not.toContain("<button");
+    expect(walkListHtml).not.toContain("Start navigation");
+    expect(walkListHtml).not.toContain('aria-current="true"');
+
+    const outOfCoverageHtml = renderToStaticMarkup(
+      <RouteChoicePanel
+        {...baseProps}
+        state={{
+          status: "hybrid",
+          tripKey: "trip-ooc",
+          straightDistanceM: 1500,
+          candidates: [blockedSubway],
+          walkRoute: { status: "OUT_OF_COVERAGE", nearestNodeDistM: 3200 },
+        }}
+      />,
+    );
+    const oocWalkList = outOfCoverageHtml.match(
+      /<ul aria-label="Walking route">[\s\S]*?<\/ul>/,
+    )?.[0];
+    expect(oocWalkList).toBeDefined();
+    expect(oocWalkList).toContain("Walking routes are not available here yet.");
+    expect(oocWalkList).toContain(
+      "RollTO covers pedestrian sidewalks and paths across the City of Toronto.",
+    );
+    expect(oocWalkList).not.toContain("<button");
+
+    const disconnectedHtml = renderToStaticMarkup(
+      <RouteChoicePanel
+        {...baseProps}
+        state={{
+          status: "hybrid",
+          tripKey: "trip-disc",
+          straightDistanceM: 1500,
+          candidates: [blockedSubway],
+          walkRoute: { status: "DISCONNECTED" },
+        }}
+      />,
+    );
+    const discWalkList = disconnectedHtml.match(
+      /<ul aria-label="Walking route">[\s\S]*?<\/ul>/,
+    )?.[0];
+    expect(discWalkList).toBeDefined();
+    expect(discWalkList).toContain("We could not connect these two places on the walking network.");
+    expect(discWalkList).not.toContain("<button");
+  });
 });
