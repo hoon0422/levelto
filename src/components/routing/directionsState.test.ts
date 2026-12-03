@@ -79,9 +79,8 @@ describe("directionsState", () => {
     expect(selectDirectionsView(state, { status: "loading" }).screen).toBe("choice");
     expect(
       selectDirectionsView(state, {
-        status: "unavailable",
-        reason: "NO_TRANSIT_FOUND",
-        straightDistanceM: 3500,
+        status: "blocked",
+        result: { status: "DISCONNECTED" },
       }).screen,
     ).toBe("choice");
 
@@ -91,6 +90,7 @@ describe("directionsState", () => {
       screen: "choice",
       routeId: "recommended",
       candidateIndex: 0,
+      hybridChoice: "transit",
       optionsOpen: false,
     });
 
@@ -101,6 +101,7 @@ describe("directionsState", () => {
       screen: "choice",
       routeId: "recommended",
       candidateIndex: 1,
+      hybridChoice: "transit",
       optionsOpen: false,
     });
 
@@ -121,6 +122,7 @@ describe("directionsState", () => {
       screen: "choice",
       routeId: "recommended",
       candidateIndex: 1,
+      hybridChoice: "transit",
       optionsOpen: false,
     });
 
@@ -137,6 +139,7 @@ describe("directionsState", () => {
       screen: "choice",
       routeId: "recommended",
       candidateIndex: 0,
+      hybridChoice: "transit",
       optionsOpen: false,
     });
   });
@@ -310,6 +313,104 @@ describe("directionsState", () => {
       routeId: "shortest",
       candidateIndex: 0,
       optionsOpen: true,
+    });
+  });
+
+  it("opens walk_detail for a passable companion walk on a hybrid trip, preserves walk selection on Back, and resets across tripKey", () => {
+    const hybridWithWalk: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-walk-1",
+      straightDistanceM: 1500,
+      candidates: [makeCandidate("1")],
+      walkRoute: testRoute("recommended"),
+    };
+    const otherHybrid: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-walk-2",
+      straightDistanceM: 1800,
+      candidates: [makeCandidate("2")],
+      walkRoute: testRoute("recommended"),
+    };
+
+    let state = initialDirectionsState();
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+
+    // Opening the companion walk card enters walk_detail for "recommended"
+    state = directionsReducer(state, {
+      type: "OPEN_WALK_DETAIL",
+      routeId: "recommended",
+      tripKey: "trip-walk-1",
+    });
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "walk_detail",
+      routeId: "recommended",
+      walkStep: null,
+    });
+
+    // Step selection works inside hybrid companion walk_detail
+    state = directionsReducer(state, { type: "SELECT_WALK_STEP", step: 1 });
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "walk_detail",
+      routeId: "recommended",
+      walkStep: 1,
+    });
+
+    // Returning from walk detail preserves hybridChoice: "walk" on choice
+    state = directionsReducer(state, { type: "BACK_FROM_WALK" });
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "walk",
+      optionsOpen: false,
+    });
+
+    // Switching back to a transit candidate resets hybridChoice to "transit"
+    state = directionsReducer(state, {
+      type: "SELECT_CANDIDATE",
+      tripKey: "trip-walk-1",
+      index: 0,
+    });
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
+    });
+
+    // SELECT_WALK_ROUTE with tripKey highlights walk on choice without entering detail
+    state = directionsReducer(state, {
+      type: "SELECT_WALK_ROUTE",
+      routeId: "recommended",
+      tripKey: "trip-walk-1",
+    });
+    expect(selectDirectionsView(state, hybridWithWalk)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "walk",
+      optionsOpen: false,
+    });
+
+    // Selecting walk again then switching tripKey resets to choice + transit for the new tripKey
+    state = directionsReducer(state, {
+      type: "OPEN_WALK_DETAIL",
+      routeId: "recommended",
+      tripKey: "trip-walk-1",
+    });
+    expect(selectDirectionsView(state, otherHybrid)).toEqual({
+      screen: "choice",
+      routeId: "recommended",
+      candidateIndex: 0,
+      hybridChoice: "transit",
+      optionsOpen: false,
     });
   });
 });

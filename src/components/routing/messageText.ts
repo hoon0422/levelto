@@ -52,21 +52,6 @@ export function routeMessage(
       return { title: "Could not get routes. Try again." };
     case "same_place":
       return { title: "Start and destination are the same place." };
-    case "unavailable": {
-      const dist = formatDistance(state.straightDistanceM);
-      if (state.reason === "NO_TRANSIT_FOUND") {
-        return {
-          title: "No transit route found.",
-          detail: `No public transit itinerary was found for this ${dist} trip, which is too far for walk-only routing.`,
-          hint: "Try adjusting your start or destination.",
-        };
-      }
-      return {
-        title: "Transit routing is temporarily unavailable.",
-        detail: `Could not check transit options for this ${dist} trip, which is beyond the 3.0 km walk fallback limit.`,
-        hint: "Try again shortly.",
-      };
-    }
     case "blocked": {
       const r = state.result;
       const { leg } = state;

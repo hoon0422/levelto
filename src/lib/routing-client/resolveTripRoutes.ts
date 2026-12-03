@@ -11,12 +11,11 @@ import {
   routeWalk,
   type HybridRouteCandidate,
   type TransitProvider,
-  type TransitProviderError,
 } from "@/lib/routing";
 import { haversineM } from "@/lib/routing/geo";
 import type { WorkZone } from "@/lib/routing/road-work";
 import { overallLimitPct, type RouteOptions } from "@/lib/routing/route-options";
-import type { LatLng, MobilityPresetId, TileSource } from "@/lib/routing/types";
+import type { LatLng, MobilityPresetId, TileSource, WalkRouteResult } from "@/lib/routing/types";
 import type { OkRoute } from "./routeView";
 
 export type TripFallbackReason = "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE";
@@ -43,14 +42,9 @@ export type TripRoutesState =
   | {
       status: "hybrid";
       candidates: HybridRouteCandidate[];
+      walkRoute?: WalkRouteResult;
       straightDistanceM: number;
       tripKey: string;
-    }
-  | {
-      status: "unavailable";
-      reason: TripFallbackReason;
-      straightDistanceM: number;
-      transitError?: TransitProviderError;
     };
 
 export function buildTripKey(
@@ -102,51 +96,44 @@ export async function resolveTripRoutes(
   }
 
   const destination = input.stops[0]!.location;
-  const runOptionWalkPair = async () => {
-    const [rec, short] = await Promise.all([
-      routeWalk(deps.tileSource, {
-        origin: input.origin,
-        destination,
-        preset: input.preset,
-        mode: "recommended",
-        options: input.options,
-        workZones: input.workZones,
-      }),
-      routeWalk(deps.tileSource, {
-        origin: input.origin,
-        destination,
-        preset: input.preset,
-        mode: "shortest",
-      }),
-    ]);
-    return combineRoutes(rec, short);
-  };
+  const runRecommendedWithOptions = () =>
+    routeWalk(deps.tileSource, {
+      origin: input.origin,
+      destination,
+      preset: input.preset,
+      mode: "recommended",
+      options: input.options,
+      workZones: input.workZones,
+    });
+  const runShortest = () =>
+    routeWalk(deps.tileSource, {
+      origin: input.origin,
+      destination,
+      preset: input.preset,
+      mode: "shortest",
+    });
 
-  if (input.options && haversineM(input.origin, destination) < HYBRID_THRESHOLD_M) {
-    return runOptionWalkPair();
+  if (haversineM(input.origin, destination) < HYBRID_THRESHOLD_M) {
+    const [rec, short] = await Promise.all([runRecommendedWithOptions(), runShortest()]);
+    return combineRoutes(rec, short);
   }
 
-  const result = await planRoute(deps, {
-    origin: input.origin,
-    destination,
-    preset: input.preset,
-    ...(input.options ? { gradeLimitPct: overallLimitPct(input.options) } : {}),
-  });
+  const [result, companionWalk] = await Promise.all([
+    planRoute(deps, {
+      origin: input.origin,
+      destination,
+      preset: input.preset,
+      ...(input.options ? { gradeLimitPct: overallLimitPct(input.options) } : {}),
+    }),
+    runRecommendedWithOptions(),
+  ]);
 
   if (result.kind === "walk_only") {
-    const combined = input.options
-      ? await runOptionWalkPair()
-      : combineRoutes(
-          result.walk,
-          result.walk.status === "OK" && result.walk.segments.length > 0
-            ? await routeWalk(deps.tileSource, {
-                origin: input.origin,
-                destination,
-                preset: input.preset,
-                mode: "shortest",
-              })
-            : result.walk,
-        );
+    const shortest =
+      companionWalk.status === "OK" && companionWalk.segments.length > 0
+        ? await runShortest()
+        : companionWalk;
+    const combined = combineRoutes(companionWalk, shortest);
     if (
       result.reason !== "UNDER_THRESHOLD" &&
       (combined.status === "ready" || combined.status === "blocked")
@@ -160,23 +147,11 @@ export async function resolveTripRoutes(
     return combined;
   }
 
-  if (result.kind === "hybrid") {
-    return {
-      status: "hybrid",
-      candidates: result.candidates,
-      straightDistanceM: result.straightDistanceM,
-      tripKey: tripKey ?? buildTripKey(input.origin, input.stops, input.preset, input.options),
-    };
-  }
-
-  if (result.kind === "unavailable") {
-    return {
-      status: "unavailable",
-      reason: result.reason,
-      straightDistanceM: result.straightDistanceM,
-      transitError: result.transitError,
-    };
-  }
-
-  return { status: "error" };
+  return {
+    status: "hybrid",
+    candidates: result.candidates,
+    walkRoute: companionWalk,
+    straightDistanceM: result.straightDistanceM,
+    tripKey: tripKey ?? buildTripKey(input.origin, input.stops, input.preset, input.options),
+  };
 }

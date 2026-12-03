@@ -203,10 +203,4 @@ export type PlanRouteResult =
       kind: "hybrid";
       straightDistanceM: number;
       candidates: HybridRouteCandidate[];
-    }
-  | {
-      kind: "unavailable";
-      reason: "NO_TRANSIT_FOUND" | "TRANSIT_UNAVAILABLE";
-      straightDistanceM: number;
-      transitError?: TransitProviderError;
     };

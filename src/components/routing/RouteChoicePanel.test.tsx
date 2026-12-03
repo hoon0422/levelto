@@ -189,4 +189,96 @@ describe("RouteChoicePanel", () => {
       /aria-current="true" aria-label="Open details for Subway Line 1/,
     );
   });
+
+  it("renders one companion walk card below transit candidates with km distance and Start navigation when selected", () => {
+    const baseWalk = testRoute("recommended");
+    const longWalk = {
+      ...baseWalk,
+      summary: {
+        ...baseWalk.summary,
+        distanceM: 1520,
+        durationSec: 1800,
+      },
+    };
+    const trip: TripRoutesState = {
+      status: "hybrid",
+      tripKey: "trip-mixed",
+      straightDistanceM: 1500,
+      candidates: [
+        makeCandidate({
+          shortName: "1",
+          lineName: "Line 1 Yonge-University",
+          vehicleType: "SUBWAY",
+          accessibilityStatus: "accessible",
+          transitDurationSec: 600,
+        }),
+      ],
+      walkRoute: longWalk,
+    };
+
+    const baseProps = {
+      endpoints,
+      state: trip,
+      selectedId: null,
+      preset: "manual" as const,
+      options: DEFAULT_ROUTE_OPTIONS,
+      onOptionsChange: vi.fn(),
+      optionsOpen: false,
+      onPreview: vi.fn(),
+      onDetails: vi.fn(),
+      onStart: vi.fn(),
+      onPreviewHybrid: vi.fn(),
+      onOpenHybridDetail: vi.fn(),
+      onToggleOptions: vi.fn(),
+      onStartChange: vi.fn(),
+      onStopChange: vi.fn(),
+      onAddStop: vi.fn(),
+      onRemoveStop: vi.fn(),
+      onReorderStop: vi.fn(),
+      onSwap: vi.fn(),
+      onClose: vi.fn(),
+    };
+
+    const transitSelectedHtml = renderToStaticMarkup(<RouteChoicePanel {...baseProps} />);
+    expect(transitSelectedHtml).toContain("via Bay St");
+    expect(transitSelectedHtml).toContain("1.5 km");
+    expect(transitSelectedHtml).not.toContain("1520 m");
+    expect(transitSelectedHtml).not.toContain("via Yonge St");
+    expect(transitSelectedHtml).not.toContain("Start navigation");
+    expect(transitSelectedHtml.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(transitSelectedHtml).toMatch(
+      /aria-current="true" aria-label="Open details for Subway Line 1/,
+    );
+    // Transit list appears before the companion walk card
+    expect(transitSelectedHtml.indexOf('aria-label="Transit routes"')).toBeLessThan(
+      transitSelectedHtml.indexOf("via Bay St"),
+    );
+
+    const walkSelectedHtml = renderToStaticMarkup(
+      <RouteChoicePanel {...baseProps} selectedId="recommended" />,
+    );
+    expect(walkSelectedHtml.match(/aria-current="true"/g)).toHaveLength(1);
+    expect(walkSelectedHtml).toMatch(/aria-current="true" aria-label="Open details for via Bay St/);
+    expect(walkSelectedHtml).toContain("Start navigation");
+
+    // Walk-only < 1,000 m keeps metres; >= 1,000 m formats in kilometres
+    const shortReadyHtml = renderToStaticMarkup(
+      <RouteChoicePanel
+        {...baseProps}
+        state={{ status: "ready", routes: [{ id: "recommended", result: baseWalk }] }}
+        selectedId="recommended"
+      />,
+    );
+    expect(shortReadyHtml).toContain("450 m");
+
+    const longReadyHtml = renderToStaticMarkup(
+      <RouteChoicePanel
+        {...baseProps}
+        state={{ status: "ready", routes: [{ id: "recommended", result: longWalk }] }}
+        selectedId="recommended"
+      />,
+    );
+    expect(longReadyHtml).toContain("1.5 km");
+    expect(longReadyHtml).not.toContain("1520 m");
+  });
 });
