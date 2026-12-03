@@ -1,5 +1,7 @@
 # 1km 이상 하이브리드 경로는 서버 Transit 프록시와 순수 조합 함수로 나누고, 도보만 보행망으로 대체한다
 
+> **부분 대체(Partially superseded)**: 1,000m 이상에서 도보 전용 경로를 함께 계산·노출하는 정책과 3,000m 도보 폴백 상한 제거는 [ADR-0005](0005-walk-option-alongside-hybrid-transit.md)로 대체되었다.
+
 출발지–도착지 직선거리(haversine)가 1,000m 이상이면 Google Routes API v2(`computeRoutes`, `TRANSIT`, `LESS_WALKING`, `computeAlternativeRoutes: true`)로 최대 3개 대중교통 후보를 받은 뒤, 각 후보의 도보 구간(Walk Leg)을 LevelTO의 `routeWalk`로 대체한다. 1,000m 미만은 Google API를 호출하지 않고 기존 `routeWalk`만 실행한다. ([0001-scope.md](0001-scope.md)의 1차 도보 전용 범위에서 하이브리드 라우팅으로 확장한 결정이다.)
 
 구현은 **두 계층**으로 분리한다. 서버 Route Handler(`POST /api/routes/transit`)는 API 키·일일/월간 할당량(`300/day, 9000/month`)·최소 `X-Goog-FieldMask`·`cache: "no-store"`를 보호하며 정규화된 대중교통 후보만 반환하고, 하이브리드 조합 로직(`src/lib/routing/`)은 `TransitProvider`와 `TileSource`를 주입받는 환경 무관 순수 비동기 함수로 둔다. 이렇게 하면 백엔드 테스트에서 바로 실행할 수 있으면서, 프론트엔드 연동 시 브라우저의 공유 `TileSource` 캐시([ADR-0002](0002-lazy-tile-loading-in-astar.md))도 그대로 유지할 수 있다.
