@@ -9,7 +9,8 @@ import { usePlaceDetails } from "@/components/places/usePlaceDetails";
 import { MapShell, type MapFocus } from "@/components/map/MapShell";
 import { useGeolocation } from "@/components/location/useGeolocation";
 import { useSettledOrigin } from "@/components/location/useSettledOrigin";
-import { PinKey } from "@/components/map/PinKey";
+import { buildHybridNav } from "@/lib/routing-client/hybridNav";
+import { Logo } from "@/components/layout/Logo";
 import { SearchPanel } from "@/components/places/SearchPanel";
 import { HomePanel } from "@/components/places/HomePanel";
 import { PlaceMarkers } from "@/components/places/PlaceMarkers";
@@ -147,12 +148,17 @@ export function AppShell() {
     : undefined;
   const limitPct = overallLimitPct(routeOptions);
   // Live navigation runs on the Details screen only. After a reroute it follows its own, newer route.
+  const hybridDetail = directionsView?.screen === "hybrid_detail" ? directionsView : null;
+  const hybridNav = hybridDetail?.candidate
+    ? buildHybridNav(hybridDetail.candidate, endpoints.destination.name)
+    : null;
   const nav = useNavigation(
     current?.result ?? null,
     endpoints,
     preset,
-    directionsView?.screen === "walk_detail",
+    directionsView?.screen === "walk_detail" || hybridDetail !== null,
     routeOptions,
+    hybridNav?.line,
   );
   const navigating = nav.status !== "idle";
   // "Start navigation" on a route card: open that route's Details screen, then start once it is there.
@@ -321,6 +327,12 @@ export function AppShell() {
           aria-label="Results"
           className={`panel-scroll min-h-0 flex-1 overflow-y-auto ${view === "home" ? "bg-bg" : "bg-white"} ${sheetMode === "collapsed" ? "max-md:invisible max-md:h-0 max-md:flex-none" : ""}`}
         >
+          {/* Desktop only (the phone frames have no logo). Route choice puts it in its own top row. */}
+          {directionsView?.screen !== "choice" && (
+            <div className="px-5 pt-5 pb-2.5 max-md:hidden">
+              <Logo />
+            </div>
+          )}
           {directionsView ? (
             directionsView.screen === "hybrid_detail" &&
             trip.status === "hybrid" &&
@@ -332,6 +344,8 @@ export function AppShell() {
                 expandedWalkLegs={directionsView.expandedWalkLegs}
                 expandedTransitLegs={directionsView.expandedTransitLegs}
                 activeHybridStep={directionsView.activeHybridStep}
+                nav={hybridNav}
+                navigation={nav}
                 onBack={() =>
                   dispatchDirections({
                     type: "BACK_FROM_HYBRID",
@@ -386,7 +400,6 @@ export function AppShell() {
                 optionsOpen={
                   directionsView.screen === "choice" ? directionsView.optionsOpen : false
                 }
-                onSelect={(routeId) => dispatchDirections({ type: "SELECT_WALK_ROUTE", routeId })}
                 onPreview={setPreviewId}
                 onDetails={(routeId) => {
                   setPreviewId(null);
@@ -397,16 +410,6 @@ export function AppShell() {
                   startOnDetail.current = true;
                   dispatchDirections({ type: "OPEN_WALK_DETAIL", routeId });
                 }}
-                onSelectHybrid={
-                  trip.status === "hybrid"
-                    ? (index) =>
-                        dispatchDirections({
-                          type: "SELECT_CANDIDATE",
-                          tripKey: trip.tripKey,
-                          index,
-                        })
-                    : undefined
-                }
                 onPreviewHybrid={trip.status === "hybrid" ? setHybridPreviewIndex : undefined}
                 onOpenHybridDetail={
                   trip.status === "hybrid"
@@ -642,12 +645,6 @@ export function AppShell() {
               shiftForMobileBack={directionsView.screen === "choice"}
             />
           )
-        )}
-        {!directions && (category || selected) && (
-          // Not in the phone design (PM3): the legend would cover a third of the map. Cards list the same facts as text.
-          <div className="max-md:hidden">
-            <PinKey />
-          </div>
         )}
       </div>
     </div>

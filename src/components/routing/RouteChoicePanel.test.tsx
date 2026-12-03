@@ -133,11 +133,9 @@ describe("RouteChoicePanel", () => {
       options: DEFAULT_ROUTE_OPTIONS,
       onOptionsChange: vi.fn(),
       optionsOpen: false,
-      onSelect: vi.fn(),
       onPreview: vi.fn(),
       onDetails: vi.fn(),
       onStart: vi.fn(),
-      onSelectHybrid: vi.fn(),
       onPreviewHybrid: vi.fn(),
       onOpenHybridDetail: vi.fn(),
       onToggleOptions: vi.fn(),
@@ -165,11 +163,13 @@ describe("RouteChoicePanel", () => {
     expect(defaultHtml).toContain("2 possible stairs");
     expect(defaultHtml).toContain("Blocked · station not wheelchair accessible");
     expect(defaultHtml.match(/aria-current="true"/g)).toHaveLength(1);
-    expect(defaultHtml.match(/<img src="\/figma\/route-radio-selected\.svg"/g)).toHaveLength(1);
-    expect(defaultHtml.match(/<img src="\/figma\/route-radio\.svg"/g)).toHaveLength(2);
-    expect(defaultHtml.match(/>Details<\/button>/g)).toHaveLength(1);
+    // One mode icon per card: subway and streetcar share the train, the bus has its own.
+    expect(defaultHtml.match(/src="\/figma\/mode-train\.svg"/g)).toHaveLength(2);
+    expect(defaultHtml.match(/src="\/figma\/mode-bus\.svg"/g)).toHaveLength(1);
+    expect(defaultHtml).not.toContain("route-radio");
+    expect(defaultHtml).not.toContain(">Details</button>");
     expect(defaultHtml).toContain(
-      "Show Subway Line 1 Yonge-University on the map, about 10 min, 1.6 km",
+      "Open details for Subway Line 1 Yonge-University, about 10 min, 1.6 km",
     );
     expect(defaultHtml).toContain("Open details for Subway Line 1 Yonge-University");
 
@@ -177,13 +177,16 @@ describe("RouteChoicePanel", () => {
       <RouteChoicePanel {...baseProps} hybridCandidateIndex={1} />,
     );
     expect(selectedSecondHtml.match(/aria-current="true"/g)).toHaveLength(1);
-    expect(selectedSecondHtml.match(/>Details<\/button>/g)).toHaveLength(1);
-    expect(selectedSecondHtml).toContain("Open details for Streetcar 510 Spadina");
-    expect(selectedSecondHtml).not.toContain("Open details for Subway Line 1 Yonge-University");
+    expect(selectedSecondHtml).not.toContain(">Details</button>");
+    expect(selectedSecondHtml).toMatch(
+      /aria-current="true" aria-label="Open details for Streetcar 510/,
+    );
 
     const outOfBoundsHtml = renderToStaticMarkup(
       <RouteChoicePanel {...baseProps} hybridCandidateIndex={9} />,
     );
-    expect(outOfBoundsHtml).toContain("Open details for Subway Line 1 Yonge-University");
+    expect(outOfBoundsHtml).toMatch(
+      /aria-current="true" aria-label="Open details for Subway Line 1/,
+    );
   });
 });

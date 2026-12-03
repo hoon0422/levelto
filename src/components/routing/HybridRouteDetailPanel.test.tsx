@@ -1,3 +1,5 @@
+import { buildHybridNav } from "@/lib/routing-client/hybridNav";
+import type { Navigation } from "./useNavigation";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { HybridRouteCandidate } from "@/lib/routing";
@@ -93,8 +95,10 @@ function makeCandidate(
   };
 }
 
+const idle = { status: "idle", error: null, notice: null, progress: null } as Navigation;
+
 describe("HybridRouteDetailPanel", () => {
-  it("renders header, walk-only time range, distance subtitle, Steepest part banner, and omits tabs, Start navigation, and ElevationChart", () => {
+  it("offers Start navigation when the route can be followed", () => {
     const html = renderToStaticMarkup(
       <HybridRouteDetailPanel
         endpoints={endpoints}
@@ -107,6 +111,28 @@ describe("HybridRouteDetailPanel", () => {
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}
+        nav={buildHybridNav(makeCandidate("1"), "ROM")}
+        navigation={idle}
+      />,
+    );
+    expect(html).toContain("Start navigation");
+  });
+
+  it("renders header, walk-only time range, distance subtitle, Steepest part banner, and omits tabs, Start navigation on a blocked route, and ElevationChart", () => {
+    const html = renderToStaticMarkup(
+      <HybridRouteDetailPanel
+        endpoints={endpoints}
+        candidate={makeCandidate("1")}
+        limitPct={8.33}
+        expandedWalkLegs={[]}
+        expandedTransitLegs={[]}
+        activeHybridStep={null}
+        onBack={vi.fn()}
+        onToggleWalkLeg={vi.fn()}
+        onToggleTransitStops={vi.fn()}
+        onSelectStep={vi.fn()}
+        nav={null}
+        navigation={idle}
       />,
     );
 
@@ -159,6 +185,8 @@ describe("HybridRouteDetailPanel", () => {
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}
+        nav={null}
+        navigation={idle}
       />,
     );
 
@@ -235,11 +263,13 @@ describe("HybridRouteDetailPanel", () => {
         onToggleWalkLeg={vi.fn()}
         onToggleTransitStops={vi.fn()}
         onSelectStep={vi.fn()}
+        nav={null}
+        navigation={idle}
       />,
     );
 
     expect(html).toContain("Walking slope not verified along this route");
-    expect(html).toContain("outside LevelTO slope coverage");
+    expect(html).toContain("outside RollTO slope coverage");
     expect(html).toContain("Not wheelchair accessible");
     expect(html).toContain("Walk blocked — gentlest slope is 11.2% (exceeds your 8.33% limit)");
     expect(html).not.toContain("Show stops");

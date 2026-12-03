@@ -353,7 +353,7 @@ describe("HybridWalkLeg", () => {
         />
       </ul>,
     );
-    expect(outHtml).toContain("Unverified walk · 220 m — outside LevelTO slope coverage");
+    expect(outHtml).toContain("Unverified walk · 220 m — outside RollTO slope coverage");
     expect(outHtml).toContain("#fffaeb");
     expect(outHtml).toContain('aria-expanded="false"');
     expect(outHtml).not.toContain("Head west on College St");

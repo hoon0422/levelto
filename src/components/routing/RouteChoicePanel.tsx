@@ -43,6 +43,7 @@ import { hybridChoiceCardView } from "@/lib/routing-client/hybridView";
 import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
 import { walkFallbackNotice } from "./messageText";
+import { Logo } from "@/components/layout/Logo";
 import { RouteMessage } from "./RouteMessage";
 import type { RouteId } from "./useWalkRoutes";
 
@@ -695,6 +696,26 @@ function VehicleKindIcon({ kind }: { kind: TransitVehicleKind }) {
   return <TrainFront size={14} aria-hidden className="shrink-0 text-text" />;
 }
 
+/**
+ * The card's travel mode, in the 24px slot at its left (Figma A6). Decorative: the title names it.
+ * The wheelchair PNG is opaque white, so it is multiplied onto the card colour.
+ */
+function ModeIcon({ kind }: { kind?: TransitVehicleKind }) {
+  const file = !kind ? "wheelchair.png" : kind === "bus" ? "bus.svg" : "train.svg";
+  return (
+    <span aria-hidden className="flex size-6 shrink-0 items-start">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`/figma/mode-${file}`}
+        alt=""
+        width={kind ? 22 : 18}
+        height={22}
+        className={kind ? "mt-0.5" : "h-[22px] w-[18px] object-cover mix-blend-multiply"}
+      />
+    </span>
+  );
+}
+
 /** P5 and P6: pick between route alternatives, with the route options open or closed. */
 export function RouteChoicePanel({
   endpoints,
@@ -705,11 +726,9 @@ export function RouteChoicePanel({
   options,
   onOptionsChange,
   optionsOpen,
-  onSelect,
   onPreview,
   onDetails,
   onStart,
-  onSelectHybrid,
   onPreviewHybrid,
   onOpenHybridDetail,
   onToggleOptions,
@@ -730,14 +749,11 @@ export function RouteChoicePanel({
   options: RouteOptions;
   onOptionsChange: (o: RouteOptions) => void;
   optionsOpen: boolean;
-  /** Tapping the card shows this route on the map. */
-  onSelect: (id: RouteId) => void;
   /** A mouse resting on a card previews its route on the map; null when it leaves. */
   onPreview: (id: RouteId | null) => void;
   onDetails: (id: RouteId) => void;
   /** Opens the route's details and starts navigation at once. */
   onStart: (id: RouteId) => void;
-  onSelectHybrid?: (index: number) => void;
   onPreviewHybrid?: (index: number | null) => void;
   onOpenHybridDetail?: (index: number) => void;
   onToggleOptions: () => void;
@@ -768,10 +784,7 @@ export function RouteChoicePanel({
     <div>
       {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
       <div className="flex items-start justify-between px-4 pt-[25px] pb-2.5 max-md:hidden">
-        {/* shortcut: the menu has no design beyond the icon, so it does nothing yet. */}
-        <button type="button" aria-label="Menu" aria-disabled="true" className={`block ${focus}`}>
-          {img("/figma/r-menu.svg", 24)}
-        </button>
+        <Logo />
         <button
           type="button"
           aria-label="Close directions"
@@ -877,15 +890,12 @@ export function RouteChoicePanel({
                   <button
                     type="button"
                     aria-current={selected ? "true" : undefined}
-                    aria-label={`Show ${card.title} on the map, about ${card.timeLabel.replace("–", " to ")}, ${card.totalDistanceLabel}`}
-                    onClick={() => onSelectHybrid?.(index)}
+                    aria-label={`Open details for ${card.title}, about ${card.timeLabel.replace("–", " to ")}, ${card.totalDistanceLabel}`}
+                    onClick={() => onOpenHybridDetail?.(index)}
                     className={`absolute inset-0 cursor-pointer ${focus}`}
                   />
                   <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
-                    {img(
-                      selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg",
-                      24,
-                    )}
+                    <ModeIcon kind={card.badges[0]?.vehicleKind} />
                     <div className="flex min-w-px flex-1 flex-col gap-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-px flex-col gap-4">
@@ -902,7 +912,10 @@ export function RouteChoicePanel({
                                         →
                                       </span>
                                     )}
-                                    <VehicleKindIcon kind={badge.vehicleKind} />
+                                    {/* The card's mode icon covers a single line; mixed trips mark each one. */}
+                                    {card.badges.length > 1 && (
+                                      <VehicleKindIcon kind={badge.vehicleKind} />
+                                    )}
                                     <span
                                       className="rounded px-1.5 py-0.5 text-xs leading-none font-bold"
                                       style={{
@@ -953,18 +966,6 @@ export function RouteChoicePanel({
                           </p>
                         </div>
                       </div>
-                      {selected && (
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Open details for ${card.title}`}
-                            onClick={() => onOpenHybridDetail?.(index)}
-                            className={`pointer-events-auto ${link}`}
-                          >
-                            Details
-                          </button>
-                        </div>
-                      )}
                     </div>
                   </div>
                 </div>
@@ -993,16 +994,12 @@ export function RouteChoicePanel({
                   <button
                     type="button"
                     aria-current={selected ? "true" : undefined}
-                    aria-label={`Show ${via} on the map, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
-                    onClick={() => onSelect(id)}
+                    aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
+                    onClick={() => onDetails(id)}
                     className={`absolute inset-0 cursor-pointer ${focus}`}
                   />
                   <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
-                    {/* Decorative: the overlay button above is the real control. */}
-                    {img(
-                      selected ? "/figma/route-radio-selected.svg" : "/figma/route-radio.svg",
-                      24,
-                    )}
+                    <ModeIcon />
                     <div className="flex min-w-px flex-1 flex-col gap-4">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex min-w-px flex-col gap-4">
@@ -1045,15 +1042,7 @@ export function RouteChoicePanel({
                       </div>
                       <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
                       {selected && (
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            aria-label={`Open details for ${via}`}
-                            onClick={() => onDetails(id)}
-                            className={`pointer-events-auto ${link}`}
-                          >
-                            Details
-                          </button>
+                        <div className="flex justify-end">
                           <button
                             type="button"
                             aria-label={`Start navigation via ${via}`}
