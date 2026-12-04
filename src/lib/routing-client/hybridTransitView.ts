@@ -157,7 +157,10 @@ export function hybridStatusBannerSummary(
   const { summary } = candidate;
   const counts: Array<[number, string]> = [
     [summary.elevatorOutageCount, "elevator outage"],
-    [summary.notAccessibleTransitLegCount, "inaccessible station"],
+    [
+      summary.notAccessibleStationCount ?? summary.notAccessibleTransitLegCount,
+      "inaccessible station",
+    ],
     [summary.blockedWalkLegCount, "blocked walk leg"],
     [summary.unverifiedWalkLegCount, "unverified walk leg"],
   ];

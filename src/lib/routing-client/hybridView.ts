@@ -129,13 +129,14 @@ function candidateAccessibilityLabel(candidate: HybridRouteCandidate): string {
     return "Wheelchair accessible";
   }
   if (candidate.accessibilityStatus === "blocked") {
-    if (s.blockedWalkLegCount > 0 && s.notAccessibleTransitLegCount > 0) {
+    const notAccessibleCount = s.notAccessibleStationCount ?? s.notAccessibleTransitLegCount;
+    if (s.blockedWalkLegCount > 0 && notAccessibleCount > 0) {
       return "Blocked · slope limit and inaccessible station";
     }
     if (s.blockedWalkLegCount > 0) {
       return "Blocked · walking slope exceeds limit";
     }
-    return "Blocked · station not wheelchair accessible";
+    return "Blocked · wheelchair inaccessible station";
   }
   const issues: string[] = [];
   if (s.elevatorOutageCount > 0) {

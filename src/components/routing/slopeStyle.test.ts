@@ -77,13 +77,19 @@ describe("segmentLabel", () => {
     expect(segmentLabel(steep)).toBe("6%");
     expect(segmentLabel(verySteep)).toBe("9%");
     expect(segmentLabel(inaccessible)).toBe("11% Inaccessible");
-    expect(segmentLabel(stairs)).toBe("Stairs?");
+    expect(segmentLabel(stairs)).toBe("Possible stairs");
+    expect(segmentLabel({ ...gentle, flags: { ...gentle.flags, stairsSuspected: true } })).toBe(
+      "Possible stairs",
+    );
+    expect(segmentLabel({ ...steep, flags: { ...steep.flags, stairsSuspected: true } })).toBe(
+      "6% · Possible stairs",
+    );
     expect(
       segmentLabel({ ...verySteep, flags: { ...verySteep.flags, stairsSuspected: true } }),
-    ).toBe("9% Stairs?");
+    ).toBe("9% · Possible stairs");
     expect(
       segmentLabel({ ...inaccessible, flags: { ...inaccessible.flags, stairsSuspected: true } }),
-    ).toBe("11% Inaccessible Stairs?");
+    ).toBe("11% Inaccessible · Possible stairs");
   });
 });
 

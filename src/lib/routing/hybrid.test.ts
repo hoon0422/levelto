@@ -3,7 +3,6 @@ import {
   HYBRID_THRESHOLD_M,
   INDOOR_TRANSFER_MAX_STRAIGHT_M,
   MAX_HYBRID_CANDIDATES,
-  WALK_FALLBACK_MAX_STRAIGHT_M,
   planRoute,
   type TransitElevatorAlert,
   type TransitIntermediateStop,
@@ -19,7 +18,6 @@ import { createFixtureSource, makeEdge } from "./hybrid-test-fixtures";
 describe("planRoute — constants & 1,000 m threshold", () => {
   it("exports the canonical hybrid routing constants", () => {
     expect(HYBRID_THRESHOLD_M).toBe(1000);
-    expect(WALK_FALLBACK_MAX_STRAIGHT_M).toBe(3000);
     expect(INDOOR_TRANSFER_MAX_STRAIGHT_M).toBe(100);
     expect(MAX_HYBRID_CANDIDATES).toBe(3);
   });
@@ -589,6 +587,7 @@ describe("planRoute — multi-leg transfers, summary aggregation, and walk optio
         unverifiedWalkLegCount: 0,
         blockedWalkLegCount: 0,
         notAccessibleTransitLegCount: 0,
+        notAccessibleStationCount: 0,
         elevatorOutageCount: 0,
       });
     }
@@ -1272,6 +1271,7 @@ describe("planRoute — Ticket 03 Walk Leg edge policies", () => {
         unverifiedWalkLegCount: 1,
         blockedWalkLegCount: 1,
         notAccessibleTransitLegCount: 0,
+        notAccessibleStationCount: 0,
         elevatorOutageCount: 0,
       });
 
@@ -2420,7 +2420,6 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
       expect(okFallback.reason).toBe("NO_TRANSIT_FOUND");
       expect("transitError" in okFallback).toBe(false);
       expect(okFallback.straightDistanceM).toBeGreaterThan(2990);
-      expect(okFallback.straightDistanceM).toBeLessThanOrEqual(WALK_FALLBACK_MAX_STRAIGHT_M);
       expect(okFallback.walk.status).toBe("OK");
       if (okFallback.walk.status === "OK") {
         expect(okFallback.walk.summary.distanceM).toBe(3000);
@@ -2503,7 +2502,6 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
         message: "Transit quota exceeded",
       });
       expect(result.straightDistanceM).toBeGreaterThan(1000);
-      expect(result.straightDistanceM).toBeLessThanOrEqual(WALK_FALLBACK_MAX_STRAIGHT_M);
       expect(result.walk.status).toBe("OK");
       if (result.walk.status === "OK") {
         expect(result.walk.summary.distanceM).toBe(1223);
@@ -2511,19 +2509,31 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
     }
   });
 
-  it("returns unavailable without calling routeWalk on NO_TRANSIT_FOUND and TRANSIT_UNAVAILABLE when straight distance > 3,000 m", async () => {
-    const r0c0: GraphTile = {
+  it("falls back to recommended routeWalk on NO_TRANSIT_FOUND and TRANSIT_UNAVAILABLE even when straight distance > 3,000 m", async () => {
+    // ~3,225 m straight line (> 3,000 m), connected on the Pedestrian Network
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.68, lng: -79.395 };
+    const tile: GraphTile = {
       tileId: "r0_c0",
       nodes: {
-        n1: { lat: 43.651, lng: -79.395, z: 80 },
+        n1: { ...origin, z: 80 },
+        n2: { ...destination, z: 80 },
       },
-      edges: [],
+      edges: [
+        makeEdge({
+          id: "e_long",
+          u: "n1",
+          v: "n2",
+          len: 3250,
+          name: "Spadina Ave",
+          pts: [
+            [origin.lat, origin.lng],
+            [destination.lat, destination.lng],
+          ],
+        }),
+      ],
     };
-    const { source, fetchTile } = createFixtureSource({ r0_c0: r0c0 });
-
-    // ~3,000.6 m (> WALK_FALLBACK_MAX_STRAIGHT_M = 3000)
-    const origin = { lat: 43.651, lng: -79.395 };
-    const destination = { lat: 43.677985, lng: -79.395 };
+    const { source, fetchTile } = createFixtureSource({ r0_c0: tile });
 
     const noTransitResult = await planRoute(
       {
@@ -2535,14 +2545,17 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
       { origin, destination, preset: "manual" },
     );
 
-    expect(fetchTile).not.toHaveBeenCalled();
-    expect(noTransitResult).toEqual({
-      kind: "unavailable",
-      reason: "NO_TRANSIT_FOUND",
-      straightDistanceM: expect.any(Number),
-    });
-    expect(noTransitResult.straightDistanceM).toBeGreaterThan(WALK_FALLBACK_MAX_STRAIGHT_M);
-    expect("transitError" in noTransitResult).toBe(false);
+    expect(fetchTile).toHaveBeenCalled();
+    expect(noTransitResult.kind).toBe("walk_only");
+    if (noTransitResult.kind === "walk_only") {
+      expect(noTransitResult.reason).toBe("NO_TRANSIT_FOUND");
+      expect(noTransitResult.straightDistanceM).toBeGreaterThan(3000);
+      expect("transitError" in noTransitResult).toBe(false);
+      expect(noTransitResult.walk.status).toBe("OK");
+      if (noTransitResult.walk.status === "OK") {
+        expect(noTransitResult.walk.summary.distanceM).toBe(3250);
+      }
+    }
 
     const unavailableResult = await planRoute(
       {
@@ -2558,17 +2571,16 @@ describe("planRoute — Ticket 04 deduplication, candidate cap, ranking, and 3 k
       { origin, destination, preset: "manual" },
     );
 
-    expect(fetchTile).not.toHaveBeenCalled();
-    expect(unavailableResult).toEqual({
-      kind: "unavailable",
-      reason: "TRANSIT_UNAVAILABLE",
-      straightDistanceM: expect.any(Number),
-      transitError: {
+    expect(unavailableResult.kind).toBe("walk_only");
+    if (unavailableResult.kind === "walk_only") {
+      expect(unavailableResult.reason).toBe("TRANSIT_UNAVAILABLE");
+      expect(unavailableResult.straightDistanceM).toBeGreaterThan(3000);
+      expect(unavailableResult.transitError).toEqual({
         code: "UPSTREAM_UNREACHABLE",
         message: "Routes API network error",
-      },
-    });
-    expect(unavailableResult.straightDistanceM).toBeGreaterThan(WALK_FALLBACK_MAX_STRAIGHT_M);
+      });
+      expect(unavailableResult.walk.status).toBe("OK");
+    }
   });
 });
 
@@ -3314,6 +3326,136 @@ describe("planRoute — TTC transit accessibility contract, status classificatio
         { totalDurationSec: 500, walkDistanceM: 100, elevatorOutageCount: 1 },
         { totalDurationSec: 500, walkDistanceM: 200, elevatorOutageCount: 1 },
       ]);
+    }
+  });
+
+  it("counts distinct inaccessible stations in summary.notAccessibleStationCount across stops and shared transfer legs while preserving legacy leg fallback", async () => {
+    const tile: GraphTile = {
+      tileId: "r0_c0",
+      nodes: {
+        o: { lat: 43.651, lng: -79.395, z: 80 },
+        d: { lat: 43.665, lng: -79.395, z: 80 },
+      },
+      edges: [
+        makeEdge({
+          id: "e1",
+          u: "o",
+          v: "d",
+          len: 1550,
+          name: "Yonge St",
+          pts: [
+            [43.651, -79.395],
+            [43.665, -79.395],
+          ],
+        }),
+      ],
+    };
+    const { source } = createFixtureSource({ r0_c0: tile });
+
+    const origin = { lat: 43.651, lng: -79.395 };
+    const destination = { lat: 43.665, lng: -79.395 };
+
+    // Candidate A: single leg with BOTH departure and arrival stops not_accessible -> 2 stations
+    const bothStopsInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY" },
+          departureStop: {
+            name: "College Station",
+            location: origin,
+            accessibility: "not_accessible",
+          },
+          arrivalStop: {
+            name: "Museum Station",
+            location: destination,
+            accessibility: "not_accessible",
+          },
+          durationSec: 300,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 300,
+    };
+
+    // Candidate B: two legs sharing the same inaccessible transfer station -> 1 distinct station
+    const sharedTransferInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY" },
+          departureStop: {
+            name: "Queen Station",
+            location: origin,
+            accessibility: "accessible",
+          },
+          arrivalStop: {
+            name: "College Station",
+            location: { lat: 43.658, lng: -79.395 },
+            accessibility: "not_accessible",
+          },
+          durationSec: 200,
+          accessibility: "not_accessible",
+        }),
+        makeTransitLeg({
+          line: { name: "506 Carlton", shortName: "506", vehicleType: "TRAM" },
+          departureStop: {
+            name: "  college station ",
+            location: { lat: 43.658, lng: -79.395 },
+            accessibility: "not_accessible",
+          },
+          arrivalStop: {
+            name: "Bay St",
+            location: destination,
+            accessibility: "accessible",
+          },
+          durationSec: 200,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 400,
+    };
+
+    // Candidate C: legacy fixture without per-stop accessibility -> falls back to 1 per inaccessible leg
+    const legacyInaccessible: TransitItinerary = {
+      legs: [
+        makeTransitLeg({
+          line: { name: "Line 2", shortName: "2", vehicleType: "SUBWAY" },
+          departureStop: { name: "Legacy Stop A", location: origin },
+          arrivalStop: { name: "Legacy Stop B", location: destination },
+          durationSec: 500,
+          accessibility: "not_accessible",
+        }),
+      ],
+      waitDurationSec: 0,
+      totalDistanceM: 1500,
+      totalDurationSec: 500,
+    };
+
+    const result = await planRoute(
+      {
+        tileSource: source,
+        transitProvider: {
+          getTransitItineraries: async () => ({
+            status: "OK",
+            itineraries: [bothStopsInaccessible, sharedTransferInaccessible, legacyInaccessible],
+          }),
+        },
+      },
+      { origin, destination, preset: "manual" },
+    );
+
+    expect(result.kind).toBe("hybrid");
+    if (result.kind === "hybrid") {
+      expect(result.candidates).toHaveLength(3);
+      expect(result.candidates[0]!.summary.notAccessibleStationCount).toBe(2);
+      expect(result.candidates[0]!.summary.notAccessibleTransitLegCount).toBe(1);
+      expect(result.candidates[1]!.summary.notAccessibleStationCount).toBe(1);
+      expect(result.candidates[1]!.summary.notAccessibleTransitLegCount).toBe(2);
+      expect(result.candidates[2]!.summary.notAccessibleStationCount).toBe(1);
+      expect(result.candidates[2]!.summary.notAccessibleTransitLegCount).toBe(1);
     }
   });
 });

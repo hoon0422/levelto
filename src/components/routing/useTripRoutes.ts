@@ -24,7 +24,8 @@ function getSharedTransitProvider(): TransitProvider {
 
 /**
  * Unified trip router for directions: < 1,000 m and multi-stop run Pedestrian Network walk routing,
- * while >= 1,000 m single O->D runs `planRoute` (hybrid transit + walk, or walk fallback <= 3,000 m).
+ * while >= 1,000 m single O->D runs hybrid transit routing and a companion Recommended Route walk in
+ * parallel (falling back to walk at any distance when transit is unavailable or empty).
  */
 export function useTripRoutes(
   enabled: boolean,

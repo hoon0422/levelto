@@ -40,12 +40,14 @@ import {
 } from "@/lib/routing-client/routeView";
 import type { TransitVehicleKind } from "@/lib/routing-client/hybridTransitView";
 import { hybridChoiceCardView } from "@/lib/routing-client/hybridView";
-import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { isPassableWalkRoute, type TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import type { MobilityPresetId } from "@/lib/routing/types";
-import { walkFallbackNotice } from "./messageText";
+import { routeMessage, walkFallbackNotice } from "./messageText";
+import { formatDistance } from "./format";
+import { isWalkPromoted } from "./directionsState";
 import { Logo } from "@/components/layout/Logo";
 import { RouteMessage } from "./RouteMessage";
-import type { RouteId } from "./useWalkRoutes";
+import type { NotOkResult, RouteId } from "./useWalkRoutes";
 
 const focus =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-focus";
@@ -716,6 +718,138 @@ function ModeIcon({ kind }: { kind?: TransitVehicleKind }) {
   );
 }
 
+function WalkRouteCard({
+  id,
+  result,
+  selected,
+  preset,
+  placeNames,
+  onPreview,
+  onDetails,
+  onStart,
+}: {
+  id: RouteId;
+  result: OkRoute;
+  selected: boolean;
+  preset: MobilityPresetId;
+  placeNames: string[];
+  onPreview: (id: RouteId | null) => void;
+  onDetails: (id: RouteId) => void;
+  onStart: (id: RouteId) => void;
+}) {
+  const stairs = stairCount(result);
+  const via = viaName(result);
+  const legCount = result.legs?.length ?? 0;
+  const distanceLabel = formatDistance(result.summary.distanceM);
+  return (
+    <li className="border-b border-line">
+      {/* The whole card shows its route on the map through one button laid over it (a mouse resting
+        on the card previews it); the content above lets clicks through, except the buttons
+        that have their own job: "Start navigation", "Details" and "Show legs". */}
+      <div
+        onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
+        onPointerLeave={() => onPreview(null)}
+        className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
+      >
+        <button
+          type="button"
+          aria-current={selected ? "true" : undefined}
+          aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${distanceLabel}${legCount > 1 ? `, ${legCount} legs` : ""}`}
+          onClick={() => onDetails(id)}
+          className={`absolute inset-0 cursor-pointer ${focus}`}
+        />
+        <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+          <ModeIcon />
+          <div className="flex min-w-px flex-1 flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-px flex-col gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+                    {via}
+                  </p>
+                  <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                    Steepness {averageSteepnessPct(result).toFixed(1)}% · {sidewalkLabel(result)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {stairs ? (
+                    <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
+                      {img("/figma/chip-alert.svg", 14)}
+                      {stairs} possible stair{stairs > 1 ? "s" : ""}
+                    </span>
+                  ) : (
+                    <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
+                      {img("/figma/chip-check.svg", 14)}
+                      No stairs
+                    </span>
+                  )}
+                  <RoadWorkChip route={result} />
+                </div>
+              </div>
+              <div className="flex shrink-0 flex-col items-end justify-center gap-1">
+                <p
+                  className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
+                  aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
+                >
+                  {img("/figma/wheelchair.svg", 20)}
+                  {rangeLabel(result.summary.durationSec)}
+                </p>
+                <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
+                  {distanceLabel}
+                </p>
+              </div>
+            </div>
+            <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
+            {selected && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  aria-label={`Start navigation via ${via}`}
+                  onClick={() => onStart(id)}
+                  className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13px] leading-5 font-semibold text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed ${focus}`}
+                >
+                  <NavigationIcon size={16} aria-hidden /> Start navigation
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function BlockedWalkCard({
+  result,
+  limitPct,
+  placeNames,
+}: {
+  result: NotOkResult;
+  limitPct: number;
+  placeNames: string[];
+}) {
+  const { title, detail } = routeMessage({ status: "blocked", result }, limitPct, placeNames);
+  return (
+    <li className="border-b border-line">
+      <div className="border-l-[6px] border-surface pt-2.5 pb-4">
+        <div className="flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
+          <ModeIcon />
+          <div className="flex min-w-px flex-1 flex-col gap-1.5">
+            <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
+              {title}
+            </p>
+            {detail && (
+              <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
+                {detail}
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 /** P5 and P6: pick between route alternatives, with the route options open or closed. */
 export function RouteChoicePanel({
   endpoints,
@@ -776,10 +910,41 @@ export function RouteChoicePanel({
       ? walkFallbackNotice(state.fallbackReason, state.straightDistanceM)
       : null;
   const hybridCandidates = state.status === "hybrid" ? state.candidates : [];
+  const companionWalk =
+    state.status === "hybrid" && isPassableWalkRoute(state.walkRoute) ? state.walkRoute : null;
+  const blockedCompanionWalk =
+    state.status === "hybrid" && state.walkRoute && state.walkRoute.status !== "OK"
+      ? state.walkRoute
+      : null;
+  const walkPromoted = isWalkPromoted(state);
+  const walkSelected =
+    state.status === "hybrid" && selectedId === "recommended" && companionWalk !== null;
   const selectedHybridIndex =
     hybridCandidateIndex >= 0 && hybridCandidateIndex < hybridCandidates.length
       ? hybridCandidateIndex
       : 0;
+  const companionWalkList = companionWalk ? (
+    <ul aria-label="Walking route">
+      <WalkRouteCard
+        id="recommended"
+        result={companionWalk}
+        selected={walkSelected}
+        preset={preset}
+        placeNames={placeNames}
+        onPreview={onPreview}
+        onDetails={onDetails}
+        onStart={onStart}
+      />
+    </ul>
+  ) : blockedCompanionWalk ? (
+    <ul aria-label="Walking route">
+      <BlockedWalkCard
+        result={blockedCompanionWalk}
+        limitPct={overallLimitPct(options)}
+        placeNames={placeNames}
+      />
+    </ul>
+  ) : null;
   return (
     <div>
       {/* Phone (Figma M5): no menu or close row; the round back button on the map closes the directions. */}
@@ -859,10 +1024,11 @@ export function RouteChoicePanel({
       {state.status !== "ready" && state.status !== "hybrid" && (
         <RouteMessage state={state} limitPct={overallLimitPct(options)} placeNames={placeNames} />
       )}
+      {walkPromoted && companionWalkList}
       {hybridCandidates.length > 0 && (
         <ul aria-label="Transit routes">
           {hybridCandidates.map((candidate, index) => {
-            const selected = index === selectedHybridIndex;
+            const selected = !walkSelected && index === selectedHybridIndex;
             const card = hybridChoiceCardView(candidate);
             const statusChip =
               card.accessibilityStatus === "accessible"
@@ -974,91 +1140,22 @@ export function RouteChoicePanel({
           })}
         </ul>
       )}
+      {!walkPromoted && companionWalkList}
       {routes.length > 0 && (
         <ul aria-label="Routes">
-          {routes.map(({ id, result }) => {
-            const selected = id === selectedId;
-            const stairs = stairCount(result);
-            const via = viaName(result);
-            const legCount = result.legs?.length ?? 0;
-            return (
-              <li key={id} className="border-b border-line">
-                {/* The whole card shows its route on the map through one button laid over it (a mouse resting
-                  on the card previews it); the content above lets clicks through, except the buttons
-                  that have their own job: "Start navigation", "Details" and "Show legs". */}
-                <div
-                  onPointerEnter={(e) => e.pointerType === "mouse" && onPreview(id)}
-                  onPointerLeave={() => onPreview(null)}
-                  className={`relative border-l-[6px] pt-2.5 pb-4 ${selected ? "border-brand bg-surface-selected" : "border-surface hover:bg-bg"}`}
-                >
-                  <button
-                    type="button"
-                    aria-current={selected ? "true" : undefined}
-                    aria-label={`Open details for ${via}, about ${rangeLabel(result.summary.durationSec).replace("–", " to ")}, ${Math.round(result.summary.distanceM)} m${legCount > 1 ? `, ${legCount} legs` : ""}`}
-                    onClick={() => onDetails(id)}
-                    className={`absolute inset-0 cursor-pointer ${focus}`}
-                  />
-                  <div className="pointer-events-none relative flex items-start gap-4 py-0.5 pr-[25px] pl-[19px]">
-                    <ModeIcon />
-                    <div className="flex min-w-px flex-1 flex-col gap-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-px flex-col gap-4">
-                          <div className="flex flex-col gap-1.5">
-                            <p className="text-[17px] leading-6 font-semibold tracking-[-0.0136px] text-text">
-                              {via}
-                            </p>
-                            <p className="text-[13px] leading-5 tracking-[-0.23px] text-text-secondary">
-                              Steepness {averageSteepnessPct(result).toFixed(1)}% ·{" "}
-                              {sidewalkLabel(result)}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {stairs ? (
-                              <span className="flex items-center gap-1 self-start rounded-[100px] bg-status-caution-bg py-[5px] pr-2.5 pl-2 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-caution">
-                                {img("/figma/chip-alert.svg", 14)}
-                                {stairs} possible stair{stairs > 1 ? "s" : ""}
-                              </span>
-                            ) : (
-                              <span className="flex h-[26px] items-center gap-1 self-start rounded-full bg-status-yes-bg px-2 py-1 text-[13px] leading-[normal] font-medium tracking-[-0.08px] whitespace-nowrap text-status-yes">
-                                {img("/figma/chip-check.svg", 14)}
-                                No stairs
-                              </span>
-                            )}
-                            <RoadWorkChip route={result} />
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end justify-center gap-1">
-                          <p
-                            className="flex items-center gap-1 text-[17px] leading-6 font-semibold text-text"
-                            aria-label={`About ${rangeLabel(result.summary.durationSec).replace("–", " to ")} ${presetBy(preset)}, estimate`}
-                          >
-                            {img("/figma/wheelchair.svg", 20)}
-                            {rangeLabel(result.summary.durationSec)}
-                          </p>
-                          <p className="text-[13px] leading-5 tracking-[-0.23px] whitespace-nowrap text-text-secondary">
-                            {Math.round(result.summary.distanceM)} m
-                          </p>
-                        </div>
-                      </div>
-                      <LegList id={`route-legs-${id}`} route={result} placeNames={placeNames} />
-                      {selected && (
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            aria-label={`Start navigation via ${via}`}
-                            onClick={() => onStart(id)}
-                            className={`pointer-events-auto flex min-h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-brand px-2.5 text-[13px] leading-5 font-semibold text-text-on-brand hover:bg-brand-hover active:bg-brand-pressed ${focus}`}
-                          >
-                            <NavigationIcon size={16} aria-hidden /> Start navigation
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </li>
-            );
-          })}
+          {routes.map(({ id, result }) => (
+            <WalkRouteCard
+              key={id}
+              id={id}
+              result={result}
+              selected={id === selectedId}
+              preset={preset}
+              placeNames={placeNames}
+              onPreview={onPreview}
+              onDetails={onDetails}
+              onStart={onStart}
+            />
+          ))}
         </ul>
       )}
     </div>

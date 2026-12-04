@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getServerEnv } from "@/lib/env";
 import { createQuota } from "@/lib/google/quota";
+import { rankSearchPlaces } from "@/lib/places/searchRanking";
+import { capSuggestions } from "@/lib/places/suggestions";
+import { isInToronto, TORONTO_BOUNDS, type AddressComponent } from "@/lib/places/toronto";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +14,16 @@ const bodySchema = z.object({
 });
 
 // Text Search Pro SKU (all fields below are Pro): 5,000 free requests per month.
-const FIELD_MASK =
-  "places.id,places.displayName,places.formattedAddress,places.location,places.accessibilityOptions";
+const FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.formattedAddress",
+  "places.location",
+  "places.accessibilityOptions",
+  "places.primaryType",
+  "places.types",
+  "places.addressComponents",
+].join(",");
 // 150/day x 31 = 4,650 and 4,500/month, both under the 5,000 free requests.
 const takeQuota = createQuota(150, 4500);
 
@@ -25,6 +36,9 @@ type GooglePlace = {
     wheelchairAccessibleEntrance?: boolean;
     wheelchairAccessibleRestroom?: boolean;
   };
+  primaryType?: string;
+  types?: string[];
+  addressComponents?: AddressComponent[];
 };
 
 const err = (status: number, code: string, message: string) =>
@@ -52,11 +66,10 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         textQuery: query,
-        maxResultCount: 20, // the client ranks them and keeps up to 10; the Pro price is per request
+        maxResultCount: 20, // filtered to Toronto, ranked, and capped to 10; the Pro price is per request
         languageCode: "en",
-        locationBias: {
-          circle: { center: { latitude: origin.lat, longitude: origin.lng }, radius: 1500 },
-        },
+        regionCode: "CA",
+        locationRestriction: { rectangle: TORONTO_BOUNDS },
       }),
       cache: "no-store", // Places terms: never cache or store responses.
     });
@@ -71,21 +84,42 @@ export async function POST(request: Request) {
   }
 
   const data = (await res.json()) as { places?: GooglePlace[] };
-  const places = (data.places ?? []).flatMap((p) =>
-    p.location
-      ? [
-          {
-            id: p.id,
-            name: p.displayName?.text ?? "Unnamed place",
-            // Figma shows the street line only, e.g. "475 Yonge St".
-            address: (p.formattedAddress ?? "").split(",")[0],
-            location: { lat: p.location.latitude, lng: p.location.longitude },
-            // Missing field means "no info" (null), not false.
-            entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
-            washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
-          },
-        ]
-      : [],
+  const candidates = (data.places ?? []).flatMap((p) => {
+    if (!p.location) return [];
+    const location = { lat: p.location.latitude, lng: p.location.longitude };
+    if (
+      !isInToronto({
+        location,
+        addressComponents: p.addressComponents,
+        formattedAddress: p.formattedAddress,
+      })
+    ) {
+      return [];
+    }
+    return [
+      {
+        id: p.id,
+        name: p.displayName?.text ?? "Unnamed place",
+        // Figma shows the street line only, e.g. "475 Yonge St".
+        address: (p.formattedAddress ?? "").split(",")[0],
+        location,
+        // Missing field means "no info" (null), not false.
+        entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
+        washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
+        primaryType: p.primaryType,
+        types: p.types,
+      },
+    ];
+  });
+  const places = capSuggestions(rankSearchPlaces(candidates, { query, origin })).map(
+    ({ id, name, address, location, entrance, washroom }) => ({
+      id,
+      name,
+      address,
+      location,
+      entrance,
+      washroom,
+    }),
   );
   return NextResponse.json({ places });
 }

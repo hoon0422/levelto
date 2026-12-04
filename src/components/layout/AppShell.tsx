@@ -36,7 +36,7 @@ import {
 import { useNavigation } from "@/components/routing/useNavigation";
 import { useTripRoutes } from "@/components/routing/useTripRoutes";
 import type { RouteId } from "@/components/routing/useWalkRoutes";
-import type { TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
+import { isPassableWalkRoute, type TripRoutesState } from "@/lib/routing-client/resolveTripRoutes";
 import {
   BLOOR_YONGE,
   BLOOR_YONGE_LABEL,
@@ -141,10 +141,15 @@ export function AppShell() {
       ? { status: "no_stop" }
       : routed;
   const directionsView = directions ? selectDirectionsView(directions, trip) : null;
-  const readyRoutes = trip.status === "ready" ? trip.routes : [];
+  const walkRoutes =
+    trip.status === "ready"
+      ? trip.routes
+      : trip.status === "hybrid" && isPassableWalkRoute(trip.walkRoute)
+        ? [{ id: "recommended" as const, result: trip.walkRoute }]
+        : [];
   // Falls back to the first route if the chosen one is not in the answer.
   const current = directions
-    ? (readyRoutes.find((r) => r.id === directions.routeId) ?? readyRoutes[0])
+    ? (walkRoutes.find((r) => r.id === directions.routeId) ?? walkRoutes[0])
     : undefined;
   const limitPct = overallLimitPct(routeOptions);
   // Live navigation runs on the Details screen only. After a reroute it follows its own, newer route.
@@ -173,7 +178,7 @@ export function AppShell() {
   const [previewId, setPreviewId] = useState<RouteId | null>(null);
   const [hybridPreviewIndex, setHybridPreviewIndex] = useState<number | null>(null);
   const shownId =
-    directionsView?.screen === "choice" && readyRoutes.some((r) => r.id === previewId)
+    directionsView?.screen === "choice" && walkRoutes.some((r) => r.id === previewId)
       ? previewId
       : current?.id;
   const tripRoute = nav.trip?.route ?? current?.result;
@@ -221,6 +226,19 @@ export function AppShell() {
     }
   }
   const hybridLegend = hybridCandidate ? hybridLegendFlags(hybridCandidate) : null;
+  const showHybridWalkOnMap =
+    trip.status === "hybrid" &&
+    current !== undefined &&
+    (directionsView?.screen === "walk_detail" ||
+      (directionsView?.screen === "choice" &&
+        (previewId === "recommended" ||
+          (directionsView.hybridChoice === "walk" && hybridPreviewIndex === null))));
+  const selectedWalkId: RouteId | null =
+    trip.status === "hybrid"
+      ? directionsView?.screen === "choice" && directionsView.hybridChoice === "walk"
+        ? "recommended"
+        : null
+      : (current?.id ?? null);
   const selectedId = selected?.id ?? null;
   // Hover preview uses the nearby data already loaded, so it costs no Google request.
   const hoverPlace =
@@ -231,14 +249,17 @@ export function AppShell() {
   const startDirections = () => {
     setStops(null);
     setStart(located);
+    setPreviewId(null);
     setHybridPreviewIndex(null);
     setDirections(initialDirectionsState());
   };
   const markTripEdited = () => {
+    setPreviewId(null);
     setHybridPreviewIndex(null);
     dispatchDirections({ type: "TRIP_EDITED" });
   };
   const closeDirections = () => {
+    setPreviewId(null);
     setHybridPreviewIndex(null);
     setDirections(null);
   };
@@ -392,7 +413,7 @@ export function AppShell() {
               <RouteChoicePanel
                 endpoints={endpoints}
                 state={trip}
-                selectedId={current?.id ?? null}
+                selectedId={selectedWalkId}
                 hybridCandidateIndex={hybridCandidateIndex}
                 preset={preset}
                 options={routeOptions}
@@ -400,17 +421,37 @@ export function AppShell() {
                 optionsOpen={
                   directionsView.screen === "choice" ? directionsView.optionsOpen : false
                 }
-                onPreview={setPreviewId}
+                onPreview={(id) => {
+                  if (id !== null) setHybridPreviewIndex(null);
+                  setPreviewId(id);
+                }}
                 onDetails={(routeId) => {
                   setPreviewId(null);
-                  dispatchDirections({ type: "OPEN_WALK_DETAIL", routeId });
+                  setHybridPreviewIndex(null);
+                  dispatchDirections({
+                    type: "OPEN_WALK_DETAIL",
+                    routeId,
+                    ...(trip.status === "hybrid" ? { tripKey: trip.tripKey } : {}),
+                  });
                 }}
                 onStart={(routeId) => {
                   setPreviewId(null);
+                  setHybridPreviewIndex(null);
                   startOnDetail.current = true;
-                  dispatchDirections({ type: "OPEN_WALK_DETAIL", routeId });
+                  dispatchDirections({
+                    type: "OPEN_WALK_DETAIL",
+                    routeId,
+                    ...(trip.status === "hybrid" ? { tripKey: trip.tripKey } : {}),
+                  });
                 }}
-                onPreviewHybrid={trip.status === "hybrid" ? setHybridPreviewIndex : undefined}
+                onPreviewHybrid={
+                  trip.status === "hybrid"
+                    ? (index) => {
+                        if (index !== null) setPreviewId(null);
+                        setHybridPreviewIndex(index);
+                      }
+                    : undefined
+                }
                 onOpenHybridDetail={
                   trip.status === "hybrid"
                     ? (index) => {
@@ -534,20 +575,23 @@ export function AppShell() {
             geo.request();
           }}
         >
-          {directionsView && trip.status === "hybrid" && hybridCandidate && (
-            <HybridRouteMapLayer
-              candidate={hybridCandidate}
-              tripKey={trip.tripKey}
-              candidateIndex={shownHybridIndex}
-              fitCandidateIndex={hybridCandidateIndex}
-              expandedTransitLegs={hybridExpandedTransitLegs}
-              activeStep={hybridActiveStep}
-              endpoints={endpoints}
-            />
-          )}
-          {directionsView && current && (
+          {directionsView &&
+            trip.status === "hybrid" &&
+            hybridCandidate &&
+            !showHybridWalkOnMap && (
+              <HybridRouteMapLayer
+                candidate={hybridCandidate}
+                tripKey={trip.tripKey}
+                candidateIndex={shownHybridIndex}
+                fitCandidateIndex={hybridCandidateIndex}
+                expandedTransitLegs={hybridExpandedTransitLegs}
+                activeStep={hybridActiveStep}
+                endpoints={endpoints}
+              />
+            )}
+          {directionsView && current && (trip.status !== "hybrid" || showHybridWalkOnMap) && (
             <RouteMapLayer
-              routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : readyRoutes}
+              routes={nav.trip ? [{ id: current.id, result: nav.trip.route }] : walkRoutes}
               selectedId={shownId ?? current.id}
               mode={
                 directionsView.screen === "walk_detail" ? (activeRow ? "step" : "detail") : "choice"
@@ -564,7 +608,13 @@ export function AppShell() {
                   : null
               }
               limitPct={limitPct}
-              onSelect={(routeId) => dispatchDirections({ type: "SELECT_WALK_ROUTE", routeId })}
+              onSelect={(routeId) =>
+                dispatchDirections({
+                  type: "SELECT_WALK_ROUTE",
+                  routeId,
+                  ...(trip.status === "hybrid" ? { tripKey: trip.tripKey } : {}),
+                })
+              }
               endpoints={tripEndpoints}
               passed={
                 nav.line && nav.progress
@@ -625,7 +675,7 @@ export function AppShell() {
             <LocateFixed size={18} aria-hidden /> Recenter
           </button>
         )}
-        {directionsView && trip.status === "hybrid" && hybridLegend ? (
+        {directionsView && trip.status === "hybrid" && hybridLegend && !showHybridWalkOnMap ? (
           <RouteLegend
             mode="hybrid"
             showYourRoute={false}
@@ -639,8 +689,8 @@ export function AppShell() {
           directionsView &&
           current && (
             <RouteLegend
-              showYourRoute={directionsView.screen !== "walk_detail" && readyRoutes.length > 1}
-              showStairs={readyRoutes.some((r) => stairCount(r.result) > 0)}
+              showYourRoute={directionsView.screen !== "walk_detail" && walkRoutes.length > 1}
+              showStairs={walkRoutes.some((r) => stairCount(r.result) > 0)}
               limitPct={limitPct}
               shiftForMobileBack={directionsView.screen === "choice"}
             />

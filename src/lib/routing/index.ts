@@ -7,7 +7,6 @@ export {
   HYBRID_THRESHOLD_M,
   INDOOR_TRANSFER_MAX_STRAIGHT_M,
   MAX_HYBRID_CANDIDATES,
-  WALK_FALLBACK_MAX_STRAIGHT_M,
   planRoute,
 } from "./hybrid";
 export { toNearbyWalkSummary, routeNearbyPlaces } from "./nearby";

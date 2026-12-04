@@ -1812,4 +1812,246 @@ describe("enrichTransitItineraries", () => {
       expect(leg.accessibility).toBe("accessible");
     }
   });
+
+  it("populates independent per-stop accessibility and stop-scoped elevatorAlerts while preserving leg-level precedence and RT fail-safe", async () => {
+    const stops: StaticStopsFile = {
+      schemaVersion: 1,
+      parents: {
+        "parent-college": {
+          name: "College Station",
+          normalizedName: "college",
+          lat: 43.6614,
+          lng: -79.3831,
+          entrances: [],
+        },
+        "parent-queen": {
+          name: "Queen Station",
+          normalizedName: "queen",
+          lat: 43.6524,
+          lng: -79.3792,
+          entrances: [],
+        },
+        "parent-osgoode": {
+          name: "Osgoode Station",
+          normalizedName: "osgoode",
+          lat: 43.6508,
+          lng: -79.3867,
+          entrances: [],
+        },
+        "parent-museum": {
+          name: "Museum Station",
+          normalizedName: "museum",
+          lat: 43.667,
+          lng: -79.3935,
+          entrances: [],
+        },
+        "parent-mystery": {
+          name: "Mystery Station",
+          normalizedName: "mystery",
+          lat: 43.67,
+          lng: -79.39,
+          entrances: [],
+        },
+      },
+      stops: {
+        "stop-college": {
+          name: "College Station - Platform",
+          normalizedName: "college",
+          lat: 43.6614,
+          lng: -79.3831,
+          wheelchairBoarding: 2,
+          parentStationId: "parent-college",
+        },
+        "stop-queen": {
+          name: "Queen Station - Platform",
+          normalizedName: "queen",
+          lat: 43.6524,
+          lng: -79.3792,
+          wheelchairBoarding: 1,
+          parentStationId: "parent-queen",
+        },
+        "stop-osgoode": {
+          name: "Osgoode Station - Platform",
+          normalizedName: "osgoode",
+          lat: 43.6508,
+          lng: -79.3867,
+          wheelchairBoarding: 1,
+          parentStationId: "parent-osgoode",
+        },
+        "stop-museum": {
+          name: "Museum Station - Platform",
+          normalizedName: "museum",
+          lat: 43.667,
+          lng: -79.3935,
+          wheelchairBoarding: 2,
+          parentStationId: "parent-museum",
+        },
+        "stop-mystery": {
+          name: "Mystery Station - Platform",
+          normalizedName: "mystery",
+          lat: 43.67,
+          lng: -79.39,
+          wheelchairBoarding: 0,
+          parentStationId: "parent-mystery",
+        },
+      },
+    };
+    const patterns: StaticPatternsFile = {
+      schemaVersion: 1,
+      routes: {
+        "1": {
+          routeType: 1,
+          routeLongName: "Line 1",
+          patterns: [
+            {
+              directionId: 0,
+              headsigns: ["Finch"],
+              stopIds: [
+                "stop-college",
+                "stop-queen",
+                "stop-osgoode",
+                "stop-museum",
+                "stop-mystery",
+              ],
+            },
+          ],
+        },
+      },
+    };
+
+    const alerts: Extract<LiveElevatorAlertsResult, { status: "OK" }>["alerts"] = [
+      {
+        id: "osgoode-outage",
+        stationName: "Osgoode Station",
+        stationPrefix: "Osgoode",
+        headerText: "Osgoode: Elevator to concourse out of service.",
+        parentStationIds: ["parent-osgoode"],
+        stopIds: ["stop-osgoode"],
+        activePeriods: [{ start: 1_760_000_000, end: 0 }],
+      },
+    ];
+
+    const makeSubwayLeg = (
+      depName: string,
+      depLoc: { lat: number; lng: number },
+      arrName: string,
+      arrLoc: { lat: number; lng: number },
+    ) => ({
+      type: "transit" as const,
+      departureStop: { name: depName, location: depLoc, timeIso: "2026-12-01T14:00:00Z" },
+      arrivalStop: { name: arrName, location: arrLoc, timeIso: "2026-12-01T14:05:00Z" },
+      line: { name: "Line 1", shortName: "1", vehicleType: "SUBWAY", agencyName: "TTC" },
+      stopCount: 1,
+      distanceM: 1000,
+      durationSec: 180,
+      points: [] as [number, number][],
+      accessibility: "unknown" as const,
+    });
+
+    const itineraries: TransitItinerary[] = [
+      {
+        legs: [
+          // 0: Boarding-only inaccessible
+          makeSubwayLeg("College Station", { lat: 43.6614, lng: -79.3831 }, "Queen Station", {
+            lat: 43.6524,
+            lng: -79.3792,
+          }),
+          // 1: Alighting-only inaccessible
+          makeSubwayLeg("Queen Station", { lat: 43.6524, lng: -79.3792 }, "College Station", {
+            lat: 43.6614,
+            lng: -79.3831,
+          }),
+          // 2: Both inaccessible
+          makeSubwayLeg("College Station", { lat: 43.6614, lng: -79.3831 }, "Museum Station", {
+            lat: 43.667,
+            lng: -79.3935,
+          }),
+          // 3: Boarding inaccessible + alighting elevator outage
+          makeSubwayLeg("College Station", { lat: 43.6614, lng: -79.3831 }, "Osgoode Station", {
+            lat: 43.6508,
+            lng: -79.3867,
+          }),
+          // 4: Boarding unknown + alighting elevator outage
+          makeSubwayLeg("Mystery Station", { lat: 43.67, lng: -79.39 }, "Osgoode Station", {
+            lat: 43.6508,
+            lng: -79.3867,
+          }),
+        ],
+        waitDurationSec: 0,
+        totalDistanceM: 5000,
+        totalDurationSec: 900,
+      },
+    ];
+
+    const res = await enrichTransitItineraries(itineraries, {
+      staticStore: makeOkStaticStore(makeStaticData(stops, patterns)),
+      liveAlertsClient: makeOkAlerts(alerts),
+      now: () => 1_760_000_100 * 1000,
+    });
+
+    const legs = res[0]!.legs;
+    const leg0 = legs[0]!;
+    expect(leg0.type).toBe("transit");
+    if (leg0.type === "transit") {
+      expect(leg0.accessibility).toBe("not_accessible");
+      expect(leg0.departureStop.accessibility).toBe("not_accessible");
+      expect(leg0.arrivalStop.accessibility).toBe("accessible");
+      expect(leg0.departureStop.elevatorAlerts).toBeUndefined();
+      expect(leg0.arrivalStop.elevatorAlerts).toBeUndefined();
+    }
+
+    const leg1 = legs[1]!;
+    if (leg1.type === "transit") {
+      expect(leg1.accessibility).toBe("not_accessible");
+      expect(leg1.departureStop.accessibility).toBe("accessible");
+      expect(leg1.arrivalStop.accessibility).toBe("not_accessible");
+    }
+
+    const leg2 = legs[2]!;
+    if (leg2.type === "transit") {
+      expect(leg2.accessibility).toBe("not_accessible");
+      expect(leg2.departureStop.accessibility).toBe("not_accessible");
+      expect(leg2.arrivalStop.accessibility).toBe("not_accessible");
+    }
+
+    const leg3 = legs[3]!;
+    if (leg3.type === "transit") {
+      expect(leg3.accessibility).toBe("not_accessible");
+      expect(leg3.departureStop.accessibility).toBe("not_accessible");
+      expect(leg3.departureStop.elevatorAlerts).toBeUndefined();
+      expect(leg3.arrivalStop.accessibility).toBe("elevator_outage");
+      expect(leg3.arrivalStop.elevatorAlerts).toEqual([
+        {
+          stationName: "Osgoode Station",
+          headerText: "Osgoode: Elevator to concourse out of service.",
+          activePeriodStart: 1_760_000_000,
+          activePeriodEnd: 0,
+        },
+      ]);
+      expect(leg3.elevatorAlerts).toHaveLength(1);
+    }
+
+    const leg4 = legs[4]!;
+    if (leg4.type === "transit") {
+      expect(leg4.accessibility).toBe("elevator_outage");
+      expect(leg4.departureStop.accessibility).toBe("unknown");
+      expect(leg4.arrivalStop.accessibility).toBe("elevator_outage");
+    }
+
+    // RT failure fail-safe: stops with parentStationId become unknown unless static not_accessible
+    const resRtDown = await enrichTransitItineraries(itineraries, {
+      staticStore: makeOkStaticStore(makeStaticData(stops, patterns)),
+      liveAlertsClient: async () => ({
+        status: "UNAVAILABLE",
+        reason: "TIMEOUT",
+        message: "timeout",
+      }),
+    });
+    const rtLeg0 = resRtDown[0]!.legs[0]!;
+    if (rtLeg0.type === "transit") {
+      expect(rtLeg0.accessibility).toBe("not_accessible");
+      expect(rtLeg0.departureStop.accessibility).toBe("not_accessible");
+      expect(rtLeg0.arrivalStop.accessibility).toBe("unknown");
+    }
+  });
 });

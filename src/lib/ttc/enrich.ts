@@ -100,6 +100,11 @@ function cloneStopInfo(stop: TransitStopInfo): TransitStopInfo {
           })),
         }
       : {}),
+    ...(stop.elevatorAlerts
+      ? {
+          elevatorAlerts: stop.elevatorAlerts.map((a) => ({ ...a })),
+        }
+      : {}),
   };
 }
 
@@ -447,42 +452,51 @@ function buildAlertsByParent(
   return byParent;
 }
 
-function collectLegElevatorAlerts(
-  stopChecks: ReadonlyArray<{ stop: StaticStop; info: TransitStopInfo }>,
+function collectStopElevatorAlerts(
+  stop: StaticStop | null,
+  info: TransitStopInfo,
   nowEpoch: number,
   alertsByParent: Map<string, VerifiedElevatorAlert[]>,
 ): TransitElevatorAlert[] {
+  const parentId = stop?.parentStationId;
+  if (!parentId) return [];
+  const candidates = alertsByParent.get(parentId);
+  if (!candidates || candidates.length === 0) return [];
+
+  const legEpoch = parseIsoEpoch(info.timeIso) ?? nowEpoch;
+  const active: TransitElevatorAlert[] = [];
+  for (const alert of candidates) {
+    const match = findMatchingActivePeriod(alert.activePeriods, legEpoch);
+    if (!match.matched) continue;
+
+    active.push({
+      stationName: alert.stationName,
+      headerText: alert.headerText,
+      ...(match.period
+        ? {
+            activePeriodStart: match.period.start,
+            activePeriodEnd: match.period.end,
+          }
+        : {}),
+    });
+  }
+
+  return mergeUniqueAlerts(active);
+}
+
+function mergeUniqueAlerts(
+  ...groups: ReadonlyArray<readonly TransitElevatorAlert[]>
+): TransitElevatorAlert[] {
   const out: TransitElevatorAlert[] = [];
   const seen = new Set<string>();
-
-  for (const { stop, info } of stopChecks) {
-    const parentId = stop.parentStationId;
-    if (!parentId) continue;
-    const candidates = alertsByParent.get(parentId);
-    if (!candidates || candidates.length === 0) continue;
-
-    const legEpoch = parseIsoEpoch(info.timeIso) ?? nowEpoch;
-    for (const alert of candidates) {
-      const match = findMatchingActivePeriod(alert.activePeriods, legEpoch);
-      if (!match.matched) continue;
-
+  for (const group of groups) {
+    for (const alert of group) {
       const dedupKey = `${alert.stationName}\0${alert.headerText}`;
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);
-
-      out.push({
-        stationName: alert.stationName,
-        headerText: alert.headerText,
-        ...(match.period
-          ? {
-              activePeriodStart: match.period.start,
-              activePeriodEnd: match.period.end,
-            }
-          : {}),
-      });
+      out.push(alert);
     }
   }
-
   return out;
 }
 
@@ -637,34 +651,40 @@ function restoreIntermediateStops(
   return pickByPolylineProximity(afterHeadsign, leg.points);
 }
 
-function resolveAccessibility(
-  depStop: StaticStop | null,
-  arrStop: StaticStop | null,
-  elevatorAlerts: readonly TransitElevatorAlert[],
+const ACCESSIBILITY_PRIORITY: Record<TransitLegAccessibility, number> = {
+  not_accessible: 0,
+  elevator_outage: 1,
+  unknown: 2,
+  accessible: 3,
+};
+
+function resolveStopAccessibility(
+  stop: StaticStop | null,
+  stopAlerts: readonly TransitElevatorAlert[],
   rtOk: boolean,
 ): TransitLegAccessibility {
-  if (
-    depStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE ||
-    arrStop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE
-  ) {
+  if (stop?.wheelchairBoarding === WHEELCHAIR_BOARDING.NOT_ACCESSIBLE) {
     return "not_accessible";
   }
-  if (elevatorAlerts.length > 0) {
+  if (stopAlerts.length > 0) {
     return "elevator_outage";
   }
-  if (
-    !depStop ||
-    !arrStop ||
-    depStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN ||
-    arrStop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN
-  ) {
+  if (!stop || stop.wheelchairBoarding === WHEELCHAIR_BOARDING.UNKNOWN) {
     return "unknown";
   }
-  const hasParent = Boolean(depStop.parentStationId || arrStop.parentStationId);
-  if (hasParent && !rtOk) {
+  if (stop.parentStationId && !rtOk) {
     return "unknown";
   }
   return "accessible";
+}
+
+function resolveAccessibility(
+  depAccessibility: TransitLegAccessibility,
+  arrAccessibility: TransitLegAccessibility,
+): TransitLegAccessibility {
+  return ACCESSIBILITY_PRIORITY[depAccessibility] <= ACCESSIBILITY_PRIORITY[arrAccessibility]
+    ? depAccessibility
+    : arrAccessibility;
 }
 
 function mapEntranceWheelchair(
@@ -789,14 +809,20 @@ export async function enrichTransitItineraries(
     const depStop = depMatch?.stop ?? null;
     const arrStop = arrMatch?.stop ?? null;
 
-    const stopChecks: Array<{ stop: StaticStop; info: TransitStopInfo }> = [];
-    if (depStop) stopChecks.push({ stop: depStop, info: leg.departureStop });
-    if (arrStop) stopChecks.push({ stop: arrStop, info: leg.arrivalStop });
+    const depAlerts = rtOk
+      ? collectStopElevatorAlerts(depStop, leg.departureStop, nowEpoch, alertsByParent)
+      : [];
+    const arrAlerts = rtOk
+      ? collectStopElevatorAlerts(arrStop, leg.arrivalStop, nowEpoch, alertsByParent)
+      : [];
+    if (depAlerts.length > 0) {
+      leg.departureStop.elevatorAlerts = depAlerts;
+    }
+    if (arrAlerts.length > 0) {
+      leg.arrivalStop.elevatorAlerts = arrAlerts;
+    }
 
-    const elevatorAlerts =
-      rtOk && stopChecks.length > 0
-        ? collectLegElevatorAlerts(stopChecks, nowEpoch, alertsByParent)
-        : [];
+    const elevatorAlerts = mergeUniqueAlerts(depAlerts, arrAlerts);
     if (elevatorAlerts.length > 0) {
       leg.elevatorAlerts = elevatorAlerts;
     }
@@ -826,7 +852,11 @@ export async function enrichTransitItineraries(
       leg.arrivalStop.entrances = arrEntrances;
     }
 
-    leg.accessibility = resolveAccessibility(depStop, arrStop, elevatorAlerts, rtOk);
+    const depAccessibility = resolveStopAccessibility(depStop, depAlerts, rtOk);
+    const arrAccessibility = resolveStopAccessibility(arrStop, arrAlerts, rtOk);
+    leg.departureStop.accessibility = depAccessibility;
+    leg.arrivalStop.accessibility = arrAccessibility;
+    leg.accessibility = resolveAccessibility(depAccessibility, arrAccessibility);
   }
 
   return cloned;

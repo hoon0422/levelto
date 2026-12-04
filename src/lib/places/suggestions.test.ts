@@ -1,15 +1,17 @@
 import { expect, it } from "vitest";
-import { withinLimit } from "./suggestions";
+import { capSuggestions, shouldShowWalkTime } from "./suggestions";
 
 const r = (id: string, min: number) => ({ id, durationSec: min * 60 });
 
-it("keeps the ranked order and drops places whose upper time is over 30 minutes", () => {
-  // 23 min x 1.3 = 29.9 stays, 24 min x 1.3 = 31.2 goes
-  const out = withinLimit([r("a", 20), r("far", 72), r("b", 4), r("edge", 23), r("late", 24)]);
-  expect(out.map((x) => x.id)).toEqual(["a", "b", "edge"]);
+it("keeps distant places in ranked order and caps at 10", () => {
+  const many = Array.from({ length: 14 }, (_, i) => r(String(i), i * 15));
+  const out = capSuggestions(many);
+  expect(out).toHaveLength(10);
+  expect(out.map((x) => x.id)).toEqual(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 });
 
-it("shows at most 10", () => {
-  const many = Array.from({ length: 14 }, (_, i) => r(String(i), 5));
-  expect(withinLimit(many)).toHaveLength(10);
+it("only shows walk time when the upper range is within 60 minutes", () => {
+  // 46 min x 1.3 = 59.8 stays, 47 min x 1.3 = 61.1 is hidden
+  expect(shouldShowWalkTime(46 * 60)).toBe(true);
+  expect(shouldShowWalkTime(47 * 60)).toBe(false);
 });

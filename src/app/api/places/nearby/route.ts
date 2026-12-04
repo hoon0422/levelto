@@ -4,6 +4,7 @@ import { getServerEnv } from "@/lib/env";
 import { createQuota } from "@/lib/google/quota";
 import { openStatusText } from "@/lib/google/hours";
 import { dedupeStops } from "@/lib/places/dedupeTransit";
+import { isInToronto } from "@/lib/places/toronto";
 import { CATEGORY_TYPES, categorySchema } from "./categories";
 
 export const dynamic = "force-dynamic";
@@ -94,27 +95,28 @@ export async function POST(request: Request) {
   }
 
   const data = (await res.json()) as { places?: GooglePlace[] };
-  const places = (data.places ?? []).flatMap((p) =>
-    p.location
-      ? [
-          {
-            id: p.id,
-            name: p.displayName?.text ?? "Unnamed place",
-            location: { lat: p.location.latitude, lng: p.location.longitude },
-            // Missing field means "no info" (null), not false.
-            entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
-            washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
-            seating: p.accessibilityOptions?.wheelchairAccessibleSeating ?? null,
-            parking: p.accessibilityOptions?.wheelchairAccessibleParking ?? null,
-            // Street line only, e.g. "475 Yonge St".
-            address: (p.formattedAddress ?? "").split(",")[0],
-            typeLabel: p.primaryTypeDisplayName?.text ?? null,
-            openText: openStatusText(p.currentOpeningHours),
-            rating: p.rating ?? null,
-            ratingCount: p.userRatingCount ?? null,
-          },
-        ]
-      : [],
-  );
+  const places = (data.places ?? []).flatMap((p) => {
+    if (!p.location) return [];
+    const location = { lat: p.location.latitude, lng: p.location.longitude };
+    if (!isInToronto({ location, formattedAddress: p.formattedAddress })) return [];
+    return [
+      {
+        id: p.id,
+        name: p.displayName?.text ?? "Unnamed place",
+        location,
+        // Missing field means "no info" (null), not false.
+        entrance: p.accessibilityOptions?.wheelchairAccessibleEntrance ?? null,
+        washroom: p.accessibilityOptions?.wheelchairAccessibleRestroom ?? null,
+        seating: p.accessibilityOptions?.wheelchairAccessibleSeating ?? null,
+        parking: p.accessibilityOptions?.wheelchairAccessibleParking ?? null,
+        // Street line only, e.g. "475 Yonge St".
+        address: (p.formattedAddress ?? "").split(",")[0],
+        typeLabel: p.primaryTypeDisplayName?.text ?? null,
+        openText: openStatusText(p.currentOpeningHours),
+        rating: p.rating ?? null,
+        ratingCount: p.userRatingCount ?? null,
+      },
+    ];
+  });
   return NextResponse.json({ places: category === "transit" ? dedupeStops(places) : places });
 }

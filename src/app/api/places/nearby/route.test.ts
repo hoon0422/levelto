@@ -83,4 +83,29 @@ describe("POST /api/places/nearby", () => {
       parking: null,
     });
   });
+
+  it("excludes places outside Toronto", async () => {
+    const fetchMock = vi.fn(async () =>
+      Response.json({
+        places: [
+          {
+            id: "toronto",
+            displayName: { text: "Toronto Cafe" },
+            location: { latitude: 43.67, longitude: -79.38 },
+            formattedAddress: "100 Bloor St W, Toronto, ON M5S 1M8, Canada",
+          },
+          {
+            id: "mississauga",
+            displayName: { text: "Mississauga Cafe" },
+            location: { latitude: 43.6777, longitude: -79.6248 },
+            formattedAddress: "6301 Silver Dart Dr, Mississauga, ON L5P 1B2, Canada",
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await call({ ...base, category: "cafe" });
+    const body = (await res.json()) as { places: { id: string }[] };
+    expect(body.places.map((p) => p.id)).toEqual(["toronto"]);
+  });
 });

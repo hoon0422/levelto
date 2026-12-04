@@ -215,9 +215,7 @@ describe("HybridTransitLeg", () => {
         onToggleExpand={vi.fn()}
       />,
     );
-    expect(notAccessibleHtml).toContain(
-      "Not wheelchair accessible — station lacks step-free access",
-    );
+    expect(notAccessibleHtml).toContain("Wheelchair inaccessible — station lacks step-free access");
 
     const outageWithAlertsHtml = renderToStaticMarkup(
       <HybridTransitLeg
@@ -345,5 +343,254 @@ describe("HybridTransitLeg", () => {
     expect(html).toContain(
       "Nearest entrance: Queen&#x27;s Park West Entrance (accessibility unverified)",
     );
+  });
+
+  it("renders boarding not_accessible warning directly beneath departureStop (before line badge and intermediate stops) and hides contradictory Accessible entrance hint", () => {
+    const html = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({
+          accessibility: "not_accessible",
+          departureStop: {
+            name: "College Station",
+            location: { lat: 43.6614, lng: -79.3831 },
+            timeText: "7:52 AM",
+            accessibility: "not_accessible",
+            entrances: [
+              {
+                name: "College Park Entrance",
+                location: { lat: 43.6614, lng: -79.3831 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          arrivalStop: {
+            name: "Bloor-Yonge Station",
+            location: { lat: 43.6709, lng: -79.3857 },
+            timeText: "7:56 AM",
+            accessibility: "accessible",
+            entrances: [
+              {
+                name: "Yonge Elevator",
+                location: { lat: 43.6709, lng: -79.3857 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          intermediateStops: [
+            { name: "Wellesley Station", location: { lat: 43.6654, lng: -79.3838 } },
+          ],
+        })}
+        legIndex={0}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+
+    const warning = "Wheelchair inaccessible — station lacks step-free access";
+    const depIdx = html.indexOf("College Station");
+    const warnIdx = html.indexOf(warning);
+    const lineIdx = html.indexOf("Subway Line 1 Yonge-University");
+    const wellesleyIdx = html.indexOf("Wellesley Station");
+    const arrIdx = html.indexOf("Bloor-Yonge Station");
+
+    expect(warnIdx).toBeGreaterThan(depIdx);
+    expect(warnIdx).toBeLessThan(lineIdx);
+    expect(lineIdx).toBeLessThan(wellesleyIdx);
+    expect(wellesleyIdx).toBeLessThan(arrIdx);
+    expect(html.indexOf(warning, warnIdx + 1)).toBe(-1);
+
+    // Contradictory entrance hint suppressed on not_accessible boarding stop, kept on accessible arrival stop
+    expect(html).not.toContain("Accessible entrance: College Park Entrance");
+    expect(html).toContain("Accessible entrance: Yonge Elevator");
+  });
+
+  it("renders alighting-only and dual-stop not_accessible warnings beneath their respective stops and hides affected entrance hints", () => {
+    const warning = "Wheelchair inaccessible — station lacks step-free access";
+    const alightingOnlyHtml = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({
+          accessibility: "not_accessible",
+          departureStop: {
+            name: "Queen's Park Station",
+            location: { lat: 43.6599, lng: -79.3905 },
+            timeText: "7:52 AM",
+            accessibility: "accessible",
+            entrances: [
+              {
+                name: "University NW Elevator",
+                location: { lat: 43.6599, lng: -79.3905 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          arrivalStop: {
+            name: "College Station",
+            location: { lat: 43.6614, lng: -79.3831 },
+            timeText: "7:55 AM",
+            accessibility: "not_accessible",
+            entrances: [
+              {
+                name: "College Entrance",
+                location: { lat: 43.6614, lng: -79.3831 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          intermediateStops: [
+            { name: "Wellesley Station", location: { lat: 43.6654, lng: -79.3838 } },
+          ],
+        })}
+        legIndex={0}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+
+    const arrIdx = alightingOnlyHtml.indexOf("College Station");
+    const warnIdx = alightingOnlyHtml.indexOf(warning);
+    const wellesleyIdx = alightingOnlyHtml.indexOf("Wellesley Station");
+    expect(warnIdx).toBeGreaterThan(arrIdx);
+    expect(wellesleyIdx).toBeLessThan(arrIdx);
+    expect(alightingOnlyHtml.indexOf(warning, warnIdx + 1)).toBe(-1);
+    expect(alightingOnlyHtml).toContain("Accessible entrance: University NW Elevator");
+    expect(alightingOnlyHtml).not.toContain("Accessible entrance: College Entrance");
+
+    const bothHtml = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({
+          accessibility: "not_accessible",
+          departureStop: {
+            name: "College Station",
+            location: { lat: 43.6614, lng: -79.3831 },
+            accessibility: "not_accessible",
+            entrances: [
+              {
+                name: "College Entrance",
+                location: { lat: 43.6614, lng: -79.3831 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          arrivalStop: {
+            name: "Museum Station",
+            location: { lat: 43.667, lng: -79.3935 },
+            accessibility: "not_accessible",
+            entrances: [
+              {
+                name: "Museum Entrance",
+                location: { lat: 43.667, lng: -79.3935 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+        })}
+        legIndex={0}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+
+    const firstWarn = bothHtml.indexOf(warning);
+    const secondWarn = bothHtml.indexOf(warning, firstWarn + 1);
+    const lineIdx = bothHtml.indexOf("Subway Line 1 Yonge-University");
+    const museumIdx = bothHtml.indexOf("Museum Station");
+    expect(firstWarn).toBeGreaterThan(bothHtml.indexOf("College Station"));
+    expect(firstWarn).toBeLessThan(lineIdx);
+    expect(secondWarn).toBeGreaterThan(museumIdx);
+    expect(bothHtml.indexOf(warning, secondWarn + 1)).toBe(-1);
+    expect(bothHtml).not.toContain("Accessible entrance:");
+  });
+
+  it("renders stop-scoped elevator outages beneath affected stops with entrance hints intact, even alongside a not_accessible stop", () => {
+    const html = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({
+          accessibility: "not_accessible",
+          departureStop: {
+            name: "College Station",
+            location: { lat: 43.6614, lng: -79.3831 },
+            accessibility: "not_accessible",
+            entrances: [
+              {
+                name: "College Entrance",
+                location: { lat: 43.6614, lng: -79.3831 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+          },
+          arrivalStop: {
+            name: "Osgoode Station",
+            location: { lat: 43.6508, lng: -79.3867 },
+            accessibility: "elevator_outage",
+            entrances: [
+              {
+                name: "Osgoode NW Elevator",
+                location: { lat: 43.6508, lng: -79.3867 },
+                wheelchairBoarding: "accessible",
+              },
+            ],
+            elevatorAlerts: [
+              {
+                stationName: "Osgoode Station",
+                headerText: "Osgoode: Street-to-concourse elevator out of service",
+              },
+            ],
+          },
+        })}
+        legIndex={0}
+        expanded={false}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+
+    const depWarnIdx = html.indexOf("Wheelchair inaccessible — station lacks step-free access");
+    const lineIdx = html.indexOf("Subway Line 1 Yonge-University");
+    const arrStopIdx = html.indexOf("Osgoode Station");
+    const outageIdx = html.indexOf("Elevator Outage");
+    const alertIdx = html.indexOf("Osgoode: Street-to-concourse elevator out of service");
+
+    expect(depWarnIdx).toBeGreaterThan(html.indexOf("College Station"));
+    expect(depWarnIdx).toBeLessThan(lineIdx);
+    expect(outageIdx).toBeGreaterThan(arrStopIdx);
+    expect(alertIdx).toBeGreaterThan(outageIdx);
+    expect(html).not.toContain("Accessible entrance: College Entrance");
+    expect(html).toContain("Accessible entrance: Osgoode NW Elevator");
+  });
+
+  it("renders leg-level non-warning status lines above Show/Hide stops and expanded intermediate stops", () => {
+    const stops = [
+      { name: "Wellesley Station", location: { lat: 43.663, lng: -79.392 } },
+      { name: "Bloor-Yonge Station", location: { lat: 43.6709, lng: -79.3857 } },
+    ];
+
+    const accessibleHtml = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({ accessibility: "accessible", intermediateStops: stops })}
+        legIndex={0}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+    const accStatusIdx = accessibleHtml.indexOf("Wheelchair accessible");
+    const accToggleIdx = accessibleHtml.indexOf("Hide stops");
+    const accWellesleyIdx = accessibleHtml.indexOf("Wellesley Station");
+    expect(accStatusIdx).toBeGreaterThan(-1);
+    expect(accStatusIdx).toBeLessThan(accToggleIdx);
+    expect(accToggleIdx).toBeLessThan(accWellesleyIdx);
+
+    const unknownHtml = renderToStaticMarkup(
+      <HybridTransitLeg
+        leg={makeLeg({ accessibility: "unknown", intermediateStops: stops })}
+        legIndex={0}
+        expanded={true}
+        onToggleExpand={vi.fn()}
+      />,
+    );
+    const unkStatusIdx = unknownHtml.indexOf("Station accessibility not verified");
+    const unkToggleIdx = unknownHtml.indexOf("Hide stops");
+    const unkWellesleyIdx = unknownHtml.indexOf("Wellesley Station");
+    expect(unkStatusIdx).toBeGreaterThan(-1);
+    expect(unkStatusIdx).toBeLessThan(unkToggleIdx);
+    expect(unkToggleIdx).toBeLessThan(unkWellesleyIdx);
   });
 });
