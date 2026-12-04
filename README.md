@@ -1,46 +1,83 @@
-# LevelTO _(Working Codename)_
+# RollTO
 
-Accessible wheelchair and limited-mobility navigation web app for **Toronto Open Data Awards 2026**.
+Accessible wheelchair and limited-mobility navigation web app for Toronto — built for the **Toronto Open Data Awards 2026**.
+
+**Live App:** [https://roll-to.vercel.app/](https://roll-to.vercel.app/)
+
+![RollTO home screen showing Toronto map and Explore nearby categories](docs/screenshots/home-explore.png)
 
 ## Mission
 
-Help wheelchair users and people with limited mobility navigate Toronto safely by combining Open Toronto pedestrian infrastructure, bare-earth terrain slope analysis, TTC accessible station verification, municipal accessible washrooms, live road restrictions, and community barrier reports.
+Help wheelchair users and people with limited mobility navigate Toronto safely and independently by combining City of Toronto Open Data pedestrian infrastructure, bare-earth terrain slope analysis, TTC accessible station & live elevator outage verification, traffic signal APS crossings, and live road restrictions.
+
+## Features
+
+### 1. Explore Nearby & Accessible Place Details
+
+Discover nearby **Cafés**, **Restaurants**, **Pharmacies**, **Washrooms**, **Libraries**, and **Transit** within 1 km, or search any Toronto place or address. Each place card highlights wheelchair accessibility details (step-free entrance, washroom, seating, parking), estimated wheelchair travel time, hours, and one-tap directions.
+
+![Accessible place search and details panel](docs/screenshots/place-details.png)
+
+### 2. Slope-Aware Wheelchair Walk Routing
+
+Plan step-free walking and rolling routes tailored to your mobility profile (`Manual wheelchair`, `Power wheelchair`, or `Mobility aid`) with configurable uphill/downhill grade limits, stairs avoidance, sidewalk preferences, and multi-stop support. Route segments use colorblind-safe slope encodings combining color, dash patterns, and numeric grade labels (`Flat 0–2%`, `Gentle 2–5%`, `Steep 5–8%`, `Very steep 8–10%`, `Inaccessible`).
+
+![Slope-aware wheelchair walk route from Union Station to Nathan Phillips Square](docs/screenshots/walk-route-slopes.png)
+
+### 3. Elevation Profile & Accessible Turn-by-Turn Steps
+
+Inspect the full elevation profile along your route, including total ascent/descent and steepest segment callouts, alongside step-by-step instructions tagged with **Crosswalk** and **APS (Accessible Pedestrian Signal)** indicators and live turn-by-turn navigation.
+
+![Elevation profile and step-by-step accessible directions](docs/screenshots/route-steps-elevation.png)
+
+### 4. Hybrid TTC Transit + Wheelchair Walk Routing
+
+For longer cross-town trips, RollTO pairs TTC subway, streetcar, and bus itineraries with official Open Toronto TTC GTFS wheelchair-boarding data and real-time TTC GTFS-RT elevator outage alerts, replacing every walking leg with local wheelchair A* routing.
+
+- **Accessible transit breakdown:** Displays verified wheelchair-accessible stations, accessible entrance info, and per-leg wheelchair walk distance & max slope.
+
+![Accessible hybrid TTC Line 1 transit route with stitched wheelchair walk legs](docs/screenshots/hybrid-transit-detail.png)
+
+- **Inaccessible station & stair warnings:** Automatically flags transit routes that use wheelchair-inaccessible stations (such as Museum Station) or suspected stairs, while presenting a step-free walk alternative side by side.
+
+![Hybrid transit comparison flagging an inaccessible TTC station alongside a step-free walk option](docs/screenshots/hybrid-transit-route.png)
 
 ## Architecture Overview
 
-- **Pedestrian Network & Tiling (`pipeline/` -> Supabase Storage `pedestrian-tiles`)**: Offline Python preprocessing joins Open Toronto's Pedestrian Network (87,105 edges) and Centreline with NRCan HRDEM 1m DTM bare-earth elevation, filtered outdoor OSM `highway=steps`, OSM `bridge=*` linear deck interpolation, and Traffic Signals (APS) into 2km x 2km (`lat 0.018° x lng 0.025°`) static JSON tiles. Each edge is stored once in its origin node `u`'s tile (`r{row}_c{col}`), while boundary nodes replicated across referencing tiles carry sorted `edgeTiles` lists so the client lazy-loads adjacent tiles cleanly on demand.
-- **Pure Client/Edge Routing (`src/lib/routing/`)**: Directional A*/minimax routing computes mobility-preset-aware routes (`manual`, `power`, `mobility_aid`) using preloaded and lazily fetched static Pedestrian Network tiles in memory (`edgeTiles` on demand, bounded by a 2000 m detour ellipse) — allowing instant zero-API re-ranking and re-routing when presets change.
-- **Hybrid TTC Transit Stitching (`POST /api/transit` + `src/lib/transit/`)**: Queries Google Routes API (`TRANSIT` mode, Essentials `X-Goog-FieldMask`), verifies boarding/alighting stops within 50m against Open Toronto TTC GTFS `stops.txt` (`wheelchair_boarding`), and replaces every `WALK` leg with local wheelchair A*.
-- **Live Barriers & Quota Protection (`supabase/` + `/api/*`)**: Planned Supabase PostgreSQL + PostGIS schema for crowdsourced barrier/ramp reports and server-side daily API quota guards (migrations to be added in `supabase/migrations/`).
+- **Pedestrian Network & Tiling (`pipeline/` → Supabase Storage `pedestrian-tiles`)**: Offline Python preprocessing joins Open Toronto's Pedestrian Network (87,105 edges) and Centreline with NRCan HRDEM 1 m DTM bare-earth elevation, filtered outdoor OSM `highway=steps`, OSM `bridge=*` linear deck interpolation, and Traffic Signals (APS) into 2 km × 2 km (`lat 0.018° × lng 0.025°`) static JSON tiles. Each edge is stored once in its origin node `u`'s tile (`r{row}_c{col}`), while boundary nodes carry sorted `edgeTiles` lists so the client lazy-loads adjacent tiles on demand.
+- **Pure Client/Edge Routing (`src/lib/routing/`)**: Zero-DOM directional A* and minimax routing computes mobility-preset-aware routes (`manual`, `power`, `mobility_aid`) over in-memory static tiles (bounded by a 2,000 m detour ellipse) — enabling instant zero-API re-routing when grade limits or preferences change.
+- **Hybrid TTC Transit Stitching (`POST /api/routes/transit` + `src/lib/ttc/`)**: Queries Google Routes API v2 (`TRANSIT` mode, Essentials `X-Goog-FieldMask`), joins platform-level (`location_type=0`) accessibility from Open Toronto's merged TTC GTFS (`completegtfs.zip`) and live elevator outages from TTC's official GTFS-RT accessibility feed, and stitches every `WALK` leg with local wheelchair A*.
+- **Live Road Work & Quota Protection (`src/app/api/*` + `supabase/`)**: Integrates Open Toronto Road Restrictions (`/api/road-work`), enforces server-side API quota caps on Google Places/Routes proxies, and prepares Supabase PostgreSQL + PostGIS for crowdsourced barrier reports.
 
 ## Open Data Sources
 
 - **City of Toronto Open Data (`open.toronto.ca`)**:
-  - Pedestrian Network (87,105 segments)
-  - TTC Routes and Schedules (GTFS `stops.txt` wheelchair boarding)
+  - Pedestrian Network (87,105 segments) & Toronto Centreline
+  - Merged TTC Routes and Schedules (`completegtfs.zip`, platform-level `wheelchair_boarding` & station entrances)
+  - TTC GTFS-RT Accessibility Alerts (real-time elevator outages)
   - Road Restrictions (live construction closures)
-  - Traffic Signals Tabular (APS / LPI crossings)
-  - Park Washroom Facilities & CREM Public Washrooms
+  - Traffic Signals Tabular (APS crossings)
 - **External Open Data**:
-  - Natural Resources Canada HRDEM 1m DTM (bare-earth terrain elevation)
-  - OpenStreetMap filtered `highway=steps`
+  - Natural Resources Canada HRDEM 1 m DTM (bare-earth terrain elevation)
+  - OpenStreetMap filtered `highway=steps`, `bridge=*`, and `railway=subway_entrance`
 
-Detailed dataset audit: [docs/research/open-toronto-datasets.md](docs/research/open-toronto-datasets.md).
+- **Open Data Architecture & Processing Guide** (code-verified): [docs/open-data.md](docs/open-data.md)
+- **Initial Dataset Audit**: [docs/research/open-toronto-datasets.md](docs/research/open-toronto-datasets.md)
 
 ## Tech Stack
 
-- **Frontend & API Routes**: Next.js (App Router), TypeScript, Tailwind CSS v4, shadcn/ui, `@vis.gl/react-google-maps`, Zod, Vitest
-- **Database**: Supabase (PostgreSQL + PostGIS)
+- **Frontend & API Routes**: Next.js (App Router), TypeScript, Tailwind CSS v4, shadcn/ui, `@vis.gl/react-google-maps`, Lucide icons, Zod, Vitest
+- **Database & Tile Storage**: Supabase (PostgreSQL + PostGIS, Storage bucket `pedestrian-tiles`)
 - **Geospatial Pipeline**: Python (`uv`, `geopandas`, `rasterio`, `shapely`, `pyproj`)
-- **Deployment**: Vercel
+- **Deployment**: Vercel ([https://roll-to.vercel.app/](https://roll-to.vercel.app/))
 
 ## Folder Structure
 
-- `src/` — Next.js App Router pages, `/api/*` proxies, UI components, pure TS routing/scoring/tile modules
-- `public/data/` — TTC stops and municipal washrooms JSON; `tiles/` is a gitignored local staging dir for pedestrian tiles uploaded to Supabase Storage
-- `pipeline/` — Offline Python (`uv`) data ingestion, DTM slope enrichment, and tiling scripts
+- `src/` — Next.js App Router pages, `/api/*` proxies, UI components, pure TS routing/scoring/tile/transit modules
+- `public/data/` — Local static data fallback; `tiles/` is a gitignored local staging directory for pedestrian tiles uploaded to Supabase Storage
+- `pipeline/` — Offline Python (`uv`) data ingestion, DTM slope enrichment, TTC GTFS preprocessing, and tiling scripts
 - `supabase/` — PostGIS SQL migrations and config
-- `docs/` — Architecture Decision Records (`adr/`), dataset research (`research/`), submission notes (`submission/`)
+- `docs/` — Architecture Decision Records (`adr/`), dataset research (`research/`), routing specs (`walk-route/`), and README screenshots (`screenshots/`)
 - `scripts/` — Third-party interactive setup wizard (`setup-third-party.sh`)
 
 ## Local Development
@@ -52,7 +89,7 @@ Detailed dataset audit: [docs/research/open-toronto-datasets.md](docs/research/o
 
 ### 1. Environment Variables
 
-Copy `.env.example` to `.env` (or complete remaining dashboard steps with `./scripts/setup-third-party.sh`):
+Copy `.env.example` to `.env` (or complete dashboard setup with `./scripts/setup-third-party.sh`):
 
 ```bash
 cp .env.example .env
@@ -93,9 +130,9 @@ If provisioning from scratch, run the interactive wizard for Google Maps Studio 
 - **Crosswalk Street Naming**: Crosswalks (`CROSSWALK = 1`) match Toronto Centreline segments by parallel proximity (within 20 m and ±20°), so a crosswalk typically inherits the street it runs alongside rather than the street it crosses.
 - **Shallow-Angle Fork Names**: Paths or sidewalks diverging at shallow angles (`<= 20°`) near a roadway may match the adjacent street name from Centreline.
 - **Travel Speed Assumptions**: Preset travel speeds and cost weights used for ETA estimates in `src/lib/routing/` are domain assumptions not yet empirically calibrated with wheelchair users ([docs/walk-route/routing-spec.md](docs/walk-route/routing-spec.md)).
-- **1 m DTM Sub-Meter Blind Spots**: Isolated 2–3 step drops (< 0.6 m) or single curbs fall below the 1 m HRDEM LiDAR grid resolution and are supplemented by crowdsourced `User Report` entries rather than automated slope outlier detection.
+- **1 m DTM Sub-Meter Blind Spots**: Isolated 2–3 step drops (< 0.6 m) or single curbs fall below the 1 m HRDEM LiDAR grid resolution and are planned to be supplemented by crowdsourced barrier reports rather than automated slope outlier detection.
 
 ## Compliance & Accessibility
 
-- **Google Maps Platform Terms 3.2.3**: Places and Routes data are never cached/persisted in the database and are always rendered over a Google Maps basemap. Server-side proxies hide API keys and enforce daily quota caps.
-- **WCAG 2.1 AA**: Full keyboard navigation, ARIA landmarks/labels, `>= 4.5:1` contrast, and colorblind-safe slope encodings (dash patterns, icons, and numeric grades).
+- **Google Maps Platform Terms 3.2.3**: Places and Routes responses are never cached or persisted in the database (`cache: "no-store"`) and are always rendered over a Google Maps basemap. Server-side proxies hide API keys and enforce daily quota caps.
+- **WCAG 2.1 AA**: Full keyboard navigation, skip links, ARIA landmarks/labels, `>= 4.5:1` contrast, and colorblind-safe slope encodings (dash patterns, icons, and numeric grades).
