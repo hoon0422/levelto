@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import type { PlaceCategory } from "@/app/api/places/nearby/categories";
 import { ExploreNearby } from "./HomePanel";
 import { durationRangeMin, formatDistance } from "@/components/routing/format";
-import type { Access } from "@/lib/scoring";
+import { estimateWalk, type Access } from "@/lib/scoring";
 import { categoryFor } from "@/lib/places/categoryQuery";
-import { withinLimit } from "@/lib/places/suggestions";
+import { capSuggestions, shouldShowWalkTime } from "@/lib/places/suggestions";
 import { rankNearby, type Nearby } from "./useNearby";
 import type { LatLng } from "@/lib/routing/types";
 import type { SelectedPlace } from "./PlaceList";
@@ -100,27 +100,37 @@ export function SearchPanel({
   const state = q.length >= MIN_CHARS && !category && loaded?.query === q ? loaded : null;
   const nearbyReady = category && nearby?.category === category ? nearby : null;
 
-  // Same ranking as the results list: category searches like the P3 default (accessible only),
-  // name searches keep every match but rank unknown or inaccessible entrances later.
-  const found =
+  // Category searches keep nearby accessibility-first ordering (without dropping unverified places);
+  // text searches preserve the server's Toronto-only famous-first, then nearby ranking.
+  const rows: Row[] =
     nearbyReady?.status === "ready"
-      ? nearbyReady.places
+      ? capSuggestions(
+          rankNearby(nearbyReady.places, origin, false).map(({ p, place }) => ({
+            id: p.id,
+            name: p.name,
+            location: p.location,
+            entrance: p.entrance,
+            address: place.address,
+            distanceM: p.walk.distanceM ?? 0,
+            durationSec: p.walk.durationSec ?? 0,
+          })),
+        )
       : state?.status === "ready"
-        ? state.places
-        : null;
-  const rows: Row[] = found
-    ? withinLimit(
-        rankNearby(found, origin, Boolean(category)).map(({ p, place }) => ({
-          id: p.id,
-          name: p.name,
-          location: p.location,
-          entrance: p.entrance,
-          address: place.address,
-          distanceM: p.walk.distanceM ?? 0,
-          durationSec: p.walk.durationSec ?? 0,
-        })),
-      )
-    : [];
+        ? capSuggestions(
+            state.places.map((place) => {
+              const walk = estimateWalk(origin, place.location);
+              return {
+                id: place.id,
+                name: place.name,
+                location: place.location,
+                entrance: place.entrance,
+                address: place.address,
+                distanceM: walk.distanceM ?? 0,
+                durationSec: walk.durationSec ?? 0,
+              };
+            }),
+          )
+        : [];
 
   const result = category ? nearbyReady : state;
   let status = "";
@@ -224,6 +234,7 @@ export function SearchPanel({
               </li>
             )}
             {rows.map((r) => {
+              const showWalk = shouldShowWalkTime(r.durationSec);
               const { lo, hi } = durationRangeMin(r.durationSec);
               return (
                 <li key={r.id}>
@@ -243,12 +254,16 @@ export function SearchPanel({
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className={titleClass}>{r.name}</span>
                       <span className={subClass}>
-                        {r.address} · {formatDistance(r.distanceM)}
+                        {r.address
+                          ? `${r.address} · ${formatDistance(r.distanceM)}`
+                          : formatDistance(r.distanceM)}
                       </span>
                     </span>
-                    <span className={`${subClass} font-medium whitespace-nowrap`}>
-                      {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
-                    </span>
+                    {showWalk && (
+                      <span className={`${subClass} font-medium whitespace-nowrap`}>
+                        {lo === hi ? `${lo} min` : `${lo}–${hi} min`}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
