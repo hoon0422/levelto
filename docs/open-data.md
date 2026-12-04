@@ -56,16 +56,16 @@ flowchart TB
 
 ### Active Open Data Inventory
 
-| # | Dataset | Publisher | Identifier / Endpoint | Format | Tier | Refresh / Cache Strategy | Primary Role |
-| - | ------- | --------- | --------------------- | ------ | ---- | ------------------------ | ------------ |
-| 1 | **Pedestrian Network** | City of Toronto Open Data | CKAN slug `pedestrian-network` | GPKG (fallback GeoJSON/JSON/SHP) | Offline | Cached in `pipeline/raw/open_toronto/`; rebuilt on demand | Base pedestrian graph geometry, sidewalk presence, crosswalks, `PX` signal IDs, `ROAD_TYPE` |
-| 2 | **Toronto Centreline (TCL)** | City of Toronto Open Data | CKAN slug `toronto-centreline-tcl` (fallback `toronto-centreline`) | GPKG (fallback GeoJSON/SHP) | Offline | Cached in `pipeline/raw/open_toronto/` | Street name matching (`LINEAR_NAME_FULL`) for pedestrian segments |
-| 3 | **Traffic Signals Tabular** | City of Toronto Open Data | CKAN slug `traffic-signals-tabular` | CSV (fallback GPKG/JSON/GeoJSON) | Offline | Cached in `pipeline/raw/open_toronto/` | Accessible Pedestrian Signal (`AUDIBLEPEDSIGNAL`) join onto crosswalks by integer `PX` |
-| 4 | **HRDEM 1m DTM Mosaic** | Natural Resources Canada (NRCan) | STAC `https://datacube.services.geo.ca/stac/api/collections/hrdem-mosaic-1m/items` | Cloud-Optimized GeoTIFF (COG) | Offline | `512x512 px` compressed `.zblk` block cache in `pipeline/raw/hrdem/` | Bare-earth elevation (`z`) and 5 m slope (`gFwd`, `maxG`, `climbFwd`, `climbRev`) |
-| 5 | **OSM Steps, Bridges & Subway Entrances** | OpenStreetMap (via Overpass API) | `overpass-api.de`, `overpass.private.coffee`, `maps.mail.ru` | Overpass JSON | Offline | Query-hash cached in `pipeline/raw/osm/` | Outdoor staircase tagging, grade-separated bridge deck interpolation, subway entrance stair exclusion |
-| 6 | **Merged GTFS — TTC Routes and Schedules** | City of Toronto Open Data / TTC | CKAN `merged-gtfs-ttc-routes-and-schedules` (`b811ead4-6eaf-4adb-8408-d389fb5a069c`), resource `c920e221-7a1c-488b-8c5b-6d8cd4e85eaf` (`completegtfs.zip`) | GTFS ZIP -> static JSON | Offline -> Server | Rebuilt on demand; server memory TTL `1 hour` (`DEFAULT_STATIC_STORE_TTL_MS`) | Platform-level (`location_type=0`) `wheelchair_boarding`, station entrances (`location_type=2`), intermediate stop patterns |
-| 7 | **Road Restrictions v3** | City of Toronto Open Data | `https://secure.toronto.ca/opendata/cart/road_restrictions/v3?format=json` | JSON | Live | Server memory TTL `10 min` + client memory TTL `10 min` | Active sidewalk-related construction work zone avoidance (`avoidRoadWork`) |
-| 8 | **TTC GTFS-RT Accessibility Alerts** | Toronto Transit Commission | `https://gtfsrt.ttc.ca/alerts/accessibility?format=binary` | GTFS-RT v2 Protobuf binary | Live | Server memory TTL `2 min` (`DEFAULT_GTFS_RT_TTL_MS`), `3 s` timeout | Real-time subway/LRT station elevator outage verification |
+| #   | Dataset                                    | Publisher                        | Identifier / Endpoint                                                                                                                                      | Format                           | Tier              | Refresh / Cache Strategy                                                      | Primary Role                                                                                                                |
+| --- | ------------------------------------------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Pedestrian Network**                     | City of Toronto Open Data        | CKAN slug `pedestrian-network`                                                                                                                             | GPKG (fallback GeoJSON/JSON/SHP) | Offline           | Cached in `pipeline/raw/open_toronto/`; rebuilt on demand                     | Base pedestrian graph geometry, sidewalk presence, crosswalks, `PX` signal IDs, `ROAD_TYPE`                                 |
+| 2   | **Toronto Centreline (TCL)**               | City of Toronto Open Data        | CKAN slug `toronto-centreline-tcl` (fallback `toronto-centreline`)                                                                                         | GPKG (fallback GeoJSON/SHP)      | Offline           | Cached in `pipeline/raw/open_toronto/`                                        | Street name matching (`LINEAR_NAME_FULL`) for pedestrian segments                                                           |
+| 3   | **Traffic Signals Tabular**                | City of Toronto Open Data        | CKAN slug `traffic-signals-tabular`                                                                                                                        | CSV (fallback GPKG/JSON/GeoJSON) | Offline           | Cached in `pipeline/raw/open_toronto/`                                        | Accessible Pedestrian Signal (`AUDIBLEPEDSIGNAL`) join onto crosswalks by integer `PX`                                      |
+| 4   | **HRDEM 1m DTM Mosaic**                    | Natural Resources Canada (NRCan) | STAC `https://datacube.services.geo.ca/stac/api/collections/hrdem-mosaic-1m/items`                                                                         | Cloud-Optimized GeoTIFF (COG)    | Offline           | `512x512 px` compressed `.zblk` block cache in `pipeline/raw/hrdem/`          | Bare-earth elevation (`z`) and 5 m slope (`gFwd`, `maxG`, `climbFwd`, `climbRev`)                                           |
+| 5   | **OSM Steps, Bridges & Subway Entrances**  | OpenStreetMap (via Overpass API) | `overpass-api.de`, `overpass.private.coffee`, `maps.mail.ru`                                                                                               | Overpass JSON                    | Offline           | Query-hash cached in `pipeline/raw/osm/`                                      | Outdoor staircase tagging, grade-separated bridge deck interpolation, subway entrance stair exclusion                       |
+| 6   | **Merged GTFS — TTC Routes and Schedules** | City of Toronto Open Data / TTC  | CKAN `merged-gtfs-ttc-routes-and-schedules` (`b811ead4-6eaf-4adb-8408-d389fb5a069c`), resource `c920e221-7a1c-488b-8c5b-6d8cd4e85eaf` (`completegtfs.zip`) | GTFS ZIP -> static JSON          | Offline -> Server | Rebuilt on demand; server memory TTL `1 hour` (`DEFAULT_STATIC_STORE_TTL_MS`) | Platform-level (`location_type=0`) `wheelchair_boarding`, station entrances (`location_type=2`), intermediate stop patterns |
+| 7   | **Road Restrictions v3**                   | City of Toronto Open Data        | `https://secure.toronto.ca/opendata/cart/road_restrictions/v3?format=json`                                                                                 | JSON                             | Live              | Server memory TTL `10 min` + client memory TTL `10 min`                       | Active sidewalk-related construction work zone avoidance (`avoidRoadWork`)                                                  |
+| 8   | **TTC GTFS-RT Accessibility Alerts**       | Toronto Transit Commission       | `https://gtfsrt.ttc.ca/alerts/accessibility?format=binary`                                                                                                 | GTFS-RT v2 Protobuf binary       | Live              | Server memory TTL `2 min` (`DEFAULT_GTFS_RT_TTL_MS`), `3 s` timeout           | Real-time subway/LRT station elevator outage verification                                                                   |
 
 ---
 
@@ -138,16 +138,16 @@ Resilience mechanisms built into Overpass ingestion:
 
 Each Pedestrian Network segment is mapped through a **7-tier priority ladder** before topology construction; returning `None` excludes the segment from the graph entirely:
 
-| Priority | Condition | Output `sw` |
-| -------- | --------- | ----------- |
-| 1 | `CROSSWALK` is truthy (`1`, `1.0`, `true`, `yes`) | `"crosswalk"` |
-| 2 | `SIDEWALK_DESCRIPTION` starts with `"roadway under development"` | `None` (excluded) |
-| 3 | `SIDEWALK_DESCRIPTION` contains `"both sides"`, `"city walkway"`, `"recreational trail"`, or `"laneway with sidewalk on both sides"` | `"both"` |
-| 4 | `SIDEWALK_DESCRIPTION` contains `"one side"`, `"side only"` (unless starting with `"no sidewalk"`), `"partially"`, starts with `"partial"`, or starts with `"laneway with "` | `"one"` |
-| 5 | `SIDEWALK_DESCRIPTION` starts with `"no sidewalk"` | `"none"` |
-| 6 | `SIDEWALK_DESCRIPTION` contains `"laneway without any sidewalks"` or starts with `"not applicable; may be outdated"` | `"none"` |
-| 7 | `SIDEWALK_DESCRIPTION` is `"not applicable"`, `"n/a"`, or `""` **and** `ROAD_TYPE` is `"walkway"`, `"pathway"`, or `"trail"` | `"both"` |
-| Fallback | All remaining segments | `"none"` |
+| Priority | Condition                                                                                                                                                                    | Output `sw`       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| 1        | `CROSSWALK` is truthy (`1`, `1.0`, `true`, `yes`)                                                                                                                            | `"crosswalk"`     |
+| 2        | `SIDEWALK_DESCRIPTION` starts with `"roadway under development"`                                                                                                             | `None` (excluded) |
+| 3        | `SIDEWALK_DESCRIPTION` contains `"both sides"`, `"city walkway"`, `"recreational trail"`, or `"laneway with sidewalk on both sides"`                                         | `"both"`          |
+| 4        | `SIDEWALK_DESCRIPTION` contains `"one side"`, `"side only"` (unless starting with `"no sidewalk"`), `"partially"`, starts with `"partial"`, or starts with `"laneway with "` | `"one"`           |
+| 5        | `SIDEWALK_DESCRIPTION` starts with `"no sidewalk"`                                                                                                                           | `"none"`          |
+| 6        | `SIDEWALK_DESCRIPTION` contains `"laneway without any sidewalks"` or starts with `"not applicable; may be outdated"`                                                         | `"none"`          |
+| 7        | `SIDEWALK_DESCRIPTION` is `"not applicable"`, `"n/a"`, or `""` **and** `ROAD_TYPE` is `"walkway"`, `"pathway"`, or `"trail"`                                                 | `"both"`          |
+| Fallback | All remaining segments                                                                                                                                                       | `"none"`          |
 
 Additionally, `trail` is set to `True` when `ROAD_TYPE` (case-insensitive) equals `"trail"`, and `laneway` is set to `True` when `ROAD_TYPE` equals `"laneway"` (`graph/topology.py`).
 
@@ -238,15 +238,15 @@ When manual corrections are needed (e.g., a known bridge or staircase anomaly ve
 
 Every tile build writes a read-only QA report (`pipeline/raw/sanity-report.json` by default, outside `--out-dir`) covering seven categories without mutating graph output:
 
-| # | Report Key | Trigger Criteria |
-| - | ---------- | ---------------- |
-| 1 | `highGradeOutliers` | Non-stairs edge with `|gFwd| > 10.0%`, OR sidewalk edge (`sw` in `{"both", "one"}`) with `|gFwd| > 8.33%` |
-| 2 | `peakGradeSpikes` | `maxG > 25.0%` while `|gFwd| <= 5.0%`, OR sawtooth excess `(climbFwd + climbRev) - |z_v - z_u| > 3.0 m` |
-| 3 | `bridgeClusterAudit` | Every full or partial bridge-matched edge, storing both pre-interpolation DTM metrics (`preBridge`) and post-interpolation values |
-| 4 | `unmatchedNearBridgeSteep` | Non-full-bridge edge within `25.0 m` of any OSM bridge with `|gFwd| > 6.0%` or `maxG > 12.0%` |
-| 5 | `bridgeAbutmentSteepNeighbors` | 1-hop non-bridge edge touching a full-bridge endpoint with `|gFwd| > 8.33%` |
-| 6 | `overrideAudit` | Match count, matched edge IDs, and `stale` flag (`matchCount == 0`) for every override rule |
-| 7 | `stairsAudit` | Any `stairs=True` edge that is flat (`|gFwd| < 3.0%` and `maxG < 5.0%`), street-class, bridge-matched, or `len >= 40.0 m` with `overlap_m / len < 25%` |
+| #   | Report Key                     | Trigger Criteria                                                                                                                  |
+| --- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `highGradeOutliers`            | Non-stairs edge with `                                                                                                            | gFwd | > 10.0%`, OR sidewalk edge (`sw`in`{"both", "one"}`) with `                                           | gFwd      | > 8.33%` |
+| 2   | `peakGradeSpikes`              | `maxG > 25.0%` while `                                                                                                            | gFwd | <= 5.0%`, OR sawtooth excess `(climbFwd + climbRev) -                                                 | z_v - z_u | > 3.0 m` |
+| 3   | `bridgeClusterAudit`           | Every full or partial bridge-matched edge, storing both pre-interpolation DTM metrics (`preBridge`) and post-interpolation values |
+| 4   | `unmatchedNearBridgeSteep`     | Non-full-bridge edge within `25.0 m` of any OSM bridge with `                                                                     | gFwd | > 6.0%`or`maxG > 12.0%`                                                                               |
+| 5   | `bridgeAbutmentSteepNeighbors` | 1-hop non-bridge edge touching a full-bridge endpoint with `                                                                      | gFwd | > 8.33%`                                                                                              |
+| 6   | `overrideAudit`                | Match count, matched edge IDs, and `stale` flag (`matchCount == 0`) for every override rule                                       |
+| 7   | `stairsAudit`                  | Any `stairs=True` edge that is flat (`                                                                                            | gFwd | < 3.0%`and`maxG < 5.0%`), street-class, bridge-matched, or `len >= 40.0 m`with`overlap_m / len < 25%` |
 
 ---
 
@@ -348,7 +348,7 @@ Queries Open Toronto CKAN package `merged-gtfs-ttc-routes-and-schedules` (fallba
 - **Feed Metadata (`manifest.json`)**:
   - Captures `feedVersion`, `feedStartDate`, `feedEndDate` from `feed_info.txt` (falling back to min `start_date` / max `end_date` from `calendar.txt`), plus counts of `parents`, `stops`, `entrances`, `routes`, `patterns`, and `subwayInaccessibleStops`.
 - **Cross-Source Name Normalization (`normalize_stop_name`)**:
-  - Identical logic in Python (`ttc/extract.py`) and TypeScript (`src/lib/ttc/normalize.ts`): lowercases, replaces `&` with ` and `, strips `towards ...`, strips directional/line/subway `platform` suffixes, strips `subway station` / `station`, replaces non-alphanumeric punctuation with spaces, and collapses whitespace.
+  - Identical logic in Python (`ttc/extract.py`) and TypeScript (`src/lib/ttc/normalize.ts`): lowercases, replaces `&` with `and`, strips `towards ...`, strips directional/line/subway `platform` suffixes, strips `subway station` / `station`, replaces non-alphanumeric punctuation with spaces, and collapses whitespace.
 
 ### 3.3 Atomic Upload (`pipeline/scripts/upload_ttc.py`)
 
@@ -425,9 +425,9 @@ For single-destination trips with straight-line distance `>= 1,000 m` (`HYBRID_T
    - Route candidates are extracted from Google `shortName` / `name` (e.g., `"Line 1"` -> `"1"`, `"504A"` -> `"504A"`, `"504"`).
    - Search radius is **`300 m`** for subway/LRT legs (`SUBWAY_RADIUS_M`) and **`150 m`** for surface bus/streetcar legs (`SURFACE_RADIUS_M`).
    - **Primary pool** (`routeStopIds` for the matched route):
-     - *Tier 1*: Exact normalized stop name, parent station name, or official TTC alias (tie-break: shortest distance, then `stopId`).
-     - *Tier 2*: Token-subset containment within **`200 m`** (subway/LRT) or **`80 m`** (surface).
-     - *Tier 3* (surface only, within **`60 m`**): Unique route stop in radius, or highest token overlap + nearest distance.
+     - _Tier 1_: Exact normalized stop name, parent station name, or official TTC alias (tie-break: shortest distance, then `stopId`).
+     - _Tier 2_: Token-subset containment within **`200 m`** (subway/LRT) or **`80 m`** (surface).
+     - _Tier 3_ (surface only, within **`60 m`**): Unique route stop in radius, or highest token overlap + nearest distance.
    - **Global fallback**: Searches all stops in `stops.json` within `maxRadiusM` using **Tier 1 only** (no heuristic tiers).
 5. **Intermediate Stop Restoration & Entrances**:
    - Scans `routeEntry.patterns` for slices where `depIdx + leg.stopCount === arrIdx` matching departure and arrival stops (by `stopId` or shared `parentStationId`).
@@ -464,7 +464,7 @@ For single-destination trips with straight-line distance `>= 1,000 m` (`HYBRID_T
 
 ### Verified Limitations in the Current Codebase
 
-1. **Crosswalk & Shallow-Angle Street Naming**: `CentrelineIndex` matches segments by parallel proximity (`<= 20 m`, `±20°`). A crosswalk therefore inherits the street it runs *parallel* to rather than the street it crosses, and paths diverging at `<= 20°` near a roadway can inherit the adjacent street's name.
+1. **Crosswalk & Shallow-Angle Street Naming**: `CentrelineIndex` matches segments by parallel proximity (`<= 20 m`, `±20°`). A crosswalk therefore inherits the street it runs _parallel_ to rather than the street it crosses, and paths diverging at `<= 20°` near a roadway can inherit the adjacent street's name.
 2. **1 m DTM Sub-Meter Blind Spots**: Isolated 2–3 step drops (`< 0.6 m`), raised curbs, and curb cuts fall below the 1 m horizontal resolution of NRCan HRDEM LiDAR and cannot be reliably detected from bare-earth elevation alone.
 3. **Road Restrictions Sidewalk Heuristic**: `parseWorkZones()` relies on `/sidewalk/i` in free-text `description` and ignores daily working-hour schedules (`src/lib/routing/road-work.ts`). A mention of "sidewalk" does not guarantee full pedestrian closure until the City publishes a structured sidewalk-closure field.
 4. **Station Entrance Step-Free Ambiguity**: TTC GTFS `location_type=2` entrance rows can include stair-only exits alongside elevator entrances, so entrances are surfaced as reference metadata rather than automated walk-leg anchors.
