@@ -14,7 +14,7 @@ Help wheelchair users and people with limited mobility navigate Toronto safely a
 
 ### 1. Explore Nearby & Accessible Place Details
 
-Discover nearby **Cafés**, **Restaurants**, **Pharmacies**, **Washrooms**, **Libraries**, and **Transit** within 1 km, or search any Toronto place or address. Each place card highlights wheelchair accessibility details (step-free entrance, washroom, seating, parking), estimated wheelchair travel time, hours, and one-tap directions.
+Discover nearby **Cafés**, **Restaurants**, **Pharmacies**, **Washrooms**, **Libraries**, and **Transit** within 1 km via the Google Places API (New) proxy (`/api/places/*`), or search any Toronto place or address. Each place card highlights wheelchair accessibility details (step-free entrance, washroom, seating, parking), estimated wheelchair travel time, hours, and one-tap directions.
 
 ![Accessible place search and details panel](docs/screenshots/place-details.png)
 

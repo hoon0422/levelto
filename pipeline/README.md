@@ -86,4 +86,5 @@ Options and cutover behavior:
 - OpenStreetMap Overpass `highway=steps` (indoor/underground & `railway=subway_entrance` filtered; 1m+ asymmetric stairs matching) & `bridge=*` (with mirror failover and `raw/osm/` cache)
 - Open Toronto Traffic Signals Tabular (APS `PX` integer join)
 - Open Toronto Merged TTC GTFS (`merged-gtfs-ttc-routes-and-schedules` / `completegtfs.zip`, cached in `pipeline/raw/ttc/`)
-- Open Toronto Park Washroom Facilities + CREM Public Washrooms
+
+> **Note on Washrooms:** Open Toronto Park Washroom Facilities and CREM Public Washrooms are not ingested by this pipeline. Nearby washrooms in the web app are currently served live via the Google Places API (New) (`public_bathroom`).
